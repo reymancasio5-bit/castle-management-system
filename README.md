@@ -1,6 +1,6 @@
-# Castle and the BrewedOps project portfolio
+# Castle management workspace
 
-Castle opens on the administrator’s Overview. Use **User access** to invite an Employee or Manager by email address and optionally assign an initial project. In demo mode, **Open demo invitation** opens a new tab where the recipient can accept and try their workspace. The admin tab tracks the invitation status. Demo records persist in this browser, and the invited identity persists for that tab. Administrators can open the project portfolio from the sidebar.
+Castle opens on the administrator’s Overview. Use **User access** to invite an Employee or Manager by email address and optionally assign an initial project. In demo mode, **Open demo invitation** opens a new tab where the recipient can accept and try their workspace. The admin tab tracks the invitation status. Demo records persist in this browser, and the invited identity persists for that tab.
 
 ## Run locally
 
@@ -35,7 +35,6 @@ Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/a
 - Task edits, discussions, settings, submissions and inbox state persist in the current browser. Remove the `castle.synthetic-workspace.v1` local storage entry to reset the dataset.
 - The assistant uses deterministic responses derived from the workspace. A proposed assignment changes the dataset only after confirmation.
 - Attachments are metadata. The n8n and Plaky entries display **Not connected**. Notifications stay inside the app.
-- The portfolio portrait and project previews were recreated for this implementation. The visit count reproduces the reference. Social controls show the displayed handle and offer platform search where available.
 
 ## Architecture and API mode
 
@@ -45,7 +44,7 @@ The app uses Next.js App Router, strict TypeScript, Tailwind CSS, shadcn-style R
 - `src/lib/seed.ts` and `src/lib/mock-api.ts` provide synthetic data and validated demo operations.
 - `src/lib/api.ts` selects the browser adapter from the server’s mode response. `HttpCastleApi` calls the same-origin Next.js routes.
 - `src/lib/server-api.ts` reads the server-only environment, and the gateway forwards validated requests to fixed upstream endpoints.
-- `src/components/portfolio`, `work` and `operations` contain the portfolio and workspace views.
+- `src/components/work` and `src/components/operations` contain the workspace views.
 
 For the future live service, set `CASTLE_DATA_MODE=api` and `CASTLE_API_BASE_URL` to your NestJS API prefix in the server environment. Missing configuration produces a setup error. A compatible backend and a valid session are required to use API mode. The API must enforce authorization on every resource and validate the session identity. The route contract covers expected requests, responses, caching, CSRF checks and secure cookies. [API contract](API_CONTRACT.md)
 
@@ -66,5 +65,5 @@ The browser suite starts or reuses a local production server on port 3100. It us
 1. Push the source and `package-lock.json` to your Git provider and import the repository into Vercel.
 2. Select the **Next.js** framework preset, the repository root, and Node.js 22 or newer.
 3. Set `CASTLE_DATA_MODE=demo` for the frontend demonstration. The demo needs no additional environment variables.
-4. Deploy with the standard `npm run build` command. Open the deployed root to view the portfolio, then select **Castle workspace**.
+4. Deploy with the standard `npm run build` command. Open the deployed root to view the Castle Overview.
 5. When the backend and authentication service are ready, add the server-only API settings for the intended environment and redeploy. Keep credentials and API configuration on the server.
