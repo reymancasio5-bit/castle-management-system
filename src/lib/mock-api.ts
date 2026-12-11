@@ -1,0 +1,194 @@
+import {
+  CastleError, commandSchema, workspaceSchema,
+  type Activity, type Attachment, type CastleApi, type Command, type Employee,
+  type Notification, type Project, type Task, type TaskInput, type Workspace,
+} from "./domain";
+
+function required<T>(value: T | undefined, label: string): T {
+  if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
+  return value;
+}
+function permit(condition: boolean) {
+  if (!condition) throw new CastleError("Your current demo role cannot make this change.", "FORBIDDEN", 403);
+}
+function projectAccess(actor: Employee, project: Project) {
+  return actor.role === "Administrator" || project.ownerId === actor.id || project.memberIds.includes(actor.id);
+}
+function setViewer(state: Workspace, person: Employee) {
+  state.viewerId = person.id;
+  Object.assign(state.settings, {
+    displayName: person.name, email: person.email,
+    emailNotifications: person.emailNotifications ?? true,
+    desktopNotifications: person.desktopNotifications ?? false,
+  });
+}
+
+/** Pure copy-on-write demo transaction. Any failed validation discards the entire change. */
+export function applyCommand(previous: Workspace, value: Command, actorId = previous.viewerId): Workspace {
+  const command = commandSchema.parse(value);
+  const state = structuredClone(previous);
+  const actor = required(state.employees.find((e) => e.id === (command.demoActorId ?? actorId)), "Demo viewer");
+  const now = new Date().toISOString();
+  const uid = () => crypto.randomUUID();
+  const file = (name: string): Attachment => ({ id: uid(), name, size: "Demo attachment", createdAt: now });
+  const projectFor = (id: string) => required(state.projects.find((p) => p.id === id), "Project");
+  const log = (text: string, projectId?: string, task?: Task) => {
+    const entry: Activity = { id: uid(), actorId: actor.id, text, createdAt: now, projectId, taskId: task?.id };
+    state.activity.unshift(entry);
+    if (task) {
+      task.activity.unshift(entry);
+      task.updatedAt = now;
+    }
+  };
+  const notify = (recipientId: string, kind: Notification["kind"], title: string, body: string, projectId?: string, taskId?: string) => {
+    state.notifications.unshift({ id: uid(), recipientId, kind, title, body, projectId, taskId, read: false, createdAt: now });
+  };
+  const mentions = (body: string, subject: string, project: Project, taskId?: string) => {
+    for (const employee of state.employees) {
+      if (employee.id !== actor.id && projectAccess(employee, project) && body.toLowerCase().includes("@" + employee.name.toLowerCase())) {
+        notify(employee.id, "Mention", `${actor.name} mentioned you`, subject, project.id, taskId);
+      }
+    }
+  };
+  const validateAssignment = (input: TaskInput) => {
+    const project = projectFor(input.projectId);
+    required(state.employees.find((e) => e.id === input.assigneeId), "Assignee");
+    permit(projectAccess(actor, project));
+    permit(actor.role !== "Employee" || input.assigneeId === actor.id);
+    // An assignment adds the employee to the project so the new work is visible.
+    if (!project.memberIds.includes(input.assigneeId)) project.memberIds.push(input.assigneeId);
+  };
+
+  if (command.type === "createTask") {
+    validateAssignment(command.input);
+    if (actor.role === "Employee") permit(!["In Review", "Done"].includes(command.input.status));
+    const task: Task = { ...command.input, id: uid(), createdAt: now, updatedAt: now, attachments: [],
+      comments: [], activity: [], submissions: [], completedAt: command.input.status === "Done" ? now : undefined,
+      subtasks: (command.subtasks ?? []).map((title) => ({ id: uid(), title, done: false })),
+    };
+    state.tasks.unshift(task);
+    log(`Created “${task.title}”.`, task.projectId, task);
+    notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
+  } else if ("taskId" in command) {
+    const task = required(state.tasks.find((t) => t.id === command.taskId), "Task");
+    const project = projectFor(task.projectId);
+    permit(projectAccess(actor, project));
+    if (command.type !== "commentTask") permit(actor.role !== "Employee" || task.assigneeId === actor.id);
+    switch (command.type) {
+      case "updateTask": {
+        const next = { ...task, ...command.input };
+        validateAssignment(next);
+        if (actor.role === "Employee" && next.status !== task.status) {
+          permit(task.status !== "In Review" && !["In Review", "Done"].includes(next.status));
+        }
+        if (next.assigneeId !== task.assigneeId) notify(next.assigneeId, "Assignment", "You have a new assignment", next.title, next.projectId, task.id);
+        Object.assign(task, command.input);
+        task.completedAt = task.status === "Done" ? task.completedAt ?? now : undefined;
+        log(`Updated “${task.title}”.`, task.projectId, task);
+        break;
+      }
+      case "toggleSubtask": {
+        const subtask = required(task.subtasks.find((s) => s.id === command.subtaskId), "Subtask");
+        subtask.done = !subtask.done;
+        log(`${subtask.done ? "Completed" : "Reopened"} “${subtask.title}”.`, project.id, task);
+        break;
+      }
+      case "commentTask":
+        task.comments.push({ id: uid(), authorId: actor.id, body: command.body, createdAt: now });
+        log(`Commented on “${task.title}”.`, project.id, task);
+        mentions(command.body, task.title, project, task.id);
+        break;
+      case "submitTask":
+        if (task.status === "In Review" || task.status === "Done") throw new CastleError("This task has already been submitted.", "INVALID_STATUS", 409);
+        task.submissions.unshift({ id: uid(), authorId: actor.id, note: command.note, attachment: command.attachment, createdAt: now });
+        if (command.attachment) task.attachments.push(file(command.attachment));
+        task.status = "In Review";
+        log(`Submitted “${task.title}” for review.`, project.id, task);
+        notify(project.ownerId, "Review request", "Work is ready for review", task.title, project.id, task.id);
+        break;
+      case "reviewTask":
+        permit(actor.role !== "Employee");
+        if (task.status !== "In Review") throw new CastleError("Only submitted tasks can be reviewed.", "INVALID_STATUS", 409);
+        if (command.decision === "changes" && !command.feedback) throw new CastleError("Describe the changes you need.", "FEEDBACK_REQUIRED");
+        task.status = command.decision === "approve" ? "Done" : "In Progress";
+        task.completedAt = task.status === "Done" ? now : undefined;
+        if (command.feedback) task.comments.push({ id: uid(), authorId: actor.id, body: command.feedback, createdAt: now });
+        log(`${command.decision === "approve" ? "Approved" : "Requested changes to"} “${task.title}”.`, project.id, task);
+        notify(task.assigneeId, "Reminder", command.decision === "approve" ? "Your work was approved" : "Changes requested", task.title, project.id, task.id);
+        break;
+    }
+  } else if (command.type === "readNotification") {
+    const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
+    permit(item.recipientId === actor.id);
+    item.read = true;
+  } else if (command.type === "readAll") {
+    state.notifications.filter((n) => n.recipientId === actor.id).forEach((n) => { n.read = true; });
+  } else if (command.type === "updateSettings") {
+    const input = command.input;
+    if (input.organization !== undefined || input.teamName !== undefined) permit(actor.role === "Administrator");
+    if (input.displayName) {
+      actor.name = input.displayName;
+      actor.initials = actor.name.split(/\s+/).slice(0, 2).map((s) => s[0]).join("").toUpperCase();
+    }
+    if (input.email) actor.email = input.email;
+    if (input.emailNotifications !== undefined) actor.emailNotifications = input.emailNotifications;
+    if (input.desktopNotifications !== undefined) actor.desktopNotifications = input.desktopNotifications;
+    Object.assign(state.settings, input);
+  } else if (command.type === "createThread") {
+    const project = projectFor(command.projectId);
+    permit(projectAccess(actor, project));
+    state.threads.unshift({ id: uid(), authorId: actor.id, projectId: project.id, title: command.title,
+      body: command.body, createdAt: now, comments: [], attachments: command.attachment ? [file(command.attachment)] : [] });
+    log(`Started “${command.title}”.`, project.id);
+    mentions(command.body, command.title, project);
+  } else if (command.type === "replyThread") {
+    const thread = required(state.threads.find((t) => t.id === command.threadId), "Discussion");
+    const project = projectFor(thread.projectId);
+    permit(projectAccess(actor, project));
+    thread.comments.push({ id: uid(), authorId: actor.id, body: command.body, createdAt: now,
+      attachments: command.attachment ? [file(command.attachment)] : [] });
+    log(`Replied to “${thread.title}”.`, project.id);
+    mentions(command.body, thread.title, project);
+  }
+  setViewer(state, actor);
+  return state;
+}
+
+const storageKey = "castle.synthetic-workspace.v1";
+type DemoStorage = Pick<Storage, "getItem" | "setItem">;
+
+export class MockCastleApi implements CastleApi {
+  private state: Workspace;
+  private actorId: string;
+  constructor(seed: Workspace, private readonly storage?: DemoStorage) {
+    this.state = structuredClone(seed);
+    this.actorId = seed.viewerId;
+  }
+  setActor(id: string) {
+    this.actorId = id;
+  }
+  private readLatest() {
+    const saved = this.storage?.getItem(storageKey);
+    if (saved) {
+      try { this.state = workspaceSchema.parse(JSON.parse(saved)); }
+      catch { throw new CastleError("Saved demo data is unreadable. Clear this site's Castle demo storage to start fresh.", "DEMO_STORAGE_ERROR"); }
+    }
+    return structuredClone(this.state);
+  }
+  async getWorkspace(): Promise<Workspace> {
+    const next = this.readLatest();
+    setViewer(next, required(next.employees.find((p) => p.id === this.actorId), "Demo viewer"));
+    return next;
+  }
+  async execute(command: Command): Promise<Workspace> {
+    const update = () => {
+      const next = applyCommand(this.readLatest(), command, this.actorId);
+      this.storage?.setItem(storageKey, JSON.stringify(next));
+      this.state = next;
+      return structuredClone(next);
+    };
+    return typeof window !== "undefined" && navigator.locks
+      ? navigator.locks.request(storageKey, update)
+      : update();
+  }
+}

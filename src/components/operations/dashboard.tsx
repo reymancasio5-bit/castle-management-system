@@ -1,0 +1,59 @@
+"use client";
+
+import { Activity, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UsersRound } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useCastle } from "@/components/castle-context";
+import { dateKey, dayOffset, isOverdue, plural, prettyDate, visibleWork } from "./metrics";
+import { Empty, PageHeading, SectionTitle, TaskLink } from "./presentation";
+
+export function DashboardScreen() {
+  const { workspace, employee, role, openProject, navigate, openTask, mode } = useCastle();
+  const { tasks, projects } = visibleWork(workspace, employee, role);
+  const today = dateKey();
+  const endWeek = dayOffset(7);
+  const overdue = tasks.filter(task => isOverdue(task, today));
+  const reviews = tasks.filter(task => task.status === "In Review");
+  const active = tasks.filter(task => task.status !== "Done");
+  const activeProjects = projects.filter(project => active.some(task => task.projectId === project.id));
+  const upcoming = active.filter(task => task.dueDate >= today && task.dueDate <= endWeek).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const completed = tasks.filter(task => task.completedAt && task.completedAt.slice(0, 10) >= dayOffset(-6) && task.status === "Done");
+  const workload = workspace.employees.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
+    .filter(person => person.hours > 0).sort((a, b) => b.hours - a.hours);
+  const taskIds = new Set(tasks.map(task => task.id));
+  const projectIds = new Set(projects.map(project => project.id));
+  const activity = workspace.activity.filter(item => role === "Administrator" || (item.taskId ? taskIds.has(item.taskId) : item.projectId ? projectIds.has(item.projectId) : item.actorId === employee.id))
+    .slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+  const supporting = [...overdue, ...reviews, ...completed].filter((task, index, items) => items.findIndex(other => other.id === task.id) === index).slice(0, 2);
+  const cards = [
+    { label: "Active projects", value: activeProjects.length, icon: Layers3, hint: "With unfinished work" },
+    { label: "Overdue tasks", value: overdue.length, icon: Clock3, hint: "Past their due date" },
+    { label: "Pending reviews", value: reviews.length, icon: CheckCheck, hint: role === "Employee" ? "Awaiting feedback" : "Ready for feedback" },
+    { label: "Upcoming deadlines", value: upcoming.length, icon: CalendarDays, hint: "In the next seven days" },
+  ];
+  return <div className="ops-page">
+    <PageHeading label="Dashboard" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"}>
+      {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
+    </PageHeading>
+    <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>
+    <div className="ops-grid">
+      <section className="ops-card ops-chart-card"><SectionTitle icon={UsersRound} title={role === "Employee" ? "My workload" : "Team workload"} detail="Estimated hours on unfinished assignments." />
+        {workload.length ? <div className="ops-chart-scroll"><div style={{height: Math.max(150, 34 * workload.length), width: "100%"}}><ResponsiveContainer width="100%" height="100%">
+          <BarChart data={workload} layout="vertical" margin={{ top: 0, right: 24, left: 0, bottom: 0 }}><CartesianGrid horizontal={false} stroke="#e6e9e4" />
+            <XAxis type="number" allowDecimals={false} tick={{fill:"#667574",fontSize:11}} axisLine={false} tickLine={false} unit="h" />
+            <YAxis dataKey="shortName" type="category" width={65} tick={{fill:"#475966",fontSize:12}} interval={0} axisLine={false} tickLine={false} />
+            <Tooltip cursor={{fill:"#edf4ee"}} /><Bar dataKey="hours" name="Estimated hours" fill="#4d8975" radius={[0,5,5,0]} barSize={12} isAnimationActive={false} />
+          </BarChart></ResponsiveContainer></div></div> : <Empty>No outstanding assignments.</Empty>}
+        <details className="ops-details"><summary>Workload figures</summary><ul>{workload.map(person => <li key={person.name}>{person.name} · {person.hours}h</li>)}</ul></details>
+      </section>
+      <section className="ops-card ops-summary"><SectionTitle icon={Sparkles} title="Weekly summary" detail={mode === "demo" ? "Simulated AI summary" : "Calculated from workspace activity"} />
+        <p>{plural(completed.length, "task")} completed in the last seven days. {plural(overdue.length, "task")} overdue and {reviews.length} awaiting review.</p>
+        <div className="ops-stack">{supporting.map(task => <TaskLink key={task.id} task={task} />)}</div>
+        <button className="ops-inline" onClick={() => navigate("assistant")}>Open assistant <ArrowUpRight size={15} /></button>
+      </section>
+      <section className="ops-card"><SectionTitle icon={CalendarDays} title="Upcoming deadlines" />{upcoming.length ? upcoming.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>No tasks due in the next seven days.</Empty>}</section>
+      <section className="ops-card"><SectionTitle icon={CheckCheck} title={role === "Employee" ? "My submissions" : "Review queue"} />{reviews.length ? reviews.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>All submissions have been reviewed.</Empty>}</section>
+      <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Projects in progress" />{activeProjects.length ? activeProjects.map(project => <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>) : <Empty>No active projects.</Empty>}</section>
+      <section className="ops-card"><SectionTitle icon={Activity} title="Recent activity" />{activity.length ? <ul className="ops-feed">{activity.map(item => <li key={item.id}><span className="ops-feed-dot" /><div><span>{workspace.employees.find(person => person.id === item.actorId)?.name} · {item.text}</span><small>{prettyDate(item.createdAt)}</small>{item.taskId && <button className="ops-inline" onClick={() => openTask(item.taskId!)}>Open task <ArrowUpRight size={13} /></button>}</div></li>)}</ul> : <Empty>No activity yet.</Empty>}</section>
+    </div>
+  </div>;
+}
