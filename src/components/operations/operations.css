@@ -156,3 +156,13 @@
   .ops-answer { width:100%; }
   .ops-settings-tabs button { padding:6px 8px; font-size:.77rem; }
 }
+.invite-row {display:grid;gap:5px;padding:14px 0;border-bottom:1px solid var(--op-line);overflow-wrap:anywhere}
+.invite-row small,.invite-landing small {color:var(--op-muted)}
+.invite-row>div {display:flex;align-items:center;gap:18px;margin-top:6px}
+.invite-landing {min-height:100dvh;align-items:center;justify-content:center;padding:24px;background:var(--side)}
+.invite-landing .ops-card {display:grid;gap:18px;width:min(100%,460px);padding:clamp(24px,5vw,42px)}
+.invite-landing h1 {font-size:2rem;line-height:1.1}
+.performance-scroll {overflow-x:auto}
+.performance-scroll table {width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums}
+.performance-scroll th,.performance-scroll td {padding:8px 4px;text-align:right;border-bottom:1px solid var(--op-line)}
+.performance-scroll th:first-child {text-align:left}

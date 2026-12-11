@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { Accessibility, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BookOpen, Castle, ChartNoAxesColumn, Check, Coffee, Copy, FolderOpen, Gift, House, Layers3, LayoutDashboard, ListChecks, Menu, MessagesSquare, Moon, PersonStanding, Settings, Sparkles, Star, Sun, UserRound, Users, X } from "lucide-react";
+import { Accessibility, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BookOpen, Castle, ChartNoAxesColumn, Check, Coffee, Copy, FolderOpen, Gift, House, Layers3, LayoutDashboard, ListChecks, Menu, MessagesSquare, Moon, PersonStanding, Settings, Sparkles, Star, Sun, UserRound, UserPlus, Users, X } from "lucide-react";
 import { faDiscord, faFacebook, faGithub, faLinkedin } from "@fortawesome/free-brands-svg-icons";
 import { portfolioProfile as profile } from "@/lib/portfolio";
 import { roles } from "@/lib/domain";
-import { useCastle, type Screen } from "./castle-context";
+import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { BrandIcon } from "./portfolio/previews";
 import type { PortfolioSection } from "./portfolio/sections";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -18,9 +18,9 @@ const publicGroups = [
   [{id:"resources",label:"Free resources / Courses",Icon:Gift}],
 ] as const;
 const workGroups = [
-  [{id:"dashboard",label:"Dashboard",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen}],
+  [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen}],
   [{id:"team",label:"Team",Icon:Users},{id:"inbox",label:"Inbox",Icon:Bell},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
-  [{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn},{id:"settings",label:"Settings",Icon:Settings}],
+  [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn},{id:"settings",label:"Settings",Icon:Settings}],
 ] as const;
 const accounts = [
   {name:"Facebook",icon:faFacebook,link:"https://www.facebook.com/search/top?q=brewedops"},
@@ -40,7 +40,7 @@ interface Props {
 }
 
 export function Sidebar({isCastle,page,portfolio,dark,toggleDark,largeText,toggleText}:Props) {
-  const {employee,role,setRole,mode,navigate,notify}=useCastle();
+  const {employee,role,setRole,mode,demoRoleSwitch,navigate,notify}=useCastle();
   const [mobile,setMobile]=useState(false);
   const [access,setAccess]=useState(false);
   const [social,setSocial]=useState<(typeof accounts)[number]|null>(null);
@@ -55,14 +55,14 @@ export function Sidebar({isCastle,page,portfolio,dark,toggleDark,largeText,toggl
       <Image className="castle-logo" src="/images/castle-logo.webp" alt="Castle 城堡短租" width={768} height={394} priority/>
       <div className="profile-heading">{isCastle?employee.name:profile.name} <BadgeCheck className="verified" fill="#1474ff" strokeWidth={1.8} aria-label="Verified"/></div>
       <p>{isCastle?employee.title:<>{profile.handle} · <strong>{profile.visits} visits</strong></>}</p>
-      {isCastle?<div className="role-switch">{mode==="demo"?<label>Demo role <select value={role} onChange={e=>setRole(e.target.value as typeof role)}>{roles.map(r=><option key={r}>{r}</option>)}</select></label>:<span>{role}</span>}</div>:
+      {isCastle?<div className="role-switch">{demoRoleSwitch?<label>Demo role <select value={role} onChange={e=>setRole(e.target.value as typeof role)}>{roles.map(r=><option key={r}>{r}</option>)}</select></label>:<span>{role}</span>}</div>:
       <div className="socials">{accounts.map(a=><button key={a.name} title={a.name} aria-label={`View ${a.name} profile information`} onClick={()=>{setSocial(a);setCopied(false);setMobile(false);}}><BrandIcon icon={a.icon}/></button>)}<button onClick={toggleDark} title={dark?"Light appearance":"Dark appearance"} aria-label={dark?"Use light appearance":"Use dark appearance"}>{dark?<Sun/>:<Moon className="moon-icon"/>}</button></div>}
     </div>
     <nav className="side-navigation" aria-label={isCastle?"Castle workspace":"Portfolio"}>
-      {(isCastle?workGroups:publicGroups).map((group,i)=><div className="nav-group" key={i}>{group.map(({id,label,Icon})=><button key={id} onClick={()=>go(id)} className={page===id?"selected":""} aria-current={page===id?"page":undefined}><Icon strokeWidth={1.65}/><span>{label}</span></button>)}</div>)}
+      {(isCastle?workGroups:publicGroups).map((group,i)=><div className="nav-group" key={i}>{group.filter(({id})=>!isCastle || canOpenScreen(id as Screen,role)).map(({id,label,Icon})=><button key={id} onClick={()=>go(id)} className={page===id?"selected":""} aria-current={page===id?"page":undefined}><Icon strokeWidth={1.65}/><span>{isCastle && id==="work" && role!=="Employee"?"Tasks":label}</span></button>)}</div>)}
     </nav>
     <div className="sidebar-bottom">
-      <button className="workspace-switch" onClick={()=>{setMobile(false);if(isCastle)portfolio("projects");else navigate("dashboard");}}>{isCastle?<BookOpen/>:<Castle/>}<span>{isCastle?"BrewedOps portfolio":"Castle workspace"}</span>{mode==="demo" && <small>Demo</small>}<ArrowUpRight/></button>
+      {(!isCastle || role==="Administrator") && <button className="workspace-switch" onClick={()=>{setMobile(false);if(isCastle)portfolio("projects");else navigate("dashboard");}}>{isCastle?<BookOpen/>:<Castle/>}<span>{isCastle?"BrewedOps portfolio":"Castle workspace"}</span>{mode==="demo" && <small>Demo</small>}<ArrowUpRight/></button>}
       <div className="copyright"><button className="access-button" title="Accessibility options" aria-label="Accessibility options" onClick={()=>{setMobile(false);setAccess(true);}}><PersonStanding strokeWidth={1.6}/></button><span>© {profile.year}<br/>{profile.name}. All rights reserved.</span></div>
     </div>
   </>;

@@ -5,6 +5,18 @@ import { MockCastleApi, applyCommand } from "../src/lib/mock-api";
 import { createSeed } from "../src/lib/seed";
 
 const clock = new Date("2026-12-10T15:00:00.000Z");
+test("only admins issue invitations and closed invitations cannot grant access", () => {
+  const state = createSeed(clock);
+  const command = { type: "inviteUser", input: { name: "Alex", email: "Alex@example.test", role: "Employee" } } as const;
+  assert.throws(() => applyCommand(state, command, "e2"), /cannot make/);
+  const pending = applyCommand(state, command);
+  assert.throws(() => applyCommand(pending, command), /already/);
+  const invitationId = pending.invitations[0].id;
+  const closed = applyCommand(pending, { type: "revokeInvitation", invitationId });
+  assert.throws(() => applyCommand(closed, { type: "acceptInvitation", invitationId }), /no longer pending/);
+  const accepted = applyCommand(pending, { type: "acceptInvitation", invitationId });
+  assert.throws(() => applyCommand(accepted, { type: "acceptInvitation", invitationId }), /no longer pending/);
+});
 const input: TaskInput = {
   title: "Confirm supplier coverage", description: "Review supplier scope with delivery.",
   projectId: "p1", assigneeId: "e3", priority: "Medium", dueDate: "2026-12-11", effort: 3, status: "To Do",

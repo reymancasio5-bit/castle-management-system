@@ -113,6 +113,6 @@ export function createSeed(now = new Date()): Workspace {
       attachments: [{ id: `da${i + 1}`, name: "review-agenda.pdf", size: "46 KB", createdAt: time(-2) }],
     };
   });
-  return { viewerId: "e1", employees, projects, tasks, notifications, activity, threads,
+  return { viewerId: "e1", invitations: [], employees, projects, tasks, notifications, activity, threads,
     settings: { displayName: employees[0].name, email: employees[0].email, organization: "Castle", teamName: "Delivery", emailNotifications: true, desktopNotifications: false } };
 }

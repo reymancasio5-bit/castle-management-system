@@ -71,3 +71,9 @@ All error bodies use `{ "error": { "code": "STABLE_CODE", "message": "User-facin
 ## Demo behavior
 
 With no configuration the read route creates synthetic employees, projects and date-relative tasks. Browser transactions update a versioned synthetic snapshot in local storage. Demo role selection changes the simulated actor and personal preferences. Attachments are filename and size metadata, discussions and notifications stay within the demo, and AI replies and confirmed task actions are deterministic simulations. Clear the `castle.synthetic-workspace.v1` site storage entry to restore fresh sample data. n8n and Plaky are unconnected integration placeholders.
+
+## Workspace invitations
+
+The workspace response supports an `invitations` array. Each entry includes `id`, `name`, `email`, `role` (Employee or Manager), optional `projectId`, `createdAt`, and `status` (Pending, Accepted, or Revoked). Older responses default to an empty array. The frontend sends `inviteUser` with an `input` object and sends `revokeInvitation` or `acceptInvitation` with an `invitationId` through the existing command interface.
+
+The local demo simulates the recipient in the same browser. A production backend must authenticate the administrator, deliver the invitation email, validate a single-use expiring token and recipient identity, create the membership and session atomically, and enforce access on every request. Return only invitations and workspace data the current session may see. The production recipient landing flow will need a token exchange before loading the authenticated workspace.

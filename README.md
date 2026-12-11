@@ -1,6 +1,6 @@
 # Castle and the BrewedOps project portfolio
 
-The opening Projects page displays the project portfolio. Open a large card for its walkthrough or a smaller card for its build notes. Choose **Castle workspace** in the sidebar to enter the employee and project management app. On small screens the menu button opens the sidebar.
+Castle opens on the administrator’s Overview. Use **User access** to invite an Employee or Manager by email address and optionally assign an initial project. In demo mode, **Open demo invitation** opens a new tab where the recipient can accept and try their workspace. The admin tab tracks the invitation status. Demo records persist in this browser, and the invited identity persists for that tab. Administrators can open the project portfolio from the sidebar.
 
 ## Run locally
 

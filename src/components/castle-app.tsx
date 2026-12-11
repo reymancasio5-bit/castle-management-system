@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { ArrowUpRight, CalendarDays, Castle, Check, RefreshCw, UserRound, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
 import type { Command, Role } from "@/lib/domain";
-import { CastleContext, useCastle, type Screen } from "./castle-context";
+import { CastleContext, useCastle, canOpenScreen, type Screen } from "./castle-context";
+import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Gallery } from "./portfolio/gallery";
 import { PortfolioSectionPage, type PortfolioSection } from "./portfolio/sections";
 import { profileNavContent } from "@/lib/portfolio";
@@ -15,7 +16,7 @@ import { AssistantScreen, DashboardScreen, InboxScreen, ReportsScreen, SettingsS
 import { DiscussionsScreen, ProjectDrawer, TaskDrawer, TeamScreen, WorkScreen } from "./work";
 import { accessibleProjects, visibleTasks } from "./work/work-logic";
 
-const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings"];
+const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings","access"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
   return ()=>window.removeEventListener("hashchange",callback);
@@ -57,13 +58,12 @@ function ProjectList() {
     return <button className="castle-project" key={p.id} onClick={()=>openProject(p.id)}><span className="project-glyph"><Castle size={21}/></span><ArrowUpRight className="card-link"/><h2>{p.name}</h2><p>{p.description}</p><div><strong>{progress}% complete</strong><small>{done} of {tasks.length} tasks</small></div><progress max={100} value={progress}/><footer><span><UserRound/>{workspace.employees.find(e=>e.id===p.ownerId)?.name}</span><span><CalendarDays/>{p.targetDate}</span></footer></button>;
   })}</div>{!projects.length&&<p>No projects are assigned to you yet.</p>}</section>;
 }
-const workspaceScreens = {dashboard:DashboardScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen};
+const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
   const [area,slug]=hash.split("/");
-  const isCastle=area==="castle";
-  const screen=(isCastle && screens.includes(slug)?slug:"dashboard") as Screen;
+  const requested=(area==="castle" && screens.includes(slug)?slug:"dashboard") as Screen;
   const section=(area==="portfolio" && Object.hasOwn(profileNavContent,slug) ? slug:"projects") as PortfolioSection;
   const [dark,toggleDark]=useAppearance("castle-dark");
   const [largeText,toggleText]=useAppearance("castle-large-text");
@@ -72,7 +72,14 @@ function WorkspaceApp() {
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const client=useQueryClient();
   const query=useQuery({queryKey:["workspace"],queryFn:()=>castleApi.getWorkspace(),staleTime:Infinity,retry:false});
-  const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[]);
+  useEffect(()=>{
+    const refresh=(event:StorageEvent)=>{
+      if(event.key==="castle.synthetic-workspace.v1" && castleApi.getMode()==="demo") void client.invalidateQueries({queryKey:["workspace"]});
+    };
+    window.addEventListener("storage",refresh);
+    return ()=>window.removeEventListener("storage",refresh);
+  },[client]);
+  const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},onSuccess:result=>client.setQueryData(["workspace"],result),onError:(error:Error)=>notify(error.message)});
   useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("large-text",largeText);},[dark,largeText]);
   useEffect(()=>{
@@ -85,10 +92,13 @@ function WorkspaceApp() {
   if (!workspace) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const employee=workspace.employees.find(e=>e.id===workspace.viewerId)!;
   const mode=castleApi.getMode();
+  const isCastle=area!=="portfolio" || employee.role!=="Administrator";
+  const screen=canOpenScreen(requested,employee.role)?requested:"dashboard";
+  const demoRoleSwitch=castleApi.canPreviewRoles();
   const navigate=(target:Screen)=>{setDetail({});window.location.hash=`castle/${target}`;};
   const portfolio=(target:PortfolioSection)=>{setDetail({});window.location.hash=`portfolio/${target}`;};
   const setRole=async(role:Role)=>{
-    if(mode!=="demo")return;
+    if(!demoRoleSwitch)return;
     const target=workspace.employees.find(e=>e.role===role);
     if(!target)return;
     castleApi.setDemoActor(target.id);
@@ -98,7 +108,7 @@ function WorkspaceApp() {
   };
   const Display=workspaceScreens[screen];
   return <CastleContext.Provider value={{
-    workspace,employee,role:employee.role,mode,setRole,navigate,notify,
+    workspace,employee,role:employee.role,mode,demoRoleSwitch,setRole,navigate,notify,
     openTask:id=>{
       const allowed=visibleTasks(workspace.tasks,workspace.projects,employee.role,employee.id);
       if (allowed.some(task=>task.id===id)) setDetail(previous=>({...previous,task:id}));
@@ -110,7 +120,7 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}><div className={`app-shell ${isCastle?"workspace-shell":"portfolio-shell"}`}>
+  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className={`app-shell ${isCastle?"workspace-shell":"portfolio-shell"}`}>
     <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
     <CanvasLines/><Sidebar isCastle={isCastle} page={isCastle?screen:section} portfolio={portfolio} dark={dark} toggleDark={toggleDark} largeText={largeText} toggleText={toggleText}/>
     <main className="main-content" id="main-content" tabIndex={-1} key={hash}>
@@ -120,7 +130,7 @@ function WorkspaceApp() {
     {detail.project && !detail.task && <ProjectDrawer key={detail.project} projectId={detail.project} onClose={()=>setDetail({})}/>}
     {detail.task && <TaskDrawer key={detail.task} taskId={detail.task} onClose={()=>setDetail(p=>({project:p.project}))}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>
-  </div></CastleContext.Provider>;
+  </div>}</CastleContext.Provider>;
 }
 
 export function CastleApp() {

@@ -31,7 +31,7 @@ export function DashboardScreen() {
     { label: "Upcoming deadlines", value: upcoming.length, icon: CalendarDays, hint: "In the next seven days" },
   ];
   return <div className="ops-page">
-    <PageHeading label="Dashboard" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"}>
+    <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={role === "Administrator" && <button className="action-button" onClick={() => navigate("access")}>Invite a user <ArrowUpRight size={16}/></button>}>
       {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
     <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>
@@ -52,7 +52,14 @@ export function DashboardScreen() {
       </section>
       <section className="ops-card"><SectionTitle icon={CalendarDays} title="Upcoming deadlines" />{upcoming.length ? upcoming.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>No tasks due in the next seven days.</Empty>}</section>
       <section className="ops-card"><SectionTitle icon={CheckCheck} title={role === "Employee" ? "My submissions" : "Review queue"} />{reviews.length ? reviews.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>All submissions have been reviewed.</Empty>}</section>
-      <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Projects in progress" />{activeProjects.length ? activeProjects.map(project => <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>) : <Empty>No active projects.</Empty>}</section>
+      <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Project progress" />{projects.length ? projects.map(project => {
+        const assigned = tasks.filter(t => t.projectId === project.id);
+        const done = assigned.filter(t => t.status === "Done").length;
+        return <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>{done} of {assigned.length} tasks complete · Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>;
+      }) : <Empty>No projects assigned yet.</Empty>}</section>
+      {role === "Administrator" && <section className="ops-card"><SectionTitle icon={CheckCheck} title="Employee performance" detail="Open assignments, overdue work and tasks completed in the last seven days."/>
+        <div className="performance-scroll"><table><thead><tr><th>Employee</th><th>Open</th><th>Overdue</th><th>Completed</th></tr></thead><tbody>{workspace.employees.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{active.filter(t => t.assigneeId === person.id).length}</td><td>{overdue.filter(t => t.assigneeId === person.id).length}</td><td>{completed.filter(t => t.assigneeId === person.id).length}</td></tr>)}</tbody></table></div>
+      </section>}
       <section className="ops-card"><SectionTitle icon={Activity} title="Recent activity" />{activity.length ? <ul className="ops-feed">{activity.map(item => <li key={item.id}><span className="ops-feed-dot" /><div><span>{workspace.employees.find(person => person.id === item.actorId)?.name} · {item.text}</span><small>{prettyDate(item.createdAt)}</small>{item.taskId && <button className="ops-inline" onClick={() => openTask(item.taskId!)}>Open task <ArrowUpRight size={13} /></button>}</div></li>)}</ul> : <Empty>No activity yet.</Empty>}</section>
     </div>
   </div>;

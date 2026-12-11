@@ -27,7 +27,7 @@ function setViewer(state: Workspace, person: Employee) {
 export function applyCommand(previous: Workspace, value: Command, actorId = previous.viewerId): Workspace {
   const command = commandSchema.parse(value);
   const state = structuredClone(previous);
-  const actor = required(state.employees.find((e) => e.id === (command.demoActorId ?? actorId)), "Demo viewer");
+  const actor = required(state.employees.find((e) => e.id === (("demoActorId" in command && command.demoActorId) || actorId)), "Demo viewer");
   const now = new Date().toISOString();
   const uid = () => crypto.randomUUID();
   const file = (name: string): Attachment => ({ id: uid(), name, size: "Demo attachment", createdAt: now });
@@ -59,7 +59,31 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
     if (!project.memberIds.includes(input.assigneeId)) project.memberIds.push(input.assigneeId);
   };
 
-  if (command.type === "createTask") {
+  if (command.type === "inviteUser") {
+    permit(actor.role === "Administrator");
+    const input = command.input;
+    if (input.projectId) projectFor(input.projectId);
+    if (state.employees.some(e => e.email.toLowerCase() === input.email) ||
+        state.invitations.some(i => i.email === input.email && i.status === "Pending")) {
+      throw new CastleError("This email already has access or a pending invitation.", "DUPLICATE_EMAIL", 409);
+    }
+    state.invitations.unshift({ ...input, id: uid(), createdAt: now, status: "Pending" });
+  } else if (command.type === "revokeInvitation" || command.type === "acceptInvitation") {
+    if (command.type === "revokeInvitation") permit(actor.role === "Administrator");
+    const invite = required(state.invitations.find(i => i.id === command.invitationId), "Invitation");
+    if (invite.status !== "Pending") throw new CastleError("This invitation is no longer pending.", "INVITATION_CLOSED", 409);
+    if (command.type === "revokeInvitation") invite.status = "Revoked";
+    else {
+      if (state.employees.some(e => e.email.toLowerCase() === invite.email)) throw new CastleError("This email already has access.", "DUPLICATE_EMAIL", 409);
+      const person: Employee = { id: uid(), name: invite.name, email: invite.email, role: invite.role, title: invite.role,
+        team: state.settings.teamName, initials: invite.name.split(/\s+/).slice(0, 2).map(s => s[0]).join("").toUpperCase(), color: "#dce9dd" };
+      state.employees.push(person);
+      if (invite.projectId) projectFor(invite.projectId).memberIds.push(person.id);
+      invite.status = "Accepted";
+      setViewer(state, person);
+      return state;
+    }
+  } else if (command.type === "createTask") {
     validateAssignment(command.input);
     if (actor.role === "Employee") permit(!["In Review", "Done"].includes(command.input.status));
     const task: Task = { ...command.input, id: uid(), createdAt: now, updatedAt: now, attachments: [],
@@ -185,6 +209,7 @@ export class MockCastleApi implements CastleApi {
       const next = applyCommand(this.readLatest(), command, this.actorId);
       this.storage?.setItem(storageKey, JSON.stringify(next));
       this.state = next;
+      this.actorId = next.viewerId;
       return structuredClone(next);
     };
     return typeof window !== "undefined" && navigator.locks

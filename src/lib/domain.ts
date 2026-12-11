@@ -15,6 +15,13 @@ const body = z.string().trim().min(1, "Enter a message").max(8000);
 const timestamp = z.string().datetime({ offset: true });
 const date = z.string().date("Choose a valid date");
 const filename = z.string().trim().min(1).max(255);
+const invitationInput = z.object({
+  name: title, email: z.string().trim().email().toLowerCase(),
+  role: z.enum(["Manager", "Employee"]), projectId: id.optional(),
+});
+const invitationSchema = invitationInput.extend({
+  id, createdAt: timestamp, status: z.enum(["Pending", "Accepted", "Revoked"]),
+});
 export const employeeSchema = z.object({
   id, name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
   initials: z.string().min(1).max(6), color: z.string(),
@@ -62,6 +69,7 @@ export const settingsSchema = z.object({
   emailNotifications: z.boolean(), desktopNotifications: z.boolean(),
 });
 export const workspaceSchema = z.object({
+  invitations: z.array(invitationSchema).default([]),
   viewerId: id, employees: z.array(employeeSchema), projects: z.array(projectSchema),
   tasks: z.array(taskSchema), notifications: z.array(notificationSchema),
   threads: z.array(threadSchema), activity: z.array(activitySchema), settings: settingsSchema,
@@ -83,6 +91,9 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 
 const demoIdentity = { demoActorId: id.optional() };
 export const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
+  z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
+  z.object({ type: z.literal("acceptInvitation"), invitationId: id }).strict(),
   z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("toggleSubtask"), taskId: id, subtaskId: id, ...demoIdentity }).strict(),

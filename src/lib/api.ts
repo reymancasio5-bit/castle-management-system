@@ -35,6 +35,8 @@ class BrowserCastleApi implements CastleApi {
   private mode: DataMode | undefined;
   private demo?: MockCastleApi;
   private demoActor?: string;
+  private invitedSession = false;
+  canPreviewRoles() { return this.mode === "demo" && !this.invitedSession; }
   private http = new HttpCastleApi();
   getMode(): DataMode { return this.mode ?? "demo"; }
   setDemoActor(id: string) {
@@ -50,12 +52,24 @@ class BrowserCastleApi implements CastleApi {
     try { storage = typeof window === "undefined" ? undefined : window.localStorage; }
     catch { /* Sandboxed previews use in-memory synthetic data. */ }
     this.demo = new MockCastleApi(response.workspace, storage);
+    try {
+      const member = window.sessionStorage.getItem("castle.invited-member");
+      if (member && (await this.demo.getWorkspace()).employees.some(e => e.id === member)) {
+        this.demoActor = member;
+        this.invitedSession = true;
+      }
+    } catch { /* Session storage can be unavailable in embedded previews. */ }
     if (this.demoActor) this.demo.setActor(this.demoActor);
     return this.demo.getWorkspace();
   }
   async execute(command: Command): Promise<Workspace> {
     if (!this.mode) await this.getWorkspace();
-    return (this.demo ?? this.http).execute(command);
+    const next = await (this.demo ?? this.http).execute(command);
+    if (this.demo && command.type === "acceptInvitation") {
+      this.invitedSession = true;
+      try { window.sessionStorage.setItem("castle.invited-member", next.viewerId); } catch {}
+    }
+    return next;
   }
 }
 export const castleApi = new BrowserCastleApi();

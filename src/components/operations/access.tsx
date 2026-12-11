@@ -1,0 +1,96 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Image from "next/image";
+import { Mail, Send } from "lucide-react";
+import { useCastle } from "../castle-context";
+import { Empty, PageHeading, SectionTitle } from "./presentation";
+import { prettyDate } from "./metrics";
+
+const accessSummary = {
+  Employee: "Overview, My Work, assigned projects, inbox, discussions, assistant and settings.",
+  Manager: "Employee tools plus team workload, project task reviews and performance reports for assigned projects.",
+};
+
+export function AccessScreen() {
+  const { workspace, mutate, mode } = useCastle();
+  const [role, setRole] = useState<keyof typeof accessSummary>("Employee");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function invite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setBusy(true);
+    setError("");
+    try {
+      await mutate({ type: "inviteUser", input: {
+        name: String(fields.get("name")).trim(), email: String(fields.get("email")).trim(),
+        role, projectId: String(fields.get("project")) || undefined,
+      } }, mode === "demo" ? "Demo invitation created." : "Invitation created.");
+      form.reset();
+      setRole("Employee");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not create invitation."); }
+    finally { setBusy(false); }
+  }
+  async function revoke(id: string) {
+    setBusy(true);
+    setError("");
+    try { await mutate({ type: "revokeInvitation", invitationId: id }, "Invitation revoked."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not revoke invitation."); }
+    finally { setBusy(false); }
+  }
+  return <div className="ops-page">
+    <PageHeading label="Administration" title="User access">Invite a colleague and choose what they can see and manage.</PageHeading>
+    <div className="ops-grid">
+      <section className="ops-card"><SectionTitle icon={Send} title="Invite a user" />
+        <form className="ops-settings-form" onSubmit={invite}>
+          <label>Full name<input name="name" required maxLength={180} autoComplete="off" /></label>
+          <label>Email address<input name="email" type="email" required autoComplete="off" /></label>
+          <label>Access type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
+          <p>{accessSummary[role]}</p>
+          <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
+          <button className="action-button" disabled={busy}>Create invitation</button>
+        </form>
+      </section>
+      <section className="ops-card"><SectionTitle icon={Mail} title="Invitations" />
+        {workspace.invitations.length === 0 && <Empty>No invitations yet.</Empty>}
+        {workspace.invitations.map(i => <article key={i.id} className="invite-row">
+          <strong>{i.name}</strong><span>{i.email}</span>
+          <small>{i.role} · {i.status} · {prettyDate(i.createdAt)}</small>
+          {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open demo invitation</a>}
+            <button className="ops-inline" disabled={busy} onClick={() => void revoke(i.id)}>Revoke</button></div>}
+        </article>)}
+      </section>
+    </div>{error && <p role="alert" className="ops-error">{error}</p>}
+  </div>;
+}
+
+export function InvitationLanding({ invitationId }: { invitationId: string }) {
+  const { workspace, mutate, navigate, mode } = useCastle();
+  const invite = workspace.invitations.find(i => i.id === invitationId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function accept() {
+    setBusy(true);
+    try {
+      await mutate({ type: "acceptInvitation", invitationId });
+      navigate("dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not accept invitation.");
+      setBusy(false);
+    }
+  }
+  return <main className="invite-landing ops-page"><section className="ops-card">
+    <Image src="/images/castle-logo.webp" width={128} height={66} alt="Castle 城堡短租"/>
+    {invite?.status === "Pending" ? <>
+      <h1>Join {workspace.settings.organization}</h1>
+      <p>{invite.name}, you’ve been invited as {invite.role === "Employee" ? "an employee" : "a manager"} using <strong>{invite.email}</strong>.</p>
+      <p>{accessSummary[invite.role]}</p>
+      {mode === "demo" && <small>Local demo · This tab will open your invited workspace.</small>}
+      <button className="action-button" disabled={busy} onClick={() => void accept()}>Accept invitation</button>
+    </> : <><h1>Invitation unavailable</h1><p>{invite ? `This invitation has been ${invite.status.toLowerCase()}.` : "Ask your administrator for a new invitation. Demo invitations open only in the browser where they were created."}</p></>}
+    {error && <p role="alert">{error}</p>}
+  </section></main>;
+}
