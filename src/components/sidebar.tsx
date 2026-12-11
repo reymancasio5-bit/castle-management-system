@@ -24,7 +24,7 @@ const workGroups = [
 ] as const;
 const accounts = [
   {name:"Facebook",icon:faFacebook,link:"https://www.facebook.com/search/top?q=brewedops"},
-  {name:"LinkedIn",icon:faLinkedin,link:"https://www.linkedin.com/search/results/all/?keywords=Kenneth%20Villar"},
+  {name:"LinkedIn",icon:faLinkedin,link:"https://www.linkedin.com/search/results/all/?keywords=BrewedOps"},
   {name:"GitHub",icon:faGithub,link:"https://github.com/search?q=brewedops&type=users"},
   {name:"Discord",icon:faDiscord,link:""},
 ] as const;
@@ -52,7 +52,7 @@ export function Sidebar({isCastle,page,portfolio,dark,toggleDark,largeText,toggl
   }
   const navContent=<>
     <div className="side-profile">
-      {(!isCastle || employee.id==="e1")?<Image className="profile-image" src="/images/kenneth.webp" alt="Illustrated portrait of Kenneth Villar" width={160} height={160} priority/>:<div className="role-avatar" style={{background:employee.color}}>{employee.initials}</div>}
+      <Image className="castle-logo" src="/images/castle-logo.webp" alt="Castle 城堡短租" width={768} height={394} priority/>
       <div className="profile-heading">{isCastle?employee.name:profile.name} <BadgeCheck className="verified" fill="#1474ff" strokeWidth={1.8} aria-label="Verified"/></div>
       <p>{isCastle?employee.title:<>{profile.handle} · <strong>{profile.visits} visits</strong></>}</p>
       {isCastle?<div className="role-switch">{mode==="demo"?<label>Demo role <select value={role} onChange={e=>setRole(e.target.value as typeof role)}>{roles.map(r=><option key={r}>{r}</option>)}</select></label>:<span>{role}</span>}</div>:

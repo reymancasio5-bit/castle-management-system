@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CalendarDays, Castle, Check, Headset, RefreshCw, UserRound, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Castle, Check, RefreshCw, UserRound, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
 import type { Command, Role } from "@/lib/domain";
 import { CastleContext, useCastle, type Screen } from "./castle-context";
@@ -116,7 +116,7 @@ function WorkspaceApp() {
     <main className="main-content" id="main-content" tabIndex={-1} key={hash}>
       {isCastle?<Display/>:section==="projects"?<Gallery/>:<PortfolioSectionPage section={section} goGallery={()=>portfolio("projects")}/>}
     </main>
-    {(!isCastle || screen!=="assistant") && <button className="help-float" onClick={()=>navigate("assistant")} aria-label="How can I help? Open Castle AI Assistant"><span>How can I help?</span><i><Image src="/images/kenneth.webp" alt="" width={82} height={82}/><Headset className="bot-headset"/><b/></i></button>}
+    {(!isCastle || screen!=="assistant") && <button className="help-float" onClick={()=>navigate("assistant")} aria-label="How can I help? Open Castle AI Assistant"><span>How can I help?</span><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {detail.project && !detail.task && <ProjectDrawer key={detail.project} projectId={detail.project} onClose={()=>setDetail({})}/>}
     {detail.task && <TaskDrawer key={detail.task} taskId={detail.task} onClose={()=>setDetail(p=>({project:p.project}))}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>

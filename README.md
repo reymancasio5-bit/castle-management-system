@@ -1,6 +1,6 @@
 # Castle and the BrewedOps project portfolio
 
-The opening Projects page recreates Kenneth Villar’s portfolio reference. Open a large card for its walkthrough or a smaller card for its build notes. Choose **Castle workspace** in the sidebar to enter the employee and project management app. On small screens the menu button opens the sidebar.
+The opening Projects page displays the project portfolio. Open a large card for its walkthrough or a smaller card for its build notes. Choose **Castle workspace** in the sidebar to enter the employee and project management app. On small screens the menu button opens the sidebar.
 
 ## Run locally
 

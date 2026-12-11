@@ -2,7 +2,7 @@ import type { Activity, Employee, Notification, Project, Role, Task, Workspace }
 import { priorities, statuses } from "./domain";
 
 const people: Array<[string, Role, string, string, string]> = [
-  ["Kenneth Villar", "Administrator", "Workspace lead", "Operations", "#dde9fc"],
+  ["Castle Admin", "Administrator", "Workspace lead", "Operations", "#dde9fc"],
   ["Maya Chen", "Manager", "Delivery manager", "Delivery", "#ffd8c5"],
   ["Sarah Brooks", "Employee", "Operations specialist", "Operations", "#c8e8dc"],
   ["Oliver Reyes", "Employee", "Automation engineer", "Engineering", "#e2d9ff"],

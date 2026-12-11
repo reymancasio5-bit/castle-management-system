@@ -1,6 +1,6 @@
 export const portfolioProfile = {
-  name: "Kenneth Villar", handle: "@brewedops", visits: "15,944", year: 2026,
-  bio: "I build automations, websites and AI tools that help teams get everyday work done. BrewedOps is my collection of shipped projects and the build notes behind them.",
+  name: "Castle", handle: "@brewedops", visits: "15,944", year: 2026,
+  bio: "We build automations, websites and AI tools that help teams get everyday work done. BrewedOps is our collection of shipped projects and the build notes behind them.",
 };
 
 export const featuredProjects = [
@@ -39,7 +39,7 @@ export const profileNavContent = {
   tools: { title:"Kape Tools", detail:"Open the workspace tools behind these builds." },
   testimonials: { title:"Testimonials", detail:"Project feedback appears here when a testimonial is published." },
   services: { title:"Services", detail:"Explore the builds for each service." },
-  about: { title:"About Kenneth", detail:portfolioProfile.bio },
+  about: { title:"About Castle", detail:portfolioProfile.bio },
   resources: { title:"Free resources / Courses", detail:"Read the build notes and follow the project walkthroughs." },
-  home: { title:"BrewedOps", detail:"Kenneth’s home for shipped projects, build notes and tools." },
+  home: { title:"BrewedOps", detail:"Explore shipped projects, build notes and tools." },
 } as const;

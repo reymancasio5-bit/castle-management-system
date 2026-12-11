@@ -81,7 +81,7 @@ test("demo persistence preserves edits and isolates preferences and read state b
   await assert.rejects(api.execute({ type: "updateSettings", input: { organization: "Other Org" } }), /current demo role/);
   const restored = new MockCastleApi(createSeed(clock), storage);
   const admin = await restored.getWorkspace();
-  assert.equal(admin.settings.displayName, "Kenneth Villar");
+  assert.equal(admin.settings.displayName, "Castle Admin");
   assert.ok(admin.notifications.some((n) => n.recipientId === "e1" && !n.read));
   restored.setActor("e3");
   const sarah = await restored.getWorkspace();

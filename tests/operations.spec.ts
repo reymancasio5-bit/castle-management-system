@@ -51,11 +51,11 @@ test("report downloads contain the selected team's matching tasks", async ({ pag
 
 test("profile edits persist across reload and integration state stays explicit", async ({ page }) => {
   await page.goto("/#castle/settings");
-  await page.getByLabel("Display name", {exact:true}).fill("Kenneth Miller");
+  await page.getByLabel("Display name", {exact:true}).fill("Alex Miller");
   await page.getByRole("button", {name:"Save profile"}).click();
   await expect(page.getByText("Profile updated.", {exact:true})).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Display name", {exact:true})).toHaveValue("Kenneth Miller");
+  await expect(page.getByLabel("Display name", {exact:true})).toHaveValue("Alex Miller");
   await page.getByRole("button", {name:"Integrations",exact:true}).click();
   await expect(page.getByRole("heading", {name:"n8n",exact:true})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Plaky",exact:true})).toBeVisible();
