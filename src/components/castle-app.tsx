@@ -39,11 +39,6 @@ function subscribeToPreferences(callback:()=>void) {
   return ()=>{window.removeEventListener("storage",callback);window.removeEventListener("castle-preferences",callback);};
 }
 
-function CanvasLines() {
-  return <svg className="canvas-lines" viewBox="0 0 1910 867" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M560 -15 C645 147 815 71 901 213 S887 450 806 596 S708 764 597 879 M1226 -14 C1270 120 1371 156 1423 280 S1323 469 1361 647 S1382 803 1375 882 M1669 881 C1610 739 1518 719 1522 553"/>
-  </svg>;
-}
 function ProjectList() {
   const {workspace,employee,role,openProject}=useCastle();
   const projects=accessibleProjects(workspace.projects,role,employee.id);
@@ -119,7 +114,7 @@ function WorkspaceApp() {
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
   }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className="app-shell workspace-shell">
     <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
-    <CanvasLines/><Sidebar page={screen} dark={dark} toggleDark={toggleDark} largeText={largeText} toggleText={toggleText}/>
+    <Sidebar page={screen} dark={dark} toggleDark={toggleDark} largeText={largeText} toggleText={toggleText}/>
     <main className="main-content" id="main-content" tabIndex={-1} key={hash}>
       <Display/>
     </main>
