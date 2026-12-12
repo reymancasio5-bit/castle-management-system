@@ -1,5 +1,6 @@
 "use client";
 
+import { LiquidSwitch } from "../ui/liquid-switch";
 import { useState } from "react";
 import { BellRing, Building2, Cable, Check, GitFork, PanelsTopLeft, UserRound } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -63,7 +64,7 @@ function Settings() {
   const [tab,setTab]=useState("Profile");
   const tabs=["Profile","Notifications",...(role==="Administrator" ? ["Organization"] : []),"Integrations"];
   return <div className="ops-page"><PageHeading label="Settings" title="Workspace settings">Manage your profile, preferences and workspace connections.</PageHeading>
-    <div className="ops-segment ops-settings-tabs" aria-label="Settings sections">{tabs.map(item=><button key={item} aria-pressed={item===tab} onClick={()=>setTab(item)}>{item}</button>)}</div>
+    <LiquidSwitch className="ops-segment ops-settings-tabs" aria-label="Settings sections">{tabs.map(item=><button key={item} aria-pressed={item===tab} onClick={()=>setTab(item)}>{item}</button>)}</LiquidSwitch>
     {tab==="Profile" ? <Profile/> : tab==="Notifications" ? <Preferences/> : tab==="Organization" && role==="Administrator" ? <Organization/> : <Integrations/>}</div>;
 }
 

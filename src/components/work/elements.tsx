@@ -19,8 +19,28 @@ export function Drawer({ title, label, onClose, children, compact = false }: { t
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return <dialog ref={ref} aria-labelledby={headingId} className={"cw-dialog cw-ui" + (compact ? " cw-compact" : "")} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === e.currentTarget) { const rect = e.currentTarget.getBoundingClientRect(); if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) onClose(); } }}>
-    <header className="cw-panel-head"><div><span className="cw-eyebrow">{label}</span><h2 id={headingId}>{title}</h2></div><button className="cw-iconbtn" type="button" onClick={onClose} aria-label={"Close " + label}><X size={18}/></button></header>
+  function dismiss() {
+    const dialog = ref.current;
+    if (!dialog || dialog.inert) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
+    dialog.inert = true;
+    const exit = dialog.animate(compact ? [{ opacity: 0, scale: ".98" }] : [{ translate: "100% 0" }],
+      { duration: 170, easing: "ease-in", fill: "forwards" });
+    exit.onfinish = () => {
+      if (dialog.isConnected) onClose();
+    };
+  }
+  return <dialog ref={ref} aria-labelledby={headingId} className={"cw-dialog cw-ui" + (compact ? " cw-compact" : "")}
+    onCancel={event => { event.preventDefault(); dismiss(); }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
+    }}>
+    <header className="cw-panel-head"><div><span className="cw-eyebrow">{label}</span><h2 id={headingId}>{title}</h2></div><button className="cw-iconbtn" type="button" onClick={dismiss} aria-label={"Close " + label}><X size={18}/></button></header>
     <div className="cw-panel-body">{children}</div>
   </dialog>;
 }

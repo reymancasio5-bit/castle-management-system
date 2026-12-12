@@ -51,7 +51,7 @@ export function AccessScreen() {
           <p>{accessSummary[role]}</p>
           <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
-          <button className="action-button" disabled={busy}>Create invitation</button>
+          <button className="ops-btn ops-primary" disabled={busy}>Create invitation</button>
         </form>
       </section>
       <section className="ops-card"><SectionTitle icon={Mail} title="Invitations" />
@@ -89,7 +89,7 @@ export function InvitationLanding({ invitationId }: { invitationId: string }) {
       <p>{invite.name}, you’ve been invited as {invite.role === "Employee" ? "an employee" : "a manager"} using <strong>{invite.email}</strong>.</p>
       <p>{accessSummary[invite.role]}</p>
       {mode === "demo" && <small>Local demo · This tab will open your invited workspace.</small>}
-      <button className="action-button" disabled={busy} onClick={() => void accept()}>Accept invitation</button>
+      <button className="ops-btn ops-primary" disabled={busy} onClick={() => void accept()}>Accept invitation</button>
     </> : <><h1>Invitation unavailable</h1><p>{invite ? `This invitation has been ${invite.status.toLowerCase()}.` : "Ask your administrator for a new invitation. Demo invitations open only in the browser where they were created."}</p></>}
     {error && <p role="alert">{error}</p>}
   </section></main>;

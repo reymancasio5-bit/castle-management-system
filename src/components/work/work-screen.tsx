@@ -1,5 +1,6 @@
 "use client";
 
+import { LiquidSwitch } from "../ui/liquid-switch";
 import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, List, Plus, Search, X } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
@@ -26,7 +27,7 @@ export function WorkScreen() {
   return <section className="cw-ui cw-screen">
     <PageHeading label="Workspace" title="My work" description={role === "Employee" ? "Your assignments, priorities, and upcoming deadlines." : "Manage assignments and keep project work moving."} action={<button type="button" className="cw-btn cw-primary" onClick={() => setCreating(true)}><Plus size={16}/>New task</button>}/>
     <div className="cw-surface">
-      <div className="cw-bar"><h2>Tasks <span className="cw-count">{tasks.length}</span></h2><div className="cw-switch" aria-label="Task view">{(["List", "Board"] as const).map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === "List" ? <List size={15}/> : <Columns3 size={15}/>} {name === "Board" ? "Kanban" : name}</button>)}</div></div>
+      <div className="cw-bar"><h2>Tasks <span className="cw-count">{tasks.length}</span></h2><LiquidSwitch className="cw-switch" aria-label="Task view">{(["List", "Board"] as const).map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === "List" ? <List size={15}/> : <Columns3 size={15}/>} {name === "Board" ? "Kanban" : name}</button>)}</LiquidSwitch></div>
       <div className="cw-search-line"><label className="cw-search"><Search size={17}/><input aria-label="Search tasks" placeholder="Search tasks…" value={filters.search} onChange={e => update("search",e.target.value)}/></label>
       <FilterSelect label="Sort" value={sort} onChange={value => { setSort(value as typeof sort); setPage(1); }} options={sortChoices}/></div>
       <div className="cw-filters"><FilterSelect label="Project" value={filters.project} onChange={v => update("project",v)} options={projects} all="All projects"/><FilterSelect label="Priority" value={filters.priority} onChange={v => update("priority",v)} options={taskPriorities} all="All priorities"/>

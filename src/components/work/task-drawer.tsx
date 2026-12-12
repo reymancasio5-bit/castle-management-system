@@ -1,5 +1,6 @@
 "use client";
 
+import { LiquidSwitch } from "../ui/liquid-switch";
 import { useState } from "react";
 import { Check, CheckCheck, Clock3, Edit3, FileText, Send } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
@@ -39,7 +40,7 @@ export function TaskDrawer({ taskId, onClose }: { taskId: string; onClose: () =>
   return <Drawer title={task.title} label="Task details" onClose={onClose}>
     <div className="cw-between"><Status value={task.status}/>{editable && <button className="cw-btn cw-small" onClick={() => setEditing(true)}><Edit3 size={14}/>Edit task</button>}</div>
     <dl className="cw-facts"><div><dt>Project</dt><dd>{project?.name}</dd></div><div><dt>Assignee</dt><dd className="cw-person"><Avatar person={owner}/>{owner?.name}</dd></div><div><dt>Due date</dt><dd className={isOverdue(task) ? "cw-overdue" : ""}>{formatDay(task.dueDate)}</dd></div><div><dt>Priority</dt><dd>{task.priority}</dd></div><div><dt>Estimated effort</dt><dd>{task.effort} hours</dd></div></dl>
-    <div className="cw-tabs" aria-label="Task sections">{["Details", "Submissions", "Activity"].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
+    <LiquidSwitch className="cw-tabs" aria-label="Task sections">{["Details", "Submissions", "Activity"].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</LiquidSwitch>
     {tab === "Details" && <>
       <section className="cw-section"><h3>Description</h3><p className="cw-copy">{task.description || "No description added."}</p></section>
       <section className="cw-section"><h3>Subtasks <span className="cw-counter">{task.subtasks.filter(s => s.done).length}/{task.subtasks.length}</span></h3>{task.subtasks.length ? <div className="cw-checklist">{task.subtasks.map(subtask => <label key={subtask.id}><input type="checkbox" checked={subtask.done} disabled={!editable || pending} onChange={() => void run({ type: "toggleSubtask", taskId, subtaskId: subtask.id }, "Subtask updated")}/><span>{subtask.title}</span></label>)}</div> : <p className="cw-muted">No subtasks added.</p>}</section>
