@@ -49,7 +49,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .help-float>i {position:relative;display:grid;place-items:center;width:calc(82 * var(--u));height:calc(82 * var(--u));border:2px solid #111723;border-radius:50%;background:white;box-shadow:0 12px 40px #13273c30}
 .help-float img {border-radius:50%;object-fit:contain;width:76%;height:76%}
 .help-float b {position:absolute;right:0;top:0;width:24%;height:24%;border:3px solid #a4d6ba;background:#31a572;border-radius:50%}
-.help-float:hover i {transform:translateY(-2px)}
 .dialog-shade {position:fixed;inset:0;background:#101d304d;backdrop-filter:blur(3px);z-index:50}
 .castle-dialog {position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(540px,calc(100vw - 32px));max-height:88svh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:23px;box-shadow:0 30px 110px #12213e32;padding:32px;z-index:51}
 .castle-dialog h2 {font-size:27px;font-weight:680;letter-spacing:-.04em;margin:10px 30px 8px 0;line-height:1.2}
@@ -85,7 +84,84 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .castle-sidebar .nav-group button {min-height:clamp(32px,2.45vw,46px);font-size:clamp(14px,1.02vw,19px)}
 .role-switch {margin-top:12px}
 .role-switch label {display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
-.role-switch select {border-radius:8px;background:var(--panel);padding:5px;border:1px solid var(--line);color:var(--ink)}
+.role-switch select {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 550;
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  body select:not([multiple]):not([size]),
+  select:not([multiple]):not([size])::picker(select) { appearance: base-select; }
+
+  body select:not([multiple]):not([size]) {
+    position: relative;
+    padding-inline-end: 30px;
+  }
+  .role-switch select { inline-size: max(15ch, 116px); }
+
+  select::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    max-height: min(320px, 45dvh);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+    box-shadow: 0 8px 24px #101d3024;
+  }
+  select::picker-icon {
+    content: "";
+    position: absolute;
+    inset-inline-end: 10px;
+    inset-block-start: 50%;
+    width: 10px;
+    height: 6px;
+    translate: 0 -50%;
+    transform-origin: center;
+    background: var(--muted);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  select option {
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  select option:checked { color: var(--green); font-weight: 650; }
+  select option:is(:hover, :focus-visible) { background: var(--active); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon { transition: rotate 180ms ease; }
+    select::picker(select) {
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity 150ms ease, translate 150ms ease,
+        display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+    select:open::picker(select) { opacity: 1; translate: 0 0; }
+    @starting-style {
+      select:open::picker(select) { opacity: 0; translate: 0 -4px; }
+    }
+  }
+}
+
+@media (max-width: 1100px) and (prefers-reduced-motion: no-preference) {
+  .mobile-sidebar[data-state="open"] { animation: drawer-in 280ms cubic-bezier(.2,.75,.2,1); }
+  .mobile-sidebar[data-state="closed"] { animation: drawer-out 210ms ease-in both; }
+  .mobile-nav-shade[data-state="open"] { animation: shade-in 240ms ease-out; }
+  .mobile-nav-shade[data-state="closed"] { animation: shade-out 210ms ease-in both; }
+}
+@keyframes drawer-in { from { translate: -100% 0; } to { translate: 0 0; } }
+@keyframes drawer-out { from { translate: 0 0; } to { translate: -100% 0; } }
+@keyframes shade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shade-out { from { opacity: 1; } to { opacity: 0; } }
 .castle-projects {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:16px}
 .castle-project {position:relative;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:22px;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
 .castle-project:hover {border-color:#8bb7a4}
@@ -122,4 +198,79 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 }
 .large-text .nav-group button {font-size:1.16em}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after {scroll-behavior:auto!important;transition-duration:0s!important;animation-duration:.01ms!important}}
+
+.nav-group button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.nav-group button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 17%, transparent), transparent);
+  clip-path: ellipse(0% 0% at 10% 58%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-group button::before {
+    transition: clip-path 360ms cubic-bezier(.2,.75,.2,1);
+  }
+
+  .nav-group button, button > svg, .help-float > i {
+    transition: background-color 200ms ease, scale 180ms ease, rotate 180ms ease, border-radius 260ms ease;
+  }
+
+  /* The hash-keyed main remounts for both clicks and history navigation. */
+  .workspace-shell .main-content {
+    position: relative;
+    isolation: isolate;
+    animation: screen-arrive 340ms cubic-bezier(.2,.75,.2,1);
+  }
+
+  .workspace-shell .main-content::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: min(70svh, 560px);
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%);
+    animation: screen-wash 500ms ease-out both;
+  }
+
+  .nav-group button:focus-visible::before {
+    clip-path: ellipse(105% 180% at 10% 58%);
+  }
+
+  @media (hover: hover) {
+    .nav-group button:hover::before {
+      clip-path: ellipse(105% 180% at 10% 58%);
+    }
+
+    button:enabled:hover:not(:active, [data-icon-resting]) > svg,
+    .help-float:hover:not(:active, [data-icon-resting]) > i {
+      scale: 1.08;
+      rotate: -14deg;
+    }
+
+    .help-float:hover:not(:active, [data-icon-resting]) > i {
+      border-radius: 45% 55% 49% 51% / 52% 44% 56% 48%;
+    }
+  }
+
+}
+
+@keyframes screen-arrive {
+  from { opacity: .55; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes screen-wash {
+  from { opacity: .85; clip-path: ellipse(12% 24% at 0 0); }
+  to { opacity: 0; clip-path: ellipse(140% 165% at 0 0); }
+}
 .castle-logo {display:block;width:clamp(110px,8vw,148px);height:auto;margin:0 auto;padding:4px;background:white;border-radius:4px}

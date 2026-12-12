@@ -112,7 +112,12 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className="app-shell workspace-shell">
+  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className="app-shell workspace-shell" onClickCapture={event=>{
+    const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
+    if (!button || button.hasAttribute("data-icon-resting")) return;
+    button.setAttribute("data-icon-resting","");
+    button.addEventListener("pointerleave",()=>button.removeAttribute("data-icon-resting"),{once:true});
+  }}>
     <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
     <Sidebar page={screen} dark={dark} toggleDark={toggleDark} largeText={largeText} toggleText={toggleText}/>
     <main className="main-content" id="main-content" tabIndex={-1} key={hash}>

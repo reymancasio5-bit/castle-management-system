@@ -9,11 +9,19 @@ export const Dialog = DialogPrimitive.Root;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 
-export function DialogContent({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+export function DialogContent({ className, overlayClassName, children, ...props }: ComponentProps<typeof DialogPrimitive.Content> & {overlayClassName?: string}) {
   const opener=useRef<HTMLElement|null>(null);
   return <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="dialog-shade" />
+    <DialogPrimitive.Overlay className={cn("dialog-shade", overlayClassName)} />
     <DialogPrimitive.Content className={cn("castle-dialog", className)}
+      onEscapeKeyDown={event=>{
+        const select=document.activeElement;
+        if (select instanceof HTMLSelectElement && CSS.supports("selector(select:open)") && select.matches(":open")) {
+          event.preventDefault();
+          select.blur();
+          select.focus();
+        }
+      }}
       onOpenAutoFocus={()=>{opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;}}
       onCloseAutoFocus={event=>{
         if (opener.current?.isConnected) {event.preventDefault();opener.current.focus();}

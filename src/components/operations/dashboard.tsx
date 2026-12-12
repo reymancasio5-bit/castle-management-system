@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCastle } from "@/components/castle-context";
 import { dateKey, dayOffset, isOverdue, plural, prettyDate, visibleWork } from "./metrics";
@@ -31,7 +31,7 @@ export function DashboardScreen() {
     { label: "Upcoming deadlines", value: upcoming.length, icon: CalendarDays, hint: "In the next seven days" },
   ];
   return <div className="ops-page">
-    <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={role === "Administrator" && <button className="action-button" onClick={() => navigate("access")}>Invite a user <ArrowUpRight size={16}/></button>}>
+    <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}>
       {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
     <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { Accessibility, BadgeCheck, Bell, ChartNoAxesColumn, Check, FolderOpen, LayoutDashboard, ListChecks, Menu, MessagesSquare, Moon, PersonStanding, Settings, Sparkles, Sun, UserPlus, Users, X } from "lucide-react";
+import { Accessibility, BadgeCheck, Bell, ChartNoAxesColumn, Check, FolderOpen, LayoutDashboard, ListChecks, Menu, MessagesSquare, Moon, UserRound, Settings, Sparkles, Sun, UserPlus, Users, X } from "lucide-react";
 import { roles } from "@/lib/domain";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -45,13 +45,13 @@ export function Sidebar({page,dark,toggleDark,largeText,toggleText}:Props) {
       </div>)}
     </nav>
     <div className="sidebar-bottom">
-      <div className="copyright"><button className="access-button" title="Accessibility options" aria-label="Accessibility options" onClick={()=>{setMobile(false);setAccess(true);}}><PersonStanding strokeWidth={1.6}/></button><span>© {new Date().getFullYear()}<br/>Castle. All rights reserved.</span></div>
+      <div className="copyright"><button className="access-button" title="Accessibility options" aria-label="Accessibility options" onClick={()=>{setMobile(false);setAccess(true);}}><UserRound strokeWidth={1.6}/></button><span>© {new Date().getFullYear()}<br/>Castle. All rights reserved.</span></div>
     </div>
   </>;
   return <>
-    <div className="mobile-bar"><button onClick={()=>setMobile(true)} aria-label="Open navigation"><Menu/></button><span>Castle workspace</span>{mode==="demo"&&<small>Demo</small>}</div>
+    <div className="mobile-bar"><button onClick={()=>setMobile(true)} aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={mobile}><Menu/></button><span>Castle workspace</span>{mode==="demo"&&<small>Demo</small>}</div>
     <aside className="sidebar castle-sidebar">{navContent}</aside>
-    <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar"><DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>{navContent}</DialogContent></Dialog>
+    <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar" overlayClassName="mobile-nav-shade"><DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>{navContent}</DialogContent></Dialog>
     <Dialog open={access} onOpenChange={setAccess}><DialogContent><Accessibility className="section-icon"/><DialogTitle>Accessibility options</DialogTitle><DialogDescription>Choose how this workspace appears on your device.</DialogDescription>
       <div className="setting-row"><span>Larger text</span><button role="switch" aria-checked={largeText} onClick={toggleText}>{largeText?<Check/>:<X/>} {largeText?"On":"Off"}</button></div>
       <div className="setting-row"><span>Dark appearance</span><button role="switch" aria-checked={dark} onClick={toggleDark}>{dark?<Moon/>:<Sun/>} {dark?"On":"Off"}</button></div>
