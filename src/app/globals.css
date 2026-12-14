@@ -35,8 +35,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .nav-group {padding:calc(4 * var(--u)) 0;border-bottom:1px solid var(--line)}
 .nav-group:last-child {padding:calc(3 * var(--u)) 0 0}
 .nav-group button {appearance:none;display:flex;align-items:center;gap:calc(18 * var(--u));padding:0 calc(21 * var(--u));text-align:left;width:100%;border:0;background:transparent;border-radius:calc(13 * var(--u));color:inherit;font-size:calc(19.8 * var(--u));line-height:1.2;font-weight:470;letter-spacing:-.022em;min-height:calc(45 * var(--u));margin:calc(3.5 * var(--u)) 0}
-.nav-group button:hover {background:#84939a13}
-.nav-group button.selected {color:var(--ink);background:var(--active);font-weight:610}
+.nav-group button:hover:not(.selected) {background:#84939a13}
+.nav-group button.selected {color:var(--ink);font-weight:610}
 .nav-group svg {width:calc(24 * var(--u));height:calc(24 * var(--u));flex-shrink:0;fill:#9aabbd35}
 .sidebar-bottom {margin-top:auto;flex-shrink:0;padding:calc(3 * var(--u)) 0 calc(26 * var(--u))}
 .mobile-bar small {border:1px solid #c4dbd1;color:#226c54;background:#edf5ed;padding:1px 5px;border-radius:4px;font-size:.8em;font-weight:650}
@@ -207,13 +207,21 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   transform-origin: center;
 }
 
-.nav-group button {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+/* Keep the moving highlight behind every row, including across group dividers. */
+.side-navigation { isolation: isolate; }
+.nav-group button { position: relative; }
+.nav-group button.selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--active);
 }
 
 .nav-group button::before {
+  border-radius: inherit;
   content: "";
   position: absolute;
   inset: 0;
@@ -241,8 +249,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     transition: background-color 220ms ease, border-color 220ms ease, color 180ms ease;
   }
   button > svg, .cw-person-card .cw-between svg, .project-glyph, .help-float > i {
-    transition: scale 220ms var(--flow), rotate 240ms var(--flow), transform 240ms var(--flow),
-      border-radius 260ms var(--flow), color 180ms ease;
+    transition: scale 160ms var(--flow), transform 240ms var(--flow), color 180ms ease;
   }
   :is(.ops-btn, .cw-btn, .action-button, .ops-round, .access-button, .dialog-close,
     .cw-iconbtn, .ops-composer button, .setting-row button, .mobile-bar button,
@@ -325,12 +332,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     button:enabled:hover:not(:active, [data-icon-resting], .cw-thread-head) > :is(svg, .project-glyph),
     .cw-person-card:hover:not(:active, [data-icon-resting]) .cw-between svg,
     .help-float:hover:not(:active, [data-icon-resting]) > i {
-      scale: 1.08;
-      rotate: -14deg;
-    }
-
-    .help-float:hover:not(:active, [data-icon-resting]) > i {
-      border-radius: 45% 55% 49% 51% / 52% 44% 56% 48%;
+      scale: 1.06;
     }
 
     :is(.castle-project, .cw-board-card, .cw-person-card):enabled:hover {
