@@ -59,6 +59,14 @@ export const taskSchema = taskInputSchema.extend({
   submissions: z.array(submissionSchema), createdAt: timestamp, updatedAt: timestamp,
   completedAt: timestamp.optional(), archived: z.boolean().optional(),
 });
+const webLink = z.url({ protocol: /^https?$/, error: "Enter an HTTP or HTTPS link." });
+export const mistakeInputSchema = z.object({
+  projectId: id, memberId: id, dateFound: date,
+  detail: z.string().trim().min(1, "Describe the root cause.").max(8000),
+  severity: z.enum(priorities), status: z.enum(["Open", "Resolved"]), repeat: z.boolean(),
+  link: webLink.optional(), evidenceLink: webLink.optional(),
+});
+const mistakeSchema = mistakeInputSchema.extend({ id, createdAt: timestamp, updatedAt: timestamp });
 const notificationSchema = z.object({
   id, recipientId: id, kind: z.enum(["Assignment", "Mention", "Reminder", "Review request"]),
   title, body, read: z.boolean(), createdAt: timestamp, taskId: id.optional(), projectId: id.optional(),
@@ -128,6 +136,7 @@ export function defaultBoards() {
 }
 export const workspaceSchema = z.object({
   invitations: z.array(invitationSchema).default([]),
+  mistakes: z.array(mistakeSchema).default([]),
   boards: z.object({ tasks: boardSchema, projects: boardSchema }).default(defaultBoards),
   viewerId: id, employees: z.array(employeeSchema), projects: z.array(projectSchema),
   tasks: z.array(taskSchema), notifications: z.array(notificationSchema),
@@ -144,6 +153,8 @@ export type Submission = z.infer<typeof submissionSchema>;
 export type Subtask = z.infer<typeof subtaskSchema>;
 export type TaskInput = z.infer<typeof taskInputSchema>;
 export type Task = z.infer<typeof taskSchema>;
+export type MistakeInput = z.infer<typeof mistakeInputSchema>;
+export type Mistake = z.infer<typeof mistakeSchema>;
 export type Notification = z.infer<typeof notificationSchema>;
 export type DiscussionThread = z.infer<typeof threadSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
@@ -172,6 +183,9 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("commentTask"), taskId: id, body, ...demoIdentity }).strict(),
   z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("reviewTask"), taskId: id, decision: z.enum(["approve", "changes"]), feedback: z.string().trim().max(8000), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createMistake"), input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("updateMistake"), mistakeId: id, input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("deleteMistake"), mistakeId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("readNotification"), notificationId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("readAll"), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateSettings"), input: settingsSchema.partial().strict(), ...demoIdentity }).strict(),

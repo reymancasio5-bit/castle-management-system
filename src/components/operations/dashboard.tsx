@@ -1,7 +1,8 @@
 "use client";
 
 import { Personnel } from "./personnel";
-import { Activity, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
+import { OperationsRegister } from "./operations-register";
+import { Activity, ArrowDown, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCastle } from "@/components/castle-context";
 import { dateKey, dayOffset, isOverdue, plural, prettyDate, visibleWork } from "./metrics";
@@ -18,7 +19,7 @@ export function DashboardScreen() {
   const activeProjects = projects.filter(project => active.some(task => task.projectId === project.id));
   const upcoming = active.filter(task => task.dueDate >= today && task.dueDate <= endWeek).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const completed = tasks.filter(task => task.completedAt && task.completedAt.slice(0, 10) >= dayOffset(-6) && task.status === "Done");
-  const workload = workspace.employees.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
+  const workload = role !== "Administrator" ? [] : workspace.employees.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
     .filter(person => person.hours > 0).sort((a, b) => b.hours - a.hours);
   const taskIds = new Set(tasks.map(task => task.id));
   const projectIds = new Set(projects.map(project => project.id));
@@ -32,13 +33,24 @@ export function DashboardScreen() {
     { label: "Upcoming deadlines", value: upcoming.length, icon: CalendarDays, hint: "In the next seven days" },
   ];
   return <div className="ops-page">
-    <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}>
+    <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={
+      <div className="ops-actions">
+      <button className="ops-btn" onClick={() => {
+        const panel = document.getElementById("property-operations");
+        panel?.focus({ preventScroll: true });
+        panel?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }}><ArrowDown size={16} aria-hidden/>View operations</button>
+      {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
+      </div>}>
       {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
     <Personnel tasks={tasks}/>
-    <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>
+    <OperationsRegister tasks={tasks} projects={projects}/>
+    {role === "Administrator" &&
+      <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>}
     <div className="ops-grid">
-      <section className="ops-card ops-chart-card"><SectionTitle icon={UsersRound} title={role === "Employee" ? "My workload" : "Team workload"} detail="Estimated hours on unfinished assignments." />
+      {role === "Administrator" && <>
+      <section className="ops-card ops-chart-card"><SectionTitle icon={UsersRound} title="Estimated hours" detail="Unfinished assignments by team member." />
         {workload.length ? <div className="ops-chart-scroll"><div style={{height: Math.max(150, 34 * workload.length), width: "100%"}}><ResponsiveContainer width="100%" height="100%">
           <BarChart data={workload} layout="vertical" margin={{ top: 0, right: 24, left: 0, bottom: 0 }}><CartesianGrid horizontal={false} stroke="var(--op-grid,#e6e9e4)" />
             <XAxis type="number" allowDecimals={false} tick={{fill:"var(--op-tick,#667574)",fontSize:11}} axisLine={false} tickLine={false} unit="h" />
@@ -52,6 +64,7 @@ export function DashboardScreen() {
         <div className="ops-stack">{supporting.map(task => <TaskLink key={task.id} task={task} />)}</div>
         <button className="ops-inline" onClick={() => navigate("assistant")}>Open assistant <ArrowUpRight size={15} /></button>
       </section>
+      </>}
       <section className="ops-card"><SectionTitle icon={CalendarDays} title="Upcoming deadlines" />{upcoming.length ? upcoming.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>No tasks due in the next seven days.</Empty>}</section>
       <section className="ops-card"><SectionTitle icon={CheckCheck} title={role === "Employee" ? "My submissions" : "Review queue"} />{reviews.length ? reviews.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>All submissions have been reviewed.</Empty>}</section>
       <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Project progress" />{projects.length ? projects.map(project => {

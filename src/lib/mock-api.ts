@@ -1,7 +1,7 @@
 import {
   CastleError, commandSchema, workspaceSchema,
   type Activity, type Attachment, type CastleApi, type Command, type Employee,
-  type Notification, type Project, type Task, type TaskInput, type Workspace,
+  type MistakeInput, type Notification, type Project, type Task, type TaskInput, type Workspace,
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 
@@ -267,6 +267,28 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
     }
     if (previousStatus !== task.status) runRules(projectFor(task.projectId), task);
     if (previousAssignee !== task.assigneeId) notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
+  } else if (command.type === "createMistake" || command.type === "updateMistake" || command.type === "deleteMistake") {
+    const checkAccess = ({ projectId, memberId }: MistakeInput) => {
+      const project = projectFor(projectId);
+      permit(projectAccess(actor, project) && (actor.role !== "Employee" || memberId === actor.id));
+      return project;
+    };
+    const index = command.type === "createMistake" ? -1 : state.mistakes.findIndex(item => item.id === command.mistakeId);
+    if (command.type !== "createMistake") checkAccess(required(state.mistakes[index], "Mistake"));
+    if (command.type === "deleteMistake") {
+      state.mistakes.splice(index, 1);
+    } else {
+      const project = checkAccess(command.input);
+      const memberId = command.input.memberId;
+      required(state.employees.find(person => person.id === memberId), "Responsible member");
+      permit(project.ownerId === memberId || project.memberIds.includes(memberId));
+      if (command.type === "updateMistake") {
+        const { id, createdAt } = state.mistakes[index];
+        state.mistakes[index] = { ...command.input, id, createdAt, updatedAt: now };
+      } else {
+        state.mistakes.unshift({ ...command.input, id: uid(), createdAt: now, updatedAt: now });
+      }
+    }
   } else if (command.type === "readNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
     permit(item.recipientId === actor.id);

@@ -43,7 +43,7 @@ export function createSeed(now = new Date()): Workspace {
     };
   });
   return {
-    viewerId:"e1", invitations:[], boards:defaultBoards(), employees, projects, tasks, threads:[],
+    viewerId:"e1", invitations:[], boards:defaultBoards(), employees, projects, tasks, mistakes:[], threads:[],
     activity:tasks.flatMap(task => task.activity),
     notifications:tasks.flatMap(task => [task.assigneeId, "e1"].map(recipientId => ({
       id:task.id + recipientId, recipientId, kind:"Assignment" as const, title:"Task assigned",

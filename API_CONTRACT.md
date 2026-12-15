@@ -15,12 +15,14 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 
 | Type | Fields |
 | --- | --- |
-| Workspace | viewerId, employees, projects, tasks, boards, notifications, threads, activity, settings, invitations |
+| Workspace | viewerId, employees, projects, tasks, mistakes, boards, notifications, threads, activity, settings, invitations |
 | Employee | id, name, role, title, team, email, initials, color, optional emailNotifications and desktopNotifications |
 | ProjectInput | name, description, ownerId, memberIds, targetDate, color, optional status and priority |
 | Project | All ProjectInput fields plus id and optional archived, createdAt, updatedAt |
 | TaskInput | title, description, projectId, assigneeId, priority, dueDate, effort in hours, status |
 | Task | All TaskInput fields plus id, subtasks, comments, attachments, activity, submissions, createdAt, updatedAt, optional completedAt and archived |
+| MistakeInput | projectId, memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
+| Mistake | All MistakeInput fields plus id, createdAt and updatedAt |
 | BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules |
 | BoardColumn | id, name, type, width in pixels, optional options, formula and builtin |
 | BoardGroup | id, name, color |
@@ -59,6 +61,9 @@ Send the discriminator in a string field named `type`. The body also contains th
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
 | submitTask | taskId, note, attachment?: string | Add a submission, transition to In Review and alert the reviewer. |
 | reviewTask | taskId, decision: "approve" or "changes", feedback | Require a reviewer with access. Approve to Done or request changes to In Progress. Changes require feedback. |
+| createMistake | input: MistakeInput | Log a quality issue for a member or owner of the selected project. |
+| updateMistake | mistakeId, input: MistakeInput | Replace the record's input fields, retaining its ID and creation time. Omit a link to clear it. |
+| deleteMistake | mistakeId | Remove a single authorized record. |
 | createThread | projectId, title, body, attachment?: string | Create a discussion in the authorized project. |
 | replyThread | threadId, body, attachment?: string | Append a discussion reply. |
 | readNotification | notificationId | Mark the viewer's notification as read. |
@@ -66,6 +71,10 @@ Send the discriminator in a string field named `type`. The body also contains th
 | updateSettings | input: Partial<Settings> | Change personal profile and preferences. Organization settings are restricted to administrators. |
 
 Server commands must run transactionally, including validation, state transitions, activity and notifications. The UI does not automatically retry mutations. Reconcile a timed-out mutation by reloading the workspace before resubmitting it. New integrations should add idempotency keys before enabling mutation retries.
+
+## Mistake Board
+
+Older workspace snapshots default to an empty `mistakes` array. Scope reads and writes to active projects the viewer can access. Employees can view and manage only their own records. Managers can manage records for projects they own or belong to. Administrators can manage records across all active projects, including those they do not belong to. Authorize both the original record and the requested replacement on edits. Logging an issue leaves project memberships, tasks and the shared activity feed unchanged.
 
 ## Boards and automation
 
