@@ -4,7 +4,7 @@ export const taskStatuses = ["To Do", "In Progress", "Blocked", "In Review", "Do
 export const taskPriorities = ["High", "Medium", "Low"] as const;
 export const deadlineFilters = ["Overdue", "Due today", "Next 7 days"] as const;
 export const sortChoices = ["Due soonest", "Highest priority", "Title A–Z"] as const;
-export const emptyFilters = { search: "", project: "", priority: "", status: "", deadline: "" };
+export const emptyFilters = { search: "", assignee: "", project: "", priority: "", status: "", deadline: "" };
 export type Filters = typeof emptyFilters;
 type Role = Employee["role"];
 
@@ -29,11 +29,14 @@ export function canSubmit(role: Role, personId: string, task: Task) {
 }
 
 export function accessibleProjects(projects: Project[], role: Role, personId: string) {
+  projects = projects.filter(project => !project.archived);
   if (role === "Administrator") return projects;
   return projects.filter(project => project.ownerId === personId || project.memberIds.includes(personId));
 }
 
 export function visibleTasks(tasks: Task[], projects: Project[], role: Role, personId: string) {
+  const archived = new Set(projects.filter(p => p.archived).map(p => p.id));
+  tasks = tasks.filter(t => !t.archived && !archived.has(t.projectId));
   if (role === "Employee") return tasks.filter(task => task.assigneeId === personId);
   const projectIds = new Set(accessibleProjects(projects, role, personId).map(project => project.id));
   return tasks.filter(task => projectIds.has(task.projectId));
@@ -46,6 +49,7 @@ export function filterTasks(tasks: Task[], filters: Filters, sort: typeof sortCh
   const weekEnd = localDay(end);
   return tasks.filter(task => {
     if (query && !(task.title + " " + task.description).toLowerCase().includes(query)) return false;
+    if (filters.assignee && task.assigneeId !== filters.assignee) return false;
     if (filters.project && filters.project !== task.projectId) return false;
     if (filters.priority && filters.priority !== task.priority) return false;
     if (filters.status && filters.status !== task.status) return false;

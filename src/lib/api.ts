@@ -53,7 +53,7 @@ class BrowserCastleApi implements CastleApi {
     catch { /* Sandboxed previews use in-memory synthetic data. */ }
     this.demo = new MockCastleApi(response.workspace, storage);
     try {
-      const member = window.sessionStorage.getItem("castle.invited-member");
+      const member = window.sessionStorage.getItem("castle.invited-member.v2");
       if (member && (await this.demo.getWorkspace()).employees.some(e => e.id === member)) {
         this.demoActor = member;
         this.invitedSession = true;
@@ -67,7 +67,7 @@ class BrowserCastleApi implements CastleApi {
     const next = await (this.demo ?? this.http).execute(command);
     if (this.demo && command.type === "acceptInvitation") {
       this.invitedSession = true;
-      try { window.sessionStorage.setItem("castle.invited-member", next.viewerId); } catch {}
+      try { window.sessionStorage.setItem("castle.invited-member.v2", next.viewerId); } catch {}
     }
     return next;
   }

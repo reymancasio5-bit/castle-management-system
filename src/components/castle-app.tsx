@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CalendarDays, Castle, Check, RefreshCw, UserRound, X } from "lucide-react";
+import { Castle, Check, RefreshCw, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
 import type { Command, Role } from "@/lib/domain";
-import { CastleContext, useCastle, canOpenScreen, type Screen } from "./castle-context";
+import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
 import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
 import { AssistantScreen, DashboardScreen, InboxScreen, ReportsScreen, SettingsScreen } from "./operations";
@@ -20,18 +20,19 @@ const subscribeToHash = (callback:()=>void) => {
 };
 const getHash = ()=>window.location.hash.slice(1);
 const emptyHash = ()=>"";
-function readPreference(key:string) {
-  try {return localStorage.getItem(key)==="true";} catch {return false;}
-}
-function useAppearance(key:string) {
-  const value=useSyncExternalStore(subscribeToPreferences,()=>readPreference(key),()=>false);
-  const [memory,setMemory]=useState<boolean | null>(null);
-  return [memory??value,()=>{
-    const next=!(memory??value);
-    setMemory(next);
-    try {localStorage.setItem(key,String(next));} catch {}
-    window.dispatchEvent(new Event("castle-preferences"));
-  }] as const;
+function usePreference(key:string) {
+  const [fallback,setFallback]=useState<boolean | null>(null);
+  const stored=useSyncExternalStore(subscribeToPreferences,()=>{
+    try {return localStorage.getItem(key)==="true";} catch {return false;}
+  },()=>false);
+  const set=(value:boolean)=>{
+    try {
+      localStorage.setItem(key,String(value));
+      setFallback(null);
+      window.dispatchEvent(new Event("castle-preferences"));
+    } catch {setFallback(value);}
+  };
+  return [fallback??stored,set] as const;
 }
 function subscribeToPreferences(callback:()=>void) {
   window.addEventListener("storage",callback);
@@ -39,28 +40,18 @@ function subscribeToPreferences(callback:()=>void) {
   return ()=>{window.removeEventListener("storage",callback);window.removeEventListener("castle-preferences",callback);};
 }
 
-function ProjectList() {
-  const {workspace,employee,role,openProject}=useCastle();
-  const projects=accessibleProjects(workspace.projects,role,employee.id);
-  const allowedTasks=visibleTasks(workspace.tasks,workspace.projects,role,employee.id);
-  return <section className="other-section"><header><p className="eyebrow">Castle workspace</p><h1>Projects</h1><p>Track progress, ownership and delivery dates across your projects.</p></header><div className="castle-projects">{projects.map(p=>{
-    const tasks=allowedTasks.filter(t=>t.projectId===p.id);
-    const done=tasks.filter(t=>t.status==="Done").length;
-    const progress=tasks.length?Math.round(done*100/tasks.length):0;
-    return <button className="castle-project" key={p.id} onClick={()=>openProject(p.id)}><span className="project-glyph"><Castle size={21}/></span><ArrowUpRight className="card-link"/><h2>{p.name}</h2><p>{p.description}</p><div><strong>{progress}% complete</strong><small>{done} of {tasks.length} tasks</small></div><progress max={100} value={progress}/><footer><span><UserRound/>{workspace.employees.find(e=>e.id===p.ownerId)?.name}</span><span><CalendarDays/>{p.targetDate}</span></footer></button>;
-  })}</div>{!projects.length&&<p>No projects are assigned to you yet.</p>}</section>;
-}
+function ProjectList(){return <WorkScreen kind="projects"/>;}
 const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
-  const [area,slug]=hash.split("/");
+  const [area,slug,section]=hash.split("/");
   const requested=(area==="castle" && screens.includes(slug)?slug:"dashboard") as Screen;
   useEffect(()=>{
     if (area==="portfolio") window.location.replace("#castle/dashboard");
   },[area]);
-  const [dark,toggleDark]=useAppearance("castle-dark");
-  const [largeText,toggleText]=useAppearance("castle-large-text");
+  const [dark,setDark]=usePreference("castle-dark");
+  const [largeText,setLargeText]=usePreference("castle-large-text");
   const [detail,setDetail]=useState<{task?:string; project?:string}>({});
   const [toast,setToast]=useState("");
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -68,14 +59,18 @@ function WorkspaceApp() {
   const query=useQuery({queryKey:["workspace"],queryFn:()=>castleApi.getWorkspace(),staleTime:Infinity,retry:false});
   useEffect(()=>{
     const refresh=(event:StorageEvent)=>{
-      if(event.key==="castle.synthetic-workspace.v1" && castleApi.getMode()==="demo") void client.invalidateQueries({queryKey:["workspace"]});
+      if(event.key==="castle.synthetic-workspace.v2" && castleApi.getMode()==="demo") void client.invalidateQueries({queryKey:["workspace"]});
     };
     window.addEventListener("storage",refresh);
     return ()=>window.removeEventListener("storage",refresh);
   },[client]);
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},onSuccess:result=>client.setQueryData(["workspace"],result),onError:(error:Error)=>notify(error.message)});
-  useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("large-text",largeText);},[dark,largeText]);
+  useLayoutEffect(()=>{
+    if(!query.data)return;
+    document.documentElement.dataset.theme=dark?"dark":"light";
+    document.documentElement.classList.toggle("large-text",largeText);
+  },[dark,largeText,query.data]);
   useEffect(()=>{
     const reset=()=>{setDetail({});window.scrollTo(0,0);};
     window.addEventListener("hashchange",reset);
@@ -100,7 +95,7 @@ function WorkspaceApp() {
   };
   const Display=workspaceScreens[screen];
   return <CastleContext.Provider value={{
-    workspace,employee,role:employee.role,mode,demoRoleSwitch,setRole,navigate,notify,
+    workspace,employee,role:employee.role,mode,demoRoleSwitch,setRole,navigate,notify,dark,setDark,largeText,setLargeText,
     openTask:id=>{
       const allowed=visibleTasks(workspace.tasks,workspace.projects,employee.role,employee.id);
       if (allowed.some(task=>task.id===id)) setDetail(previous=>({...previous,task:id}));
@@ -112,18 +107,18 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className="app-shell workspace-shell" onClickCapture={event=>{
+  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" ? " board-shell" : "")} onClickCapture={event=>{
     const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
     if (!button || button.hasAttribute("data-icon-resting")) return;
     button.setAttribute("data-icon-resting","");
     button.addEventListener("pointerleave",()=>button.removeAttribute("data-icon-resting"),{once:true});
   }}>
     <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
-    <Sidebar page={screen} dark={dark} toggleDark={toggleDark} largeText={largeText} toggleText={toggleText}/>
-    <main className="main-content" id="main-content" tabIndex={-1} key={hash}>
-      <Display/>
+    <Sidebar page={screen}/>
+    <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
+      <Display key={employee.id} section={section}/>
     </main>
-    {screen!=="assistant" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label="How can I help? Open Castle AI Assistant"><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {screen!=="assistant" && screen!=="work" && screen!=="projects" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label="How can I help? Open Castle AI Assistant"><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {detail.project && !detail.task && <ProjectDrawer key={detail.project} projectId={detail.project} onClose={()=>setDetail({})}/>}
     {detail.task && <TaskDrawer key={detail.task} taskId={detail.task} onClose={()=>setDetail(p=>({project:p.project}))}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>

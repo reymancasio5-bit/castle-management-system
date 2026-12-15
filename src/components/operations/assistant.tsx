@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, ArrowUpRight, CalendarCheck2, Check, ListChecks, MessageSquareText, Sparkles, UserRound } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
-import { prettyDate, prompts } from "./metrics";
+import { prettyDate, prompts, visibleWork } from "./metrics";
 import { PageHeading, TaskLink } from "./presentation";
 import { simulateReply, type Answer } from "./assistant-logic";
 
@@ -12,6 +12,7 @@ const promptIcons = [MessageSquareText, CalendarCheck2, ListChecks];
 
 function Chat() {
   const {workspace, employee, role, mode, mutate} = useCastle();
+  const { tasks } = visibleWork(workspace, employee, role);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [applying, setApplying] = useState<string | null>(null);
@@ -44,7 +45,7 @@ function Chat() {
     {available ? <section className="ops-card ops-chat"><div className="ops-chat-head"><span className="ops-icon-tile"><Sparkles size={21}/></span><div><h2>Castle assistant</h2><small>Simulated demo responses</small></div></div>
       {turns.length ? <div className="ops-chat-log" ref={log} role="log" aria-label="Conversation">{turns.map(turn => <div className="ops-turn" key={turn.id}>
         <p className="ops-user-message">{turn.prompt}</p><div className="ops-answer"><span className="ops-kicker"><Sparkles size={12}/> Simulated response</span><p>{turn.answer.text}</p>
-        {turn.answer.taskIds?.map(id => {const task=workspace.tasks.find(item=>item.id === id);return task ? <TaskLink key={id} task={task}/> : null;})}
+        {turn.answer.taskIds?.map(id => {const task=tasks.find(item=>item.id === id);return task ? <TaskLink key={id} task={task}/> : null;})}
         {turn.answer.proposal && <div className="ops-proposal"><span className="ops-kicker">Proposed task</span><h3>{turn.answer.proposal.input.title}</h3>
           <p>{turn.answer.proposal.projectName}</p><div className="ops-proposal-meta"><span><UserRound size={14}/>{turn.answer.proposal.assigneeName}</span><span><CalendarCheck2 size={14}/>Due {prettyDate(turn.answer.proposal.input.dueDate)}</span></div>
           <ul>{turn.answer.proposal.subtasks.map(item => <li key={item}>{item}</li>)}</ul>

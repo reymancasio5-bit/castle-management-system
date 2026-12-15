@@ -3,6 +3,7 @@ import {
   type Activity, type Attachment, type CastleApi, type Command, type Employee,
   type Notification, type Project, type Task, type TaskInput, type Workspace,
 } from "./domain";
+import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
@@ -31,13 +32,24 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
   const now = new Date().toISOString();
   const uid = () => crypto.randomUUID();
   const file = (name: string): Attachment => ({ id: uid(), name, size: "Demo attachment", createdAt: now });
-  const projectFor = (id: string) => required(state.projects.find((p) => p.id === id), "Project");
+  const projectFor = (id: string, includeArchived = false) => {
+    const project = required(state.projects.find((p) => p.id === id), "Project");
+    if (project.archived && !includeArchived) throw new CastleError("Restore this project before editing it.", "ARCHIVED", 409);
+    return project;
+  };
+  const taskFor = (id: string, includeArchived = false) => {
+    const task = required(state.tasks.find(t => t.id === id), "Task");
+    if (task.archived && !includeArchived) throw new CastleError("Restore this task before editing it.", "ARCHIVED", 409);
+    return task;
+  };
   const log = (text: string, projectId?: string, task?: Task) => {
     const entry: Activity = { id: uid(), actorId: actor.id, text, createdAt: now, projectId, taskId: task?.id };
     state.activity.unshift(entry);
     if (task) {
       task.activity.unshift(entry);
       task.updatedAt = now;
+    } else if (projectId) {
+      projectFor(projectId, true).updatedAt = now;
     }
   };
   const notify = (recipientId: string, kind: Notification["kind"], title: string, body: string, projectId?: string, taskId?: string) => {
@@ -57,6 +69,11 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
     permit(actor.role !== "Employee" || input.assigneeId === actor.id);
     // An assignment adds the employee to the project so the new work is visible.
     if (!project.memberIds.includes(input.assigneeId)) project.memberIds.push(input.assigneeId);
+  };
+  const runRules = (project: Project, task?: Task) => {
+    const board = task ? state.boards.tasks : state.boards.projects;
+    const changes = applyStatusRules(board, actor, now, project, task);
+    if (changes.length) log(`Automation updated ${changes.join(", ")} on “${task?.title ?? project.name}”.`, project.id, task);
   };
 
   if (command.type === "inviteUser") {
@@ -83,6 +100,98 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
       setViewer(state, person);
       return state;
     }
+  } else if (command.type === "createProject" || command.type === "updateProject") {
+    permit(actor.role !== "Employee");
+    let project: Project;
+    let previousOwner: string | undefined;
+    let statusChanged = false;
+    if (command.type === "createProject") {
+      project = { ...command.input, id: uid(), createdAt: now, updatedAt: now };
+      if (actor.role === "Manager") project.memberIds.push(actor.id);
+      state.projects.unshift(project);
+      initializeRow(state.boards.projects, project.id, command);
+    } else {
+      project = projectFor(command.projectId);
+      permit(projectAccess(actor, project));
+      previousOwner = project.ownerId;
+      const before = project.status ?? "To Do";
+      Object.assign(project, command.input);
+      statusChanged = before !== (project.status ?? "To Do");
+    }
+    project.memberIds = [...new Set([...project.memberIds, project.ownerId])];
+    for (const id of project.memberIds) required(state.employees.find(e => e.id === id), "Project member");
+    if (state.tasks.some(t => t.projectId === project.id && !project.memberIds.includes(t.assigneeId))) {
+      throw new CastleError("Reassign this member’s tasks before removing them from the project.", "ASSIGNED_MEMBER", 409);
+    }
+    log(`${previousOwner ? "Updated" : "Created"} project “${project.name}”.`, project.id);
+    if (statusChanged) runRules(project);
+    if (project.ownerId !== previousOwner) notify(project.ownerId, "Assignment", "You own a project", project.name, project.id);
+  } else if ("board" in command) {
+    const board = state.boards[command.board];
+    if (command.type === "setBoardColumns") {
+      setColumns(board, command.columns);
+    } else if (command.type === "duplicateBoardColumn") {
+      const activeProjects = new Set(state.projects.filter(p => !p.archived && projectAccess(actor, p)).map(p => p.id));
+      const writable = command.board === "tasks"
+        ? state.tasks.filter(t => !t.archived && activeProjects.has(t.projectId) &&
+            (actor.role !== "Employee" || t.assigneeId === actor.id)).map(t => t.id)
+        : actor.role === "Employee" ? [] : activeProjects;
+      duplicateColumn(board, command, writable);
+    } else if (command.type === "setBoardGroups") {
+      setGroups(board, command.groups);
+    } else if (command.type === "setBoardRules") {
+      permit(actor.role !== "Employee");
+      for (const rule of command.rules) {
+        if (rule.field === "person") required(state.employees.find(e => e.id === rule.value), "Employee");
+      }
+      board.rules = command.rules;
+    } else {
+      const rowFor = (id: string) => {
+        const archiving = command.type === "archiveRows";
+        const task = command.board === "tasks" ? taskFor(id, archiving) : undefined;
+        const project = projectFor(task?.projectId ?? id, archiving && !task);
+        permit(projectAccess(actor, project));
+        permit(actor.role !== "Employee" || (!archiving && task?.assigneeId === actor.id));
+        return { project, task };
+      };
+      if (command.type === "setBoardCell") {
+        const { rowId, columnId, value } = command;
+        const { task, project } = rowFor(rowId);
+        const column = setCell(board, rowId, columnId, value);
+        log(`Updated ${column.name} on “${task?.title ?? project.name}”.`, project.id, task);
+      } else if (command.type === "moveBoardRows") {
+        command.ids.forEach(rowFor);
+        if (command.beforeId) rowFor(command.beforeId);
+        moveRows(board, state[command.board], command);
+      } else {
+        for (const id of command.ids) {
+          const { task, project } = rowFor(id);
+          if (command.type === "archiveRows") {
+            const row = task ?? project;
+            row.archived = command.archived;
+            log(`${command.archived ? "Archived" : "Restored"} “${task?.title ?? project.name}”.`, project.id, task);
+          } else {
+            const newId = uid();
+            const name = (task?.title ?? project.name).slice(0, 173) + " (copy)";
+            copyRow(board, id, newId);
+            if (task) {
+              const duplicate: Task = {
+                ...task, id: newId, title: name, status: "To Do", createdAt: now, updatedAt: now, completedAt: undefined,
+                subtasks: task.subtasks.map(s => ({id: uid(), title: s.title, done: false})),
+                comments: [], activity: [], attachments: [], submissions: [],
+              };
+              state.tasks.unshift(duplicate);
+              log(`Duplicated “${task.title}”.`, project.id, duplicate);
+              notify(duplicate.assigneeId, "Assignment", "You have a new assignment", name, project.id, newId);
+            } else {
+              state.projects.unshift({ ...project, id: newId, name, memberIds: [...project.memberIds], status: "To Do", createdAt: now, updatedAt: now });
+              log(`Duplicated project “${project.name}”.`, newId);
+              notify(project.ownerId, "Assignment", "You own a project", name, newId);
+            }
+          }
+        }
+      }
+    }
   } else if (command.type === "createTask") {
     validateAssignment(command.input);
     if (actor.role === "Employee") permit(!["In Review", "Done"].includes(command.input.status));
@@ -91,13 +200,16 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
       subtasks: (command.subtasks ?? []).map((title) => ({ id: uid(), title, done: false })),
     };
     state.tasks.unshift(task);
+    initializeRow(state.boards.tasks, task.id, command);
     log(`Created “${task.title}”.`, task.projectId, task);
     notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
   } else if ("taskId" in command) {
-    const task = required(state.tasks.find((t) => t.id === command.taskId), "Task");
+    const task = taskFor(command.taskId);
     const project = projectFor(task.projectId);
     permit(projectAccess(actor, project));
     if (command.type !== "commentTask") permit(actor.role !== "Employee" || task.assigneeId === actor.id);
+    const previousStatus = task.status;
+    const previousAssignee = task.assigneeId;
     switch (command.type) {
       case "updateTask": {
         const next = { ...task, ...command.input };
@@ -105,10 +217,22 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
         if (actor.role === "Employee" && next.status !== task.status) {
           permit(task.status !== "In Review" && !["In Review", "Done"].includes(next.status));
         }
-        if (next.assigneeId !== task.assigneeId) notify(next.assigneeId, "Assignment", "You have a new assignment", next.title, next.projectId, task.id);
         Object.assign(task, command.input);
         task.completedAt = task.status === "Done" ? task.completedAt ?? now : undefined;
-        log(`Updated “${task.title}”.`, task.projectId, task);
+        log(previousStatus !== task.status ? `Moved "${task.title}" from ${previousStatus} to ${task.status}.` : `Updated “${task.title}”.`, task.projectId, task);
+        break;
+      }
+      case "editSubtask": {
+        if (command.subtaskId) {
+          const subtask = required(task.subtasks.find(s => s.id === command.subtaskId), "Subtask");
+          if (command.title) subtask.title = command.title;
+          else task.subtasks = task.subtasks.filter(s => s.id !== subtask.id);
+          log(`${command.title ? "Renamed" : "Removed"} subtask “${subtask.title}”.`, project.id, task);
+        } else {
+          const title = required(command.title, "Subtask title");
+          task.subtasks.push({ id: uid(), title, done: false });
+          log(`Added subtask “${title}”.`, project.id, task);
+        }
         break;
       }
       case "toggleSubtask": {
@@ -141,6 +265,8 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
         notify(task.assigneeId, "Reminder", command.decision === "approve" ? "Your work was approved" : "Changes requested", task.title, project.id, task.id);
         break;
     }
+    if (previousStatus !== task.status) runRules(projectFor(task.projectId), task);
+    if (previousAssignee !== task.assigneeId) notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
   } else if (command.type === "readNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
     permit(item.recipientId === actor.id);
@@ -178,7 +304,7 @@ export function applyCommand(previous: Workspace, value: Command, actorId = prev
   return state;
 }
 
-const storageKey = "castle.synthetic-workspace.v1";
+const storageKey = "castle.synthetic-workspace.v2";
 type DemoStorage = Pick<Storage, "getItem" | "setItem">;
 
 export class MockCastleApi implements CastleApi {

@@ -12,6 +12,10 @@ export function canOpenScreen(screen: Screen, role: Role) {
 }
 
 export interface CastleContextValue {
+  dark: boolean;
+  setDark: (enabled:boolean) => void;
+  largeText: boolean;
+  setLargeText: (enabled:boolean) => void;
   workspace: Workspace;
   employee: Employee;
   role: Role;

@@ -1,0 +1,263 @@
+"use client";
+
+import { useState } from "react";
+import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
+import { faAngleDown, faBoxArchive, faCirclePlus, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
+import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
+import { useCastle } from "../castle-context";
+import { csvFromRows } from "../operations/metrics";
+import { useWorkMutation } from "../work/mutations";
+import { TaskForm } from "../work/task-form";
+import { taskStatuses, taskPriorities } from "../work/work-logic";
+import { AlternateViews } from "./alternate-views";
+import { ColumnCenter,columnTitle,columnOptions } from "./column-center";
+import { displayCustom } from "./column-values";
+import { Filters } from "./filters";
+import { ColumnSettings,ItemForm,Rules } from "./forms";
+import { ImportCsv } from "./import-csv";
+import { selectRows } from "./query";
+import { BoardTable } from "./table";
+import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type SavedView,type ViewMode,type ViewSettings } from "./types";
+import { Menu,Modal,NamePrompt } from "./ui";
+import "./board.css";
+
+type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"import"|"renameView"|"subtask"|"formula"|"edit";
+type Preferences={views:SavedView[];main:ViewSettings};
+function readPreferences(key:string):Preferences {
+  try {
+    const prefs=JSON.parse(localStorage.getItem(key)??"null");
+    if(prefs?.main && Array.isArray(prefs.views))return prefs;
+  }catch { /* Private browsing may restrict local storage. */ }
+  return {views:[],main:emptySettings};
+}
+
+export function Board({kind}:{kind:BoardKind}) {
+  const {workspace,employee,mode,role,openProject,openTask,navigate,notify}=useCastle();
+  const {run,pending,error}=useWorkMutation(true);
+  const board=workspace.boards[kind];
+  const {columns}=board;
+  const tasks=kind==="tasks", item=tasks?"task":"project", title=tasks?(role==="Employee"?"My work":"Tasks"):"Projects";
+  const allRows=boardRows(workspace,employee);
+  const all=allRows[kind],related=tasks?allRows.projects:allRows.tasks;
+  const canCreate=tasks?!!related.length:role!=="Employee";
+  const open=tasks?openTask:openProject;
+  const [panel,setPanel]=useState<Panel>();
+  const [defaults,setDefaults]=useState<Record<string,string>>({});
+  const [project,setProject]=useState<Project>();
+  const [after,setAfter]=useState<string>();
+  const [formula,setFormula]=useState<BoardColumn>();
+  const [selection,select]=useState<string[]>([]);
+  const key="castle.views.v1."+mode+"."+employee.id+"."+kind;
+  const [prefs,setPrefs]=useState(()=>readPreferences(key));
+  const [viewIndex,switchTo]=useState(-1);
+  const [alternate,setAlternate]=useState<ViewMode>("Main table");
+  const [settings,set]=useState<ViewSettings>(prefs.main);
+  const current=prefs.views[viewIndex];
+  const view=current?.mode??alternate;
+  const close=()=>setPanel(undefined);
+  const activeFilter=settings.person||settings.search||settings.project||settings.priority||settings.status||settings.deadline||settings.rules.length||settings.sort.length;
+  const fields=columns.map(c=>c.id);
+  const groupBy=["none","manual",...fields].includes(settings.groupBy)?settings.groupBy:"status";
+  const visible=columns.filter(c=>c.id==="name"||!settings.hidden.includes(c.id))
+    .sort((a,b)=>Number(b.id==="name"||settings.pinned.includes(b.id))-Number(a.id==="name"||settings.pinned.includes(a.id)));
+  function save(next:Preferences){
+    setPrefs(next);
+    try{localStorage.setItem(key,JSON.stringify(next));}catch{notify("View changes will only last until you leave the board.");}
+  }
+  function change(patch:Partial<ViewSettings>){
+    const updated={...settings,...patch};
+    set(updated);
+    if(current)save({...prefs,views:prefs.views.map((v,i)=>i===viewIndex?{...v,settings:updated}:v)});
+    else {
+      // Search and quick filters stay temporary. Keep the table layout between visits.
+      const {hidden,pinned,groupBy}=updated;
+      save({...prefs,main:{...emptySettings,hidden,pinned,groupBy}});
+    }
+  }
+  function tab(next:ViewMode,index=-1){
+    switchTo(index);
+    setAlternate(next);
+    if(index!==-1)set(prefs.views[index].settings);
+    else if(current)set(prefs.main);
+    select([]);
+  }
+  function display(row:BoardRow,id:string):string {
+    const col=columns.find(c=>c.id===id);
+    const value=row.values[id]??"";
+    if(!col)return value;
+    if(!col.builtin)return displayCustom({row,value,column:col,rows:all,related,columns,viewerId:employee.id,people:workspace.employees});
+    if(id==="person")return workspace.employees.find(p=>p.id===value)?.name??"";
+    if(id==="members")return workspace.employees.filter(p=>row.project?.memberIds.includes(p.id)).map(p=>p.name).join(", ");
+    if(id==="project")return related.find(r=>r.id===value)?.name??"";
+    return value;
+  }
+  const filtered=selectRows(all,settings,fields,display);
+  const selected=filtered.filter(r=>selection.includes(r.id)).map(r=>r.id);
+  const create=(values:Record<string,string>={})=>{
+    const next={priority:settings.priority,person:settings.person,project:settings.project,status:settings.status,...values};
+    if(role==="Employee" && ["Done","In Review"].includes(next.status))next.status="To Do";
+    setDefaults(next);
+    setPanel("new");
+  };
+  const edit=async(id:string,field:string,value:string)=>{
+    const col=columns.find(c=>c.id===field);
+    if(!col)return;
+    if(!col.builtin){
+      await run({type:"setBoardCell",board:kind,rowId:id,columnId:field,value});
+      return;
+    }
+    const shared={status:{status:value as Status},priority:{priority:value as Priority}};
+    if(tasks){
+      const map:Record<string,Partial<TaskInput>>={...shared,name:{title:value},person:{assigneeId:value},date:{dueDate:value},project:{projectId:value},effort:{effort:Number(value)}};
+      if(map[field])await run({type:"updateTask",taskId:id,input:map[field]});
+    }else{
+      const map:Record<string,Partial<ProjectInput>>={...shared,name:{name:value},person:{ownerId:value},date:{targetDate:value}};
+      if(map[field])await run({type:"updateProject",projectId:id,input:map[field]});
+    }
+  };
+  const saveColumns=async(next:BoardColumn[])=>run({type:"setBoardColumns",board:kind,columns:next});
+  const addColumn=(afterId?:string)=>{setAfter(afterId);setPanel("columns");};
+  async function insert(types:string[],template?:BoardColumn){
+    const additions=types.map(type=>{
+      const base=template?.name??columnTitle(type);
+      let name=base,n=2;
+      while(columns.some(c=>c.name.toLowerCase()===name.toLowerCase()))name=base.slice(0,170)+" "+n++;
+      if(template)return {...template,name};
+      return {id:crypto.randomUUID(),type,name,width:["timeline","long-text","dependencies","connect","mirror"].includes(type)?210:155,options:columnOptions(type)};
+    });
+    const next=columns.slice();
+    next.splice(after?columns.findIndex(c=>c.id===after)+1:columns.length,0,...additions);
+    close();
+    if(await saveColumns(next)){
+      if(view!=="Main table")tab("Main table");
+      const first=additions[0];
+      if(first.type==="formula"&&!template){setFormula(first);setPanel("formula");}
+      requestAnimationFrame(()=>{
+        const head=document.querySelector<HTMLElement>('th[data-column="'+first.id+'"]');
+        head?.scrollIntoView({inline:"center",block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+      });
+      notify(additions.map(c=>c.name).join(" + ")+" added to "+title);
+    }
+  }
+  async function bulk(action:"duplicate"|"archive",ids:string[]){
+    if(action==="archive" && !window.confirm("Archive "+ids.length+" "+(ids.length===1?item:kind)+"? You can restore archived items from the board menu."))return;
+    const saved=action==="archive"?await run({type:"archiveRows",board:kind,ids,archived:true},"Archived"):await run({type:"duplicateRows",board:kind,ids},"Duplicated");
+    if(saved)select([]);
+  }
+  function download(){
+    const rows=selected.length?filtered.filter(r=>selected.includes(r.id)):filtered;
+    const csv=csvFromRows([visible.map(c=>c.name),...rows.map(row=>visible.map(c=>display(row,c.id)))]);
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    link.download=kind+".csv";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+  function saveView(name:string) {
+    if([...modes,...prefs.views.map(v=>v.name)].includes(name)){notify("Choose a unique view name.");return;}
+    const next={name,mode:view,settings};
+    const views=panel==="renameView"?prefs.views.map((v,i)=>i===viewIndex?next:v):[...prefs.views,next];
+    save({...prefs,views});
+    if(panel!=="renameView")switchTo(views.length-1);
+    close();
+  }
+  const savedViewButton=<button onClick={()=>setPanel("view")}>Save as new view</button>;
+  const addGroup=()=>setPanel("group");
+  const archived=panel==="archive"?boardRows(workspace,employee,true)[kind]:[];
+  return <section className="bd-root bd-theme">
+    <header className="bd-heading">
+      <h1>{title}</h1>
+      <Menu compact label="Board menu" icon={faAngleDown}>{dismiss=><>
+        <button onClick={()=>{dismiss();change(emptySettings);}}>Reset current view</button>
+        <button onClick={()=>{dismiss();download();}}><Icon icon={faFileArrowDown}/>Export CSV</button>
+        {role!=="Employee" && <>
+          <button onClick={()=>{dismiss();setPanel("import");}}><Icon icon={faFileArrowUp}/>Import CSV</button>
+          <button onClick={()=>{dismiss();setPanel("archive");}}><Icon icon={faBoxArchive}/>Archived {kind}</button>
+        </>}
+      </>}</Menu>
+      <div className="bd-right">
+        {role!=="Employee" && <button className="bd-tool" onClick={()=>setPanel("rules")}><Icon icon={faRobot}/>Automate{board.rules.length?" / "+board.rules.length:""}</button>}
+        <span className="bd-initials" title={employee.name} style={{background:employee.color}}>{employee.initials}</span>
+        {role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
+        <button className="bd-tool" title="Copy board link" aria-label="Copy board link" onClick={async()=>{
+          try{await navigator.clipboard.writeText(location.href);notify("Board link copied");}catch{notify("Copy the board address from your browser.");}
+        }}><Icon icon={faLink}/></button>
+      </div>
+    </header>
+    <div className="bd-tabs">
+      {modes.map(name=><button key={name} aria-pressed={!current&&name===view} onClick={()=>tab(name)}>{name}</button>)}
+      {prefs.views.map((v,i)=><button key={v.name} aria-pressed={i===viewIndex} onClick={()=>tab(v.mode,i)}>{v.name}</button>)}
+      <Menu compact label="View options" icon={faEllipsis}>{dismiss=><div className="bd-view-menu" onClick={dismiss}>
+        {savedViewButton}
+        {current && <>
+          <button onClick={()=>setPanel("renameView")}>Rename view</button>
+          <button onClick={()=>{if(window.confirm("Remove this saved view?")){save({...prefs,views:prefs.views.filter((_,i)=>i!==viewIndex)});tab("Main table");}}}>Delete view</button>
+        </>}
+      </div>}</Menu>
+      <button title="Add view" aria-label="Add view" onClick={()=>setPanel("view")}><Icon icon={faPlus}/></button>
+    </div>
+    <div className="bd-bar">
+      {canCreate && <div className="bd-new">
+        <button className="bd-primary" onClick={()=>create()}>New {item}</button>
+        <Menu compact icon={faAngleDown} label="New options">{dismiss=><>
+          <button onClick={()=>{dismiss();create();}}>New {item}</button>
+          <button onClick={()=>{dismiss();addGroup();}}>New group</button>
+          {role!=="Employee" && <button onClick={()=>{dismiss();setPanel("import");}}>Import CSV</button>}
+        </>}</Menu>
+      </div>}
+      <label className="bd-search"><Icon icon={faMagnifyingGlass}/><input placeholder="Search" aria-label={"Search "+kind} value={settings.search} onChange={e=>change({search:e.target.value})}/></label>
+      <Filters kind={kind} columns={columns} settings={settings} change={change}/>
+      {view==="Main table" && <button className="bd-tool bd-center" onClick={()=>addColumn()}><Icon icon={faCirclePlus}/>Column Center</button>}
+      {!!activeFilter && <button className="bd-tool" aria-label="Clear search, filters and sorting" title="Clear search, filters and sorting" onClick={()=>change({...emptySettings,hidden:settings.hidden,pinned:settings.pinned,groupBy})}><Icon icon={faXmark}/></button>}
+    </div>
+    {!!selected.length && <div className="bd-bulk">
+      <strong>{selected.length} selected</strong>
+      <Menu icon={faTableColumns} label="Change">{dismiss=><>
+        {["person","status","priority","manual"].map(field=>{
+          if(field==="person"&&role==="Employee")return null;
+          const choices=field==="person"?workspace.employees:field==="manual"?[{id:"",name:"Ungrouped"},...board.groups]:(field==="status"?taskStatuses:taskPriorities).map(v=>({id:v,name:v}));
+          return <label key={field}>{field==="manual"?"Move to group":columns.find(c=>c.id===field)?.name}
+            <select value="choose" onChange={async e=>{
+              const value=e.target.value;
+              dismiss();
+              if(field==="manual"){
+                if(await run({type:"moveBoardRows",board:kind,ids:selected,groupId:value}))change({groupBy:"manual",sort:[]});
+              }else for(const id of selected)await edit(id,field,value);
+              select([]);
+            }}>
+              <option value="choose" disabled>Choose…</option>
+              {choices.map(o=><option key={o.id} value={o.id} disabled={role==="Employee"&&["Done","In Review"].includes(o.id)}>{o.name}</option>)}
+            </select>
+          </label>;
+        })}
+      </>}</Menu>
+      <button disabled={pending} onClick={()=>void bulk("duplicate",selected)}>Duplicate</button>
+      {role!=="Employee" && <button disabled={pending} onClick={()=>void bulk("archive",selected)}>Archive</button>}
+      <button onClick={download}>Export CSV</button>
+      <button onClick={()=>select([])} aria-label="Clear selection"><Icon icon={faXmark}/></button>
+    </div>}
+    {view==="Main table"?<BoardTable kind={kind} rows={filtered} all={all} related={related} visible={visible} settings={{...settings,groupBy}}
+      change={change} selected={selected} select={select} display={display} edit={edit} open={open} create={create} canCreate={canCreate}
+      editProject={row=>{setProject(row.project);setPanel("edit");}} subtask={id=>{setDefaults({project:id});setPanel("subtask");}}
+      saveColumns={saveColumns} addColumn={addColumn} bulk={bulk} addGroup={addGroup}/>:
+      <AlternateViews kind={kind} view={view} rows={filtered} columns={columns} onOpen={open} onEdit={edit} canCreate={canCreate} onCreate={create}/>}
+    {panel==="columns" && <ColumnCenter columns={columns} onTemplate={c=>void insert([c.type],c)} onAdd={insert} onClose={close}/>}
+    {panel==="formula" && formula && <ColumnSettings column={formula} onClose={close} onSave={async c=>{if(await saveColumns(columns.map(old=>old.id===c.id?c:old)))close();}}/>}
+    {(panel==="new"||panel==="edit") && <ItemForm kind={kind} defaults={panel==="edit"?{}:defaults} project={panel==="edit"?project:undefined} onClose={close}/>}
+    {panel==="subtask" && <TaskForm projectId={defaults.project} onClose={close}/>}
+    {panel==="rules" && <Rules kind={kind} onClose={close}/>}
+    {panel==="import" && <ImportCsv kind={kind} onClose={close}/>}
+    {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save as new view":"Rename view"} label="View name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
+    {panel==="group" && <NamePrompt title="New group" label="Group name" submit="Add group" onClose={close} onSave={async name=>{
+      const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};
+      if(await run({type:"setBoardGroups",board:kind,groups:[...board.groups,group]})){
+        change({groupBy:"manual"});close();
+      }
+    }}/>}
+    {panel==="archive" && <Modal title={"Archived "+kind} onClose={close}>
+      {!archived.length && <p>No archived {kind}.</p>}
+      {archived.map(row=><div className="bd-between" key={row.id}>{row.name}<button className="bd-tool" disabled={pending} onClick={()=>void run({type:"archiveRows",board:kind,ids:[row.id],archived:false},"Restored")}>Restore</button></div>)}
+      {error && <p role="alert">{error}</p>}
+    </Modal>}
+  </section>;
+}

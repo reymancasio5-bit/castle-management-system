@@ -4,7 +4,7 @@ import { accessibleProjects, visibleTasks } from "../work/work-logic";
 export const prompts = [
   "Summarize this week’s progress",
   "Show overdue tasks",
-  "Assign a supplier review to Sarah for Friday",
+  "Assign a supplier review to Joey for Friday",
 ] as const;
 
 export function dateKey(date = new Date()) {

@@ -4,14 +4,40 @@ import { useState } from "react";
 import { ArrowUpRight, Mail, Search } from "lucide-react";
 import type { Employee } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
+import { TaskForm } from "./task-form";
 import { Avatar, Drawer, Empty, FilterSelect, PageHeading, TaskRows } from "./elements";
-import { isOverdue, visibleTasks } from "./work-logic";
+import { accessibleProjects, isOverdue, visibleTasks } from "./work-logic";
 
 export function PersonPanel({ person, onClose }: { person: Employee; onClose: () => void }) {
   const { workspace, role, employee } = useCastle();
   const tasks = visibleTasks(workspace.tasks, workspace.projects, role, employee.id).filter(t => t.assigneeId === person.id);
   const open = tasks.filter(t => t.status !== "Done");
-  return <Drawer title={person.name} label="Employee profile" onClose={onClose}><div className="cw-profile-intro"><Avatar person={person}/><div><strong>{person.title}</strong><small>{person.team} · {person.role}</small></div></div><p className="cw-inline cw-muted"><Mail size={15}/>{person.email}</p><div className="cw-metrics"><div><strong>{open.length}</strong><small>Open tasks</small></div><div><strong>{open.reduce((sum,t) => sum + t.effort, 0)}h</strong><small>Estimated work</small></div><div><strong>{open.filter(t => isOverdue(t)).length}</strong><small>Overdue</small></div></div><section className="cw-section"><h3>Assigned tasks</h3><TaskRows tasks={tasks}/></section></Drawer>;
+  const [creating, setCreating] = useState(false);
+  const completed = tasks.filter(t => t.status === "Done").sort((a,b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+  const projects = accessibleProjects(workspace.projects, role, employee.id);
+  const memberships = projects.filter(p => p.ownerId === person.id || p.memberIds.includes(person.id));
+  return <Drawer compact title={person.name} label="Employee profile" onClose={onClose}>
+    <div className="cw-profile-intro"><Avatar person={person}/><div>
+      <strong>{person.title}</strong><small>{person.team}</small>
+      <small className="cw-inline"><Mail size={13}/>{person.email}</small>
+    </div></div>
+    <div className="cw-metrics">
+      <div><strong>{open.length}</strong><small>Open</small></div>
+      <div><strong>{completed.length}</strong><small>Completed</small></div>
+      <div><strong>{open.filter(t => isOverdue(t)).length}</strong><small>Overdue</small></div>
+    </div>
+    <p className="cw-muted">{open.reduce((sum,t) => sum + t.effort, 0)}h estimated ? {memberships.map(p => p.name).join(", ") || "No shared projects"}</p>
+    <section className="cw-section">
+      <div className="cw-between"><h3>Current tasks</h3>
+        {!!projects.length && <button className="cw-btn cw-primary cw-small" onClick={() => setCreating(true)}>Assign task</button>}
+      </div>
+      {open.length ? <TaskRows tasks={open}/> : <p className="cw-muted">No open tasks</p>}
+    </section>
+    <section className="cw-section"><h3>Completed tasks</h3>
+      {completed.length ? <TaskRows tasks={completed}/> : <p className="cw-muted">No completed tasks yet</p>}
+    </section>
+    {creating && <TaskForm assigneeId={person.id} projectId={memberships[0]?.id} onClose={() => setCreating(false)}/>}
+  </Drawer>;
 }
 
 export function TeamScreen() {

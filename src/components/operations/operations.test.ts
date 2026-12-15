@@ -24,19 +24,19 @@ test("only unfinished work due before today is overdue", () => {
 });
 
 test("CSV export preserves quotes and commas while protecting spreadsheet formulas", () => {
-  assert.equal(csvFromRows([["Title", "Hours"], ['Design, "phase 2"', "5"], ["=2+2", "1"]]),
-    '"Title","Hours"\r\n"Design, ""phase 2""","5"\r\n"\'=2+2","1"');
+  assert.equal(csvFromRows([["Title", "Hours"], ['Data Operations Team, "phase 2"', "5"], ["=2+2", "1"]]),
+    '"Title","Hours"\r\n"Data Operations Team, ""phase 2""","5"\r\n"\'=2+2","1"');
 });
 
 test("dashboard and assistant show only the employee’s own assignments", () => {
   const workspace = createSeed();
-  const sarah = workspace.employees.find(person => person.name === "Sarah Brooks")!;
+  const joey = workspace.employees.find(person => person.name === "Joey")!;
   const administrator = workspace.employees.find(person => person.role === "Administrator")!;
-  const employeeWork = visibleWork(workspace, sarah, sarah.role);
+  const employeeWork = visibleWork(workspace, joey, joey.role);
   assert.ok(employeeWork.tasks.length > 0);
   assert.ok(employeeWork.tasks.length < visibleWork(workspace, administrator, administrator.role).tasks.length);
-  assert.ok(employeeWork.tasks.every(task => task.assigneeId === sarah.id));
-  const overdueReply = simulateReply(prompts[1], workspace, sarah, sarah.role);
+  assert.ok(employeeWork.tasks.every(task => task.assigneeId === joey.id));
+  const overdueReply = simulateReply(prompts[1], workspace, joey, joey.role);
   assert.ok((overdueReply.taskIds ?? []).every(id => employeeWork.tasks.some(task => task.id === id)));
 });
 
@@ -47,19 +47,19 @@ test("management assignment previews preserve workspace state until the proposal
   const { proposal } = simulateReply(prompts[2], workspace, manager, manager.role);
   assert.ok(proposal);
   assert.deepEqual(workspace, before);
-  assert.equal(proposal.assigneeName, "Sarah Brooks");
+  assert.equal(proposal.assigneeName, "Joey");
   assert.equal(new Date(proposal.input.dueDate + "T12:00:00").getDay(), 5);
   const result = applyCommand(workspace, {type:"createTask", input:proposal.input, subtasks:proposal.subtasks}, manager.id);
   const created = result.tasks.find(task => task.title === "Supplier review")!;
-  assert.equal(result.tasks.length, 36);
+  assert.equal(result.tasks.length, 4);
   assert.ok(created);
-  assert.equal(created.assigneeId, workspace.employees.find(person => person.name === "Sarah Brooks")!.id);
+  assert.equal(created.assigneeId, workspace.employees.find(person => person.name === "Joey")!.id);
   assert.equal(created.subtasks.length, 3);
   assert.ok(created.subtasks.every(item => !item.done));
 });
 
 test("employees cannot use the assistant to assign a colleague’s review", () => {
   const workspace = createSeed();
-  const employee = workspace.employees.find(person => person.role === "Employee" && person.name !== "Sarah Brooks")!;
+  const employee = workspace.employees.find(person => person.role === "Employee" && person.name !== "Joey")!;
   assert.equal(simulateReply(prompts[2], workspace, employee, employee.role).proposal, undefined);
 });

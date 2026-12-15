@@ -27,9 +27,12 @@ export const employeeSchema = z.object({
   initials: z.string().min(1).max(6), color: z.string(),
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
-export const projectSchema = z.object({
-  id, name: title, description: z.string(), ownerId: id, memberIds: z.array(id),
-  targetDate: date, color: z.string(),
+export const projectInputSchema = z.object({
+  name: title, description: z.string(), ownerId: id, memberIds: z.array(id),
+  targetDate: date, color: z.string(), status: z.enum(statuses).optional(), priority: z.enum(priorities).optional(),
+});
+export const projectSchema = projectInputSchema.extend({
+  id, archived: z.boolean().optional(), createdAt: timestamp.optional(), updatedAt: timestamp.optional(),
 });
 const attachmentSchema = z.object({ id, name: filename, size: z.string(), createdAt: timestamp });
 const commentSchema = z.object({
@@ -54,7 +57,7 @@ export const taskSchema = taskInputSchema.extend({
   id, subtasks: z.array(subtaskSchema), comments: z.array(commentSchema),
   attachments: z.array(attachmentSchema), activity: z.array(activitySchema),
   submissions: z.array(submissionSchema), createdAt: timestamp, updatedAt: timestamp,
-  completedAt: timestamp.optional(),
+  completedAt: timestamp.optional(), archived: z.boolean().optional(),
 });
 const notificationSchema = z.object({
   id, recipientId: id, kind: z.enum(["Assignment", "Mention", "Reminder", "Review request"]),
@@ -68,14 +71,71 @@ export const settingsSchema = z.object({
   displayName: title, email: z.string().email(), organization: title, teamName: title,
   emailNotifications: z.boolean(), desktopNotifications: z.boolean(),
 });
+// Row, group and column IDs are also used as keys in serialized dictionaries.
+const boardKey = id.refine(key => !Object.hasOwn(Object.prototype, key) && key !== "prototype", "Invalid board key");
+const boardName = z.enum(["tasks", "projects"]);
+const cellValue = z.string().max(32000, "Keep the cell under 32,000 characters.");
+const rowCells = z.record(boardKey, cellValue);
+const boardColumnSchema = z.object({
+  id: boardKey, type: id, name: title, width: z.number().finite().min(40).max(1600),
+  options: z.array(title).optional(), colors: z.array(z.string().regex(/^#[a-fA-F0-9]{6}$/)).optional(), formula: z.string().max(4000).optional(), builtin: z.boolean().optional(),
+}).strict();
+const boardGroupSchema = z.object({ id: boardKey, name: title, color: z.string().min(1).max(80) }).strict();
+const boardRuleSchema = z.object({
+  id: boardKey, when: z.enum(statuses), field: z.enum(["priority", "date", "person"]), value: id,
+}).strict().refine(rule => {
+  if (rule.field === "priority") return z.enum(priorities).safeParse(rule.value).success;
+  if (rule.field === "date") return /^\d{1,3}$/.test(rule.value) && Number(rule.value) <= 365;
+  return true;
+}, "Choose a priority, an employee, or a number of days from 0 to 365.");
+const uniqueIds = (items: { id: string }[]) => new Set(items.map(item => item.id)).size === items.length;
+const columns = z.array(boardColumnSchema).min(1).refine(uniqueIds, "Duplicate column ID");
+const groups = z.array(boardGroupSchema).refine(uniqueIds, "Duplicate group ID");
+const rules = z.array(boardRuleSchema).refine(uniqueIds, "Duplicate rule ID");
+const rowIds = z.array(boardKey).refine(ids => new Set(ids).size === ids.length, "Duplicate row ID");
+const boardSchema = z.object({
+  columns, groups, order: rowIds, rules: rules.default([]),
+  cells: z.record(boardKey, rowCells),
+  membership: z.record(boardKey, boardKey),
+});
+export type BoardName = z.infer<typeof boardName>;
+export type BoardData = z.infer<typeof boardSchema>;
+export type BoardColumn = z.infer<typeof boardColumnSchema>;
+export type BoardGroup = z.infer<typeof boardGroupSchema>;
+export type BoardRule = z.infer<typeof boardRuleSchema>;
+
+function defaultBoard(board: BoardName): BoardData {
+  const tasks = board === "tasks";
+  type Field = [string, string, string, number];
+  const hours: Field = ["effort", "Hours", "numbers", 70];
+  const progress: Field = ["progress", "Progress", "progress", 94];
+  const fields: Field[] = [
+    ["name", tasks ? "Task" : "Project", "text", tasks ? 304 : 263],
+    ["person", tasks ? "Assignee" : "Owner", "people", 122],
+    ["status", "Status", "status", 110],
+    ["priority", "Priority", "priority", 102],
+    tasks ? ["project", "Project", "connect", 144] : ["members", "Members", "people", 155],
+    ["date", tasks ? "Due date" : "Target date", "date", tasks ? 125 : 130],
+    ...(tasks ? [hours, progress] : [progress, hours]),
+  ];
+  return {
+    columns: fields.map(([id, name, type, width]) => ({ id, name, type, width, builtin: true })),
+    groups: [], cells: {}, membership: {}, order: [], rules: [],
+  };
+}
+export function defaultBoards() {
+  return { tasks: defaultBoard("tasks"), projects: defaultBoard("projects") };
+}
 export const workspaceSchema = z.object({
   invitations: z.array(invitationSchema).default([]),
+  boards: z.object({ tasks: boardSchema, projects: boardSchema }).default(defaultBoards),
   viewerId: id, employees: z.array(employeeSchema), projects: z.array(projectSchema),
   tasks: z.array(taskSchema), notifications: z.array(notificationSchema),
   threads: z.array(threadSchema), activity: z.array(activitySchema), settings: settingsSchema,
 }).refine((state) => state.employees.some((e) => e.id === state.viewerId), "Workspace viewer is missing");
 
 export type Employee = z.infer<typeof employeeSchema>;
+export type ProjectInput = z.infer<typeof projectInputSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;
 export type Comment = z.infer<typeof commentSchema>;
@@ -94,9 +154,21 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
   z.object({ type: z.literal("acceptInvitation"), invitationId: id }).strict(),
-  z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createProject"), input: projectInputSchema.strict(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("updateProject"), projectId: id, input: projectInputSchema.partial().strict(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("setBoardCell"), board: boardName, rowId: boardKey, columnId: boardKey, value: cellValue, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("setBoardColumns"), board: boardName, columns, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("duplicateBoardColumn"), board: boardName, columnId: boardKey, name: title, copyValues: z.boolean(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("setBoardGroups"), board: boardName, groups, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("setBoardRules"), board: boardName, rules, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("moveBoardRows"), board: boardName, ids: rowIds.min(1), groupId: z.union([boardKey, z.literal("")]).optional(), beforeId: boardKey.optional(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("archiveRows"), board: boardName, ids: rowIds.min(1), archived: z.boolean(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("duplicateRows"), board: boardName, ids: rowIds.min(1), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("toggleSubtask"), taskId: id, subtaskId: id, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("editSubtask"), taskId: id, subtaskId: id.optional(), title: title.optional(), ...demoIdentity }).strict()
+    .refine(input => input.subtaskId || input.title, "Choose a subtask or provide a title."),
   z.object({ type: z.literal("commentTask"), taskId: id, body, ...demoIdentity }).strict(),
   z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("reviewTask"), taskId: id, decision: z.enum(["approve", "changes"]), feedback: z.string().trim().max(8000), ...demoIdentity }).strict(),

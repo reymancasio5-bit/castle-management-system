@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandSchema, workspaceSchema, statuses, type TaskInput } from "../src/lib/domain";
+import { commandSchema, workspaceSchema, type TaskInput } from "../src/lib/domain";
 import { MockCastleApi, applyCommand } from "../src/lib/mock-api";
 import { createSeed } from "../src/lib/seed";
 
@@ -24,15 +24,14 @@ const input: TaskInput = {
 
 test("seed has coherent relationships and date-relative operational data", () => {
   const sample = workspaceSchema.parse(createSeed(clock));
-  assert.equal(sample.employees.length, 12);
-  assert.equal(sample.projects.length, 5);
-  assert.equal(sample.tasks.length, 35);
-  assert.equal(new Set(sample.tasks.map((t) => t.status)).size, statuses.length);
+  assert.equal(sample.employees.length, 7);
+  assert.equal(sample.projects.length, 2);
+  assert.equal(sample.tasks.length, 3);
+  assert.deepEqual(sample.tasks.map(t => [sample.employees.find(e => e.id === t.assigneeId)?.name, t.title]), [["Joey","Statement Task"], ["Ahl","Listing Creation Task"], ["Dennis","Cleaning Coordination Task"]]);
   for (const task of sample.tasks) {
     assert.ok(sample.employees.some((e) => e.id === task.assigneeId));
     assert.ok(sample.projects.find((p) => p.id === task.projectId)?.memberIds.includes(task.assigneeId));
   }
-  assert.ok(sample.tasks.some((t) => t.dueDate < "2026-12-10" && t.status !== "Done"));
   assert.ok(sample.tasks.some((t) => t.dueDate > "2026-12-10" && t.status !== "Done"));
   assert.notEqual(sample.tasks[0].dueDate, createSeed(new Date("2027-01-01T15:00:00Z")).tasks[0].dueDate);
 });
@@ -41,7 +40,7 @@ test("creation, submission, change requests and approval share a consistent work
   const api = new MockCastleApi(createSeed(clock));
   const created = await api.execute({ type: "createTask", input, subtasks: ["Check the terms"] });
   const taskId = created.tasks[0].id;
-  assert.equal(created.tasks.length, 36);
+  assert.equal(created.tasks.length, 4);
   assert.equal(created.tasks[0].subtasks.length, 1);
   assert.equal(created.notifications[0].recipientId, input.assigneeId);
   api.setActor("e3");
@@ -67,7 +66,7 @@ test("creation, submission, change requests and approval share a consistent work
 test("invalid references, dates and unsolicited identity fields fail validation", () => {
   const original = createSeed(clock);
   assert.throws(() => applyCommand(original, { type: "createTask", input: { ...input, projectId: "missing" } }), /Project/);
-  assert.equal(original.tasks.length, 35);
+  assert.equal(original.tasks.length, 3);
   assert.equal(commandSchema.safeParse({ type: "createTask", input: { ...input, dueDate: "2026-02-31" } }).success, false);
   assert.equal(commandSchema.safeParse({ type: "readAll", role: "Administrator" }).success, false);
 });
@@ -88,16 +87,16 @@ test("demo persistence preserves edits and isolates preferences and read state b
   const storage = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value); } };
   const api = new MockCastleApi(createSeed(clock), storage);
   api.setActor("e3");
-  await api.execute({ type: "updateSettings", input: { displayName: "Sarah B.", desktopNotifications: true } });
+  await api.execute({ type: "updateSettings", input: { displayName: "Joey B.", desktopNotifications: true } });
   await api.execute({ type: "readAll" });
   await assert.rejects(api.execute({ type: "updateSettings", input: { organization: "Other Org" } }), /current demo role/);
   const restored = new MockCastleApi(createSeed(clock), storage);
   const admin = await restored.getWorkspace();
-  assert.equal(admin.settings.displayName, "Castle Admin");
+  assert.equal(admin.settings.displayName, "Arfey Li");
   assert.ok(admin.notifications.some((n) => n.recipientId === "e1" && !n.read));
   restored.setActor("e3");
-  const sarah = await restored.getWorkspace();
-  assert.equal(sarah.settings.displayName, "Sarah B.");
-  assert.equal(sarah.settings.desktopNotifications, true);
-  assert.ok(sarah.notifications.filter((n) => n.recipientId === "e3").every((n) => n.read));
+  const joey = await restored.getWorkspace();
+  assert.equal(joey.settings.displayName, "Joey B.");
+  assert.equal(joey.settings.desktopNotifications, true);
+  assert.ok(joey.notifications.filter((n) => n.recipientId === "e3").every((n) => n.read));
 });

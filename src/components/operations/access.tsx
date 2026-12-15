@@ -49,7 +49,7 @@ export function AccessScreen() {
           <label>Email address<input name="email" type="email" required autoComplete="off" /></label>
           <label>Access type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
           <p>{accessSummary[role]}</p>
-          <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
           <button className="ops-btn ops-primary" disabled={busy}>Create invitation</button>
         </form>

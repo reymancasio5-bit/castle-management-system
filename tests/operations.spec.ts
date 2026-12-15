@@ -18,10 +18,10 @@ test("dashboard and organization settings track the selected demo role", async (
 
 test("a supplier assignment can be cancelled or confirmed before it appears in shared work", async ({ page }) => {
   await page.goto("/#castle/assistant");
-  const suggest = page.getByRole("button", { name: "Assign a supplier review to Sarah for Friday" });
+  const suggest = page.getByRole("button", { name: "Assign a supplier review to Joey for Friday" });
   await suggest.click();
   const proposal = page.locator(".ops-proposal").last();
-  await expect(proposal).toContainText("Sarah Brooks");
+  await expect(proposal).toContainText("Joey");
   await expect(proposal.getByRole("listitem")).toHaveCount(3);
   await proposal.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(proposal).toContainText("Assignment cancelled");
@@ -35,7 +35,7 @@ test("a supplier assignment can be cancelled or confirmed before it appears in s
 
 test("report downloads contain the selected team's matching tasks", async ({ page }) => {
   await page.goto("/#castle/reports");
-  await page.locator(".ops-filters").getByRole("combobox", {name:"Team",exact:true}).selectOption("Design");
+  await page.locator(".ops-filters").getByRole("combobox", {name:"Team",exact:true}).selectOption("Data Operations Team");
   const status = await page.locator(".ops-filters [aria-live]").innerText();
   const count = Number.parseInt(status,10);
   expect(count).toBeGreaterThan(0);
@@ -46,7 +46,7 @@ test("report downloads contain the selected team's matching tasks", async ({ pag
   expect(path).toBeTruthy();
   const rows = (await readFile(path!, "utf8")).trim().split(/\r?\n/);
   expect(rows).toHaveLength(count + 1);
-  for (const row of rows.slice(1)) expect(row).toContain(',"Design",');
+  for (const row of rows.slice(1)) expect(row).toContain(',"Data Operations Team",');
 });
 
 test("profile edits persist across reload and integration state stays explicit", async ({ page }) => {

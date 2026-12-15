@@ -4,7 +4,7 @@ const taskTitle = "Review the supplier agreement";
 
 async function showTask(page: Page) {
   await page.getByRole("textbox", { name: "Search tasks" }).fill(taskTitle);
-  await page.getByRole("button", { name: new RegExp(taskTitle) }).click();
+  await page.getByRole("button", { name: new RegExp("^" + taskTitle) }).click();
   return page.getByRole("dialog", { name: taskTitle });
 }
 
@@ -19,16 +19,18 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await expect(editor.getByRole("alert")).toBeVisible();
   await editor.getByRole("textbox", { name: "Title", exact: true }).fill(taskTitle);
   await editor.getByLabel("Description").fill("Read the agreement and return the proposed amendments.");
-  await editor.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Automations" });
+  await editor.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Data Operations" });
   await editor.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
   await editor.getByLabel("Estimated hours").fill("3");
   await editor.getByRole("button", { name: "Create task", exact: true }).click();
   await expect(editor).toHaveCount(0);
 
   await page.getByRole("textbox", { name: "Search tasks" }).fill(taskTitle);
+  await page.getByRole("button",{name:"Filter",exact:true}).click();
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("Low");
   await expect(page.getByText("No matching tasks")).toBeVisible();
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Kanban", exact: true }).click();
   let detail = await showTask(page);
   await detail.getByRole("button", { name: "Submissions", exact: true }).click();
@@ -53,4 +55,32 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await page.reload();
   detail = await showTask(page);
   await expect(detail.getByText("Done", { exact: true })).toBeVisible();
+});
+
+test("profiles track work from assignment through approval", async ({page}) => {
+  await page.goto("/");
+  const cards = page.locator(".roster-card");
+  await expect(cards).toHaveCount(7);
+  await expect(cards.filter({hasText:"Dennis"})).toContainText("Cleaning Coordination Task");
+  await cards.filter({hasText:"Joey"}).click();
+  const profile = page.getByRole("dialog",{name:"Joey"});
+  await profile.getByRole("button",{name:/Statement Task/}).click();
+  const task = page.getByRole("dialog",{name:"Statement Task"});
+  await task.getByRole("button",{name:"Start work"}).click();
+  await task.getByRole("button",{name:"Mark blocked"}).click();
+  await task.getByRole("button",{name:"Resume work"}).click();
+  await task.getByRole("button",{name:"Submit for review"}).click();
+  await task.getByLabel("Submission note").fill("Ready to review");
+  await task.getByRole("button",{name:"Submit work"}).click();
+  await task.getByRole("button",{name:"Approve",exact:true}).click();
+  await expect(task.getByRole("button",{name:"Reopen task"})).toBeVisible();
+  await task.getByRole("button",{name:"Close Task details"}).click();
+  await expect(profile.getByText("No open tasks")).toBeVisible();
+  await expect(profile.getByRole("button",{name:/Statement Task/})).toContainText("Completed");
+  await page.reload();
+  await expect(cards.filter({hasText:"Joey"})).toContainText("1 done");
+  await cards.filter({hasText:"Echo"}).click();
+  await page.getByRole("button",{name:"Assign task"}).click();
+  await expect(page.getByLabel("Assignee",{exact:true})).toHaveValue("e6");
+  await expect(page.getByLabel("Project",{exact:true})).toHaveValue("p2");
 });

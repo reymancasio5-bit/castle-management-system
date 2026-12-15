@@ -1,0 +1,55 @@
+"use client";
+
+import { useState } from "react";
+import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
+import { faArrowUpRightFromSquare, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { useCastle } from "../castle-context";
+import { useWorkMutation } from "../work/mutations";
+import { accessibleProjects, localDay } from "../work/work-logic";
+import type { Priority, Status } from "@/lib/domain";
+import type { BoardKind, ViewSettings } from "./types";
+
+export function QuickAdd({kind,defaults,settings,onDetails}:{
+  kind:BoardKind;defaults:Record<string,string>;settings:ViewSettings;onDetails:()=>void;
+}){
+  const {workspace,role,employee}=useCastle();
+  const [open,setOpen]=useState(false);
+  const [name,setName]=useState("");
+  const {run,error,pending}=useWorkMutation();
+  const tasks=kind==="tasks", item=tasks?"task":"project";
+  const projects=accessibleProjects(workspace.projects,role,employee.id);
+  const person=role==="Employee"?employee.id:defaults.person||settings.person||employee.id;
+  const status=(defaults.status||settings.status||"To Do") as Status;
+  const common={
+    status:role==="Employee" && (status==="In Review"||status==="Done")?"To Do" as const:status,
+    priority:(defaults.priority || settings.priority || "Medium") as Priority,
+    description:"",
+  };
+  const groupId=defaults.manual || undefined;
+  const close=()=>{setOpen(false);setName("");};
+  if(!open)return <button className="bd-quickbtn" onClick={()=>setOpen(true)}>+ Add {item}</button>;
+  return <form className="bd-quick" onKeyDown={e=>{if(e.key==="Escape")close();}} onSubmit={async e=>{
+    e.preventDefault();
+    if(!name.trim() || pending)return;
+    const data=new FormData(e.currentTarget);
+    const ownerId=String(data.get("person")??employee.id);
+    const date=String(data.get("date"));
+    const ok=await run(tasks?{type:"createTask",groupId,input:{...common,title:name.trim(),assigneeId:ownerId,
+      dueDate:date,effort:1,projectId:String(data.get("project"))}}:{type:"createProject",groupId,input:{...common,
+      name:name.trim(),ownerId,memberIds:[ownerId],targetDate:date,color:"#926ddc"}},tasks?"Task added":"Project added");
+    if(ok)close();
+  }}>
+    <input autoFocus value={name} onChange={e=>setName(e.target.value)} aria-label={"New "+item+" name"} placeholder={"Enter "+item+" name"} required maxLength={180}/>
+    {role!=="Employee" && <select name="person" defaultValue={person} aria-label={tasks?"Quick assignee":"Quick owner"}>
+      {workspace.employees.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+    </select>}
+    {tasks && <select name="project" aria-label="Quick project" defaultValue={defaults.project||settings.project||projects[0]?.id}>
+      {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+    </select>}
+    <input name="date" type="date" aria-label="Deadline" defaultValue={defaults.date||localDay()} required/>
+    <button className="bd-primary" disabled={!name.trim()||pending}>Add</button>
+    {!name && <button type="button" className="bd-tool" onClick={()=>{close();onDetails();}} title="Full form" aria-label="Full form"><Icon icon={faArrowUpRightFromSquare}/></button>}
+    <button type="button" className="bd-tool" aria-label="Cancel quick add" onClick={close}><Icon icon={faXmark}/></button>
+    {error && <span role="alert">{error}</span>}
+  </form>;
+}

@@ -7,12 +7,12 @@ export type Answer = { text: string; taskIds?: string[]; proposal?: Proposal };
 export function simulateReply(prompt: string, workspace: Workspace, employee: Employee, role: Role): Answer {
   const { tasks, projects } = visibleWork(workspace, employee, role);
   const query = prompt.trim().toLowerCase();
-  if (query.includes("assign") && query.includes("supplier") && query.includes("sarah") && query.includes("friday")) {
-    const assignee = workspace.employees.find(person => person.name.split(/\s+/)[0].toLowerCase() === "sarah");
-    if (!assignee) return {text:"I couldn’t find an employee named Sarah in this workspace."};
-    if (role === "Employee" && assignee.id !== employee.id) return {text:"Employee accounts can create assignments for themselves. Ask a manager to assign this review to Sarah."};
+  if (query.includes("assign") && query.includes("supplier") && query.includes("joey") && query.includes("friday")) {
+    const assignee = workspace.employees.find(person => person.name.split(/\s+/)[0].toLowerCase() === "joey");
+    if (!assignee) return {text:"I couldn’t find an employee named Joey in this workspace."};
+    if (role === "Employee" && assignee.id !== employee.id) return {text:"Employee accounts can create assignments for themselves. Ask a manager to assign this review to Joey."};
     const project = projects.find(item => item.memberIds.includes(assignee.id) || item.ownerId === assignee.id);
-    if (!project) return {text:"Sarah has no shared project available for this assignment."};
+    if (!project) return {text:"Joey has no shared project available for this assignment."};
     return {
       text: "Review this proposed assignment before adding it to the project.",
       proposal: {
@@ -32,5 +32,5 @@ export function simulateReply(prompt: string, workspace: Workspace, employee: Em
     const reviews = tasks.filter(task => task.status === "In Review");
     return {text:`In the last seven days, ${plural(completed.length, "task")} reached Done. Currently ${ongoing.length} are in progress and ${reviews.length} are awaiting review. ${plural(overdue.length, "unfinished assignment")} past due.`, taskIds:[...completed, ...reviews, ...ongoing].slice(0,4).map(task => task.id)};
   }
-  return {text:"I can summarize progress, find overdue tasks or prepare a supplier review for Sarah. Select a suggested prompt to try one of these demo actions."};
+  return {text:"I can summarize progress, find overdue tasks or prepare a supplier review for Joey. Select a suggested prompt to try one of these demo actions."};
 }

@@ -37,8 +37,24 @@ export function TaskDrawer({ taskId, onClose }: { taskId: string; onClose: () =>
   const manages = role === "Administrator" || (role === "Manager" && (project?.ownerId === employee.id || project?.memberIds.includes(employee.id)));
   const editable = manages || task.assigneeId === employee.id;
   const hasOpenReview = canReview(role, task.status) && manages;
+  const stages = ["To Do", "In Progress", "In Review", "Done"];
+  const level = stages.indexOf(task.status);
+  const move = (status: "In Progress" | "Blocked" | "To Do") =>
+    run({type:"updateTask", taskId, input:{status}}, "Task moved to " + status);
   return <Drawer title={task.title} label="Task details" onClose={onClose}>
     <div className="cw-between"><Status value={task.status}/>{editable && <button className="cw-btn cw-small" onClick={() => setEditing(true)}><Edit3 size={14}/>Edit task</button>}</div>
+    <section className="task-path" aria-label="Task progress">
+      <ol>{stages.map((name,i) => <li key={name} aria-current={i === level ? "step" : undefined}
+        data-reached={i <= level}>{["Assigned","Working","Review","Completed"][i]}</li>)}</ol>
+      {editable && <div className="cw-actions">
+        {task.status === "To Do" && <button className="cw-btn cw-small cw-primary" disabled={pending} onClick={() => move("In Progress")}>Start work</button>}
+        {task.status === "Blocked" && <button className="cw-btn cw-small cw-primary" disabled={pending} onClick={() => move("In Progress")}>Resume work</button>}
+        {task.status === "In Progress" && <button className="cw-btn cw-small cw-primary" onClick={() => setTab("Submissions")}>Submit for review</button>}
+        {hasOpenReview && <button className="cw-btn cw-small cw-primary" onClick={() => setTab("Submissions")}>Review work</button>}
+        {["To Do","In Progress"].includes(task.status) && <button className="cw-btn cw-small" disabled={pending} onClick={() => move("Blocked")}>Mark blocked</button>}
+        {task.status === "Done" && manages && <button className="cw-btn cw-small" disabled={pending} onClick={() => move("To Do")}>Reopen task</button>}
+      </div>}
+    </section>
     <dl className="cw-facts"><div><dt>Project</dt><dd>{project?.name}</dd></div><div><dt>Assignee</dt><dd className="cw-person"><Avatar person={owner}/>{owner?.name}</dd></div><div><dt>Due date</dt><dd className={isOverdue(task) ? "cw-overdue" : ""}>{formatDay(task.dueDate)}</dd></div><div><dt>Priority</dt><dd>{task.priority}</dd></div><div><dt>Estimated effort</dt><dd>{task.effort} hours</dd></div></dl>
     <LiquidSwitch className="cw-tabs" aria-label="Task sections">{["Details", "Submissions", "Activity"].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</LiquidSwitch>
     {tab === "Details" && <>

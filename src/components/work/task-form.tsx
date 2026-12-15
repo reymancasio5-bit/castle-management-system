@@ -8,7 +8,7 @@ import { taskInputSchema, type Task, type TaskInput } from "@/lib/domain";
 import { Drawer } from "./elements";
 import { accessibleProjects, localDay, taskPriorities, taskStatuses } from "./work-logic";
 
-export function TaskForm({ task, projectId, onClose }: { task?: Task; projectId?: string; onClose: () => void }) {
+export function TaskForm({ task, projectId, assigneeId, onClose, defaults, groupId }: { defaults?: Partial<TaskInput>; groupId?:string; task?: Task; projectId?: string; assigneeId?: string; onClose: () => void }) {
   const { workspace, employee, role, mutate } = useCastle();
   const projects = accessibleProjects(workspace.projects, role, employee.id);
   const [error, setError] = useState("");
@@ -16,7 +16,7 @@ export function TaskForm({ task, projectId, onClose }: { task?: Task; projectId?
   const { register, handleSubmit, setError: markInvalid, formState: { errors, isSubmitting } } = useForm<TaskInput>({
     resolver: zodResolver(taskInputSchema),
     defaultValues: task ? { title: task.title, description: task.description, projectId: task.projectId, assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate, effort: task.effort, status: task.status } : {
-      title: "", description: "", projectId: projectId ?? projects[0]?.id ?? "", assigneeId: employee.id, priority: "Medium", dueDate: localDay(), effort: 1, status: "To Do",
+      title: "", description: "", projectId: projectId ?? projects[0]?.id ?? "", assigneeId: assigneeId ?? employee.id, priority: "Medium", dueDate: localDay(), effort: 1, status: "To Do", ...defaults,
     },
   });
   const people = role === "Employee" ? [employee] : workspace.employees;
@@ -28,7 +28,7 @@ export function TaskForm({ task, projectId, onClose }: { task?: Task; projectId?
       return;
     }
     try {
-      await mutate(task ? { type: "updateTask", taskId: task.id, input } : { type: "createTask", input }, task ? "Task updated" : "Task created");
+      await mutate(task ? { type: "updateTask", taskId: task.id, input } : { type: "createTask", input, groupId }, task ? "Task updated" : "Task created");
       onClose();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save the task."); }
   });

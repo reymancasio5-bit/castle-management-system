@@ -23,7 +23,7 @@ for (const role of ["Employee", "Manager"]) {
     await member.goto("/#castle/access");
     await expect(member.getByRole("heading", {name: role === "Manager" ? "Team overview" : "My overview"})).toBeVisible();
     await member.getByRole("button", {name:"Projects",exact:true}).click();
-    await expect(member.locator(".castle-project")).toHaveCount(1);
-    await expect(member.locator(".castle-project")).toContainText("Automations");
+    await expect(member.locator(".bd-item-name")).toHaveCount(1);
+    await expect(member.locator(".bd-item-name")).toContainText("Data Operations");
   });
 }

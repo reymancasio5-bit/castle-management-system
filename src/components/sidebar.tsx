@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Accessibility, BadgeCheck, Bell, ChartNoAxesColumn, Check, FolderOpen, LayoutDashboard, ListChecks, Menu, MessagesSquare, Moon, UserRound, Settings, Sparkles, Sun, UserPlus, Users, X } from "lucide-react";
+import { Accessibility, BadgeCheck, Bell, ChartNoAxesColumn, FolderOpen, LayoutDashboard, ListChecks, Menu, MessagesSquare, UserRound, Settings, Sparkles, UserPlus, Users } from "lucide-react";
+import { TextSize, ThemePicker } from "./appearance";
 import { roles } from "@/lib/domain";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -12,14 +13,6 @@ const workGroups = [
   [{id:"team",label:"Team",Icon:Users},{id:"inbox",label:"Inbox",Icon:Bell},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
   [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn},{id:"settings",label:"Settings",Icon:Settings}],
 ] as const;
-
-interface Props {
-  page:Screen;
-  dark:boolean;
-  toggleDark:()=>void;
-  largeText:boolean;
-  toggleText:()=>void;
-}
 
 function SidebarNavigation({children}: {children: ReactNode}) {
   const nav = useRef<HTMLElement>(null);
@@ -50,7 +43,7 @@ function SidebarNavigation({children}: {children: ReactNode}) {
   return <nav ref={nav} className="side-navigation" aria-label="Castle workspace">{children}</nav>;
 }
 
-export function Sidebar({page,dark,toggleDark,largeText,toggleText}:Props) {
+export function Sidebar({page}:{page:Screen}) {
   const {employee,role,setRole,mode,demoRoleSwitch,navigate}=useCastle();
   const [mobile,setMobile]=useState(false);
   const [access,setAccess]=useState(false);
@@ -74,6 +67,7 @@ export function Sidebar({page,dark,toggleDark,largeText,toggleText}:Props) {
       </div>)}
     </SidebarNavigation>
     <div className="sidebar-bottom">
+      <ThemePicker/>
       <div className="copyright"><button className="access-button" title="Accessibility options" aria-label="Accessibility options" onClick={()=>{setMobile(false);setAccess(true);}}><UserRound strokeWidth={1.6}/></button><span>© {new Date().getFullYear()}<br/>Castle. All rights reserved.</span></div>
     </div>
   </>;
@@ -82,8 +76,8 @@ export function Sidebar({page,dark,toggleDark,largeText,toggleText}:Props) {
     <aside className="sidebar castle-sidebar">{navContent}</aside>
     <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar" overlayClassName="mobile-nav-shade"><DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>{navContent}</DialogContent></Dialog>
     <Dialog open={access} onOpenChange={setAccess}><DialogContent><Accessibility className="section-icon"/><DialogTitle>Accessibility options</DialogTitle><DialogDescription>Choose how this workspace appears on your device.</DialogDescription>
-      <div className="setting-row"><span>Larger text</span><button role="switch" aria-checked={largeText} onClick={toggleText}>{largeText?<Check/>:<X/>} {largeText?"On":"Off"}</button></div>
-      <div className="setting-row"><span>Dark appearance</span><button role="switch" aria-checked={dark} onClick={toggleDark}>{dark?<Moon/>:<Sun/>} {dark?"On":"Off"}</button></div>
+      <ThemePicker/>
+      <TextSize/>
     </DialogContent></Dialog>
   </>;
 }

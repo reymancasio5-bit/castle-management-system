@@ -29,7 +29,7 @@ test("demo mode returns synthetic data and leaves server state read-only", async
   const payload = await response.json();
   assert.equal(response.status, 200);
   assert.equal(payload.mode, "demo");
-  assert.equal(payload.workspace.tasks.length, 35);
+  assert.equal(payload.workspace.tasks.length, 3);
   assert.equal((await postCommand(post({ type: "readAll" }), { mode: "demo" })).status, 409);
 });
 

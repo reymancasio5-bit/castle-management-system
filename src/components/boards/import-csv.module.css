@@ -1,0 +1,11 @@
+.form p { font-size: 13px; line-height: 1.5; color: var(--bd-soft) }
+.form p[role=alert] { color: var(--bd-danger); overflow-wrap: anywhere }
+.form input::file-selector-button { color:var(--bd-text);background: var(--bd-hover); border-radius: 4px; cursor: pointer; padding: 5px 9px; margin-right: 10px }
+.mapping summary { cursor: pointer; font-weight: 600 }
+.mapping label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; margin-top: 5px; overflow-wrap: anywhere }
+.mapping select { min-width: 0 }
+.preview { overflow: auto; width: 100%; border: 1px solid var(--bd-edge); border-radius: 5px }
+.preview table { width: 100%; text-align: left; font-size: 13px; border-collapse: collapse }
+.preview :is(td,th) { padding: 6px 9px; min-width: 80px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.preview th { background: var(--bd-header) }
+.preview tr + tr { border-top: 1px solid var(--bd-edge) }

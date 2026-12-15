@@ -1,7 +1,7 @@
 "use client";
 
 import { LiquidSwitch } from "../ui/liquid-switch";
-import { useState } from "react";
+import { Appearance } from "../appearance";
 import { BellRing, Building2, Cable, Check, GitFork, PanelsTopLeft, UserRound } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -59,16 +59,14 @@ function Integrations() {
     {[{name:"n8n",description:"Workflow automation",icon:GitFork},{name:"Plaky",description:"Project and task synchronization",icon:PanelsTopLeft}].map(({name,description,icon:Icon}) => <div className="ops-integration" key={name}><span className="ops-icon-tile"><Icon size={20}/></span><div><h3>{name}</h3><small>{description}</small></div><span className="ops-badge">Not connected</span></div>)}</section>;
 }
 
-function Settings() {
+export function SettingsScreen({section}:{section?:string}) {
   const {role}=useCastle();
-  const [tab,setTab]=useState("Profile");
-  const tabs=["Profile","Notifications",...(role==="Administrator" ? ["Organization"] : []),"Integrations"];
+  const tabs=["Profile","Appearance","Notifications",...(role==="Administrator" ? ["Organization"] : []),"Integrations"];
+  const tab=tabs.find(item=>item.toLowerCase()===section)??"Profile";
+  function setTab(item:string){
+    window.location.assign(item==="Profile"?"#castle/settings":"#castle/settings/"+item.toLowerCase());
+  }
   return <div className="ops-page"><PageHeading label="Settings" title="Workspace settings">Manage your profile, preferences and workspace connections.</PageHeading>
     <LiquidSwitch className="ops-segment ops-settings-tabs" aria-label="Settings sections">{tabs.map(item=><button key={item} aria-pressed={item===tab} onClick={()=>setTab(item)}>{item}</button>)}</LiquidSwitch>
-    {tab==="Profile" ? <Profile/> : tab==="Notifications" ? <Preferences/> : tab==="Organization" && role==="Administrator" ? <Organization/> : <Integrations/>}</div>;
-}
-
-export function SettingsScreen() {
-  const {employee,role}=useCastle();
-  return <Settings key={employee.id+role}/>;
+    {tab==="Profile" ? <Profile/> : tab==="Appearance" ? <Appearance/> : tab==="Notifications" ? <Preferences/> : tab==="Organization" && role==="Administrator" ? <Organization/> : <Integrations/>}</div>;
 }

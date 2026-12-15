@@ -1,0 +1,33 @@
+.bc-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(430px, calc(100vw - 24px));
+  max-width: 100vw;
+  max-height: calc(100dvh - 24px);
+  border: 1px solid var(--bd-edge);
+  border-radius: 13px;
+  --ink:var(--bd-text);--muted:var(--bd-soft);--line:var(--bd-edge);--panel:var(--bd-panel);
+  --active:var(--bd-hover);--green:var(--bd-green);--accent:var(--bd-accent);
+  color: var(--bd-text);
+  background: var(--bd-bg);
+  box-shadow: 0 26px 100px var(--bd-shadow);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--bd-scroll) transparent;
+}
+.bc-dialog::backdrop { background: var(--bd-shade); backdrop-filter: blur(3px) }
+body:has(.bc-dialog[open]) { overflow: hidden }
+.bc-dialog button { color: inherit; border-radius: 5px }
+.bc-dialog button:enabled:hover { background-color: var(--bd-hover) }
+.bc-dialog button:disabled { opacity: .5 }
+.bc-dialog button:focus-visible,
+.bc-dialog input:focus-visible { outline: 2px solid var(--bd-focus); outline-offset: -1px }
+@media (prefers-reduced-motion:no-preference) {
+  .bc-dialog[open] { animation: bc-arrive .24s var(--flow, ease-out) }
+  .bc-dialog[open]::backdrop { animation: shade-in .2s ease-out }
+}
+@keyframes bc-arrive { from { opacity: 0; transform: translateY(10px) scale(.985) } }

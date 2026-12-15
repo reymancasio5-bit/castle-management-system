@@ -1,0 +1,114 @@
+.bc-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.bc-cell:focus-visible, .bc-cell :focus-visible { outline: 2px solid var(--bd-focus); outline-offset: -2px }
+.bc-cell:where(button,select):enabled:hover,.bc-cell input:focus { box-shadow: inset 0 0 0 1px var(--bd-focus) }
+.bc-cell > span { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; overflow: hidden }
+.bc-cell > svg { flex: none; font-size: .92em }
+.bc-cell :is(a,.bc-source) { flex: none; padding: 5px; color: var(--bd-accent); font-size: .9em }
+.bc-cell :is(a,.bc-source):hover { color: var(--bd-strong) }
+.bc-cell select,select.bc-cell { appearance: none; text-align-last: center; padding: 0 6px }
+select.bc-label { display: block; text-align: center; font-weight: 600 }
+select.bc-label option { background: var(--bd-panel); color: var(--bd-strong) }
+.bc-input input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  background: transparent;
+  border: none;
+  padding: 0 5px;
+  border-radius: 0;
+  text-overflow: ellipsis;
+}
+.bc-input input:focus { background: var(--bd-well) }
+.bc-cell input[type=checkbox], .bc-choices input { cursor: pointer; accent-color: #097cf3; width: 16px; height: 16px }
+.bc-cell input[type=color] { flex: none; width: 23px; height: 28px; cursor: pointer; background: transparent; border: none }
+.bc-cell:disabled, .bc-cell :disabled { cursor: default; opacity: 1 }
+.bc-read, .bc-open { padding: 0 6px }
+.bc-open { gap: 6px }
+.bc-open svg { color: var(--bd-accent) }
+.bc-cell .bc-empty { opacity: 0; transition: opacity .22s }
+.bc-cell:is(:focus-visible,:hover) .bc-empty { opacity: 1 }
+.bc-cell .bc-tag, .bc-tags button {
+  border: 1px solid var(--bd-tag-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  line-height: 17px;
+  background: var(--bd-selected);
+  color: var(--bd-selected-text);
+  font-weight: 450;
+}
+.bc-cell.bc-timeline span:not(:empty) { padding: 2px 8px; background-color: #8158cd; color: white; border-radius: 999px }
+.bc-cell.bc-progress { gap: 8px; padding: 0 7px; font-size: 12px }
+.bc-progress progress { width: 100%; min-width: 0; height: 8px; accent-color: #28d097 }
+.bc-timer { font-variant-numeric: tabular-nums; gap: 4px; font-size: 13px }
+.bc-timer button { display: flex; align-items: center; gap: 5px; padding: 5px 2px }
+.bc-timer button:hover:enabled, .bc-vote:is(:hover,[aria-pressed=true]) { color: var(--bd-accent) }
+.bc-cell.bc-rating { gap: 0 }
+.bc-cell.bc-rating button { padding: 4px 2px; font-size: 14px; min-width: 0 }
+.bc-rating button:enabled:hover svg { transform: scale(1.14) }
+.bc-cell .bc-detail { font-size: 13px; font-weight: 530; padding: 4px 14px; border-radius: 4px; background: var(--bd-blue); color: white }
+.bc-cell .bc-detail:hover { background: #0965b5 }
+
+.bc-editor { padding: 20px }
+.bc-editor.bc-document { width: min(780px, calc(100vw - 24px)) }
+.bc-editor header, .bc-editor footer, .bc-editor .bc-file { display: flex; align-items: center; gap: 8px }
+.bc-editor header { justify-content: space-between }
+.bc-editor h3 { margin: 0; font-size: 19px; font-weight: 620; overflow-wrap: anywhere }
+.bc-editor p { color: var(--bd-soft); margin: 3px 0 18px; overflow-wrap: anywhere }
+.bc-editor p[role=alert] { color: var(--bd-danger); margin: 5px 0 }
+.bc-editor button { padding: 7px 10px }
+.bc-editor button[type=submit] { background: var(--bd-blue); color: white; font-weight: 550; padding-inline: 18px }
+.bc-editor button[type=submit]:enabled:hover { background: #0866bb }
+.bc-editor form,.bc-editor form > label,.bc-editor .bc-range label { display: grid; gap: 6px; min-width: 0 }
+.bc-editor form { gap: 14px }
+.bc-editor :is(input:not([type=checkbox]),select,textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--bd-border);
+  background: var(--bd-field);
+  color: inherit;
+  border-radius: 5px;
+  padding: 8px 12px;
+}
+.bc-editor textarea { resize: vertical; max-height: 55dvh; line-height: 1.6 }
+.bc-document textarea { font-size: 16px; padding: 20px; min-height: 150px }
+.bc-editor .bc-choices, .bc-editor .bc-tags { max-height: min(42dvh, 350px); overflow: auto }
+.bc-editor .bc-choices label { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 4px; overflow-wrap: anywhere }
+.bc-editor .bc-choices label:hover { background: var(--bd-hover) }
+.bc-editor .bc-choices label:has(input:disabled) { opacity: .55 }
+.bc-choices input { flex: none }
+.bc-editor .bc-range { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.bc-editor .bc-tags { display: flex; flex-wrap: wrap; gap: 4px }
+.bc-editor .bc-tags button { max-width: 100%; overflow-wrap: anywhere }
+.bc-editor .bc-tags button[aria-pressed=true] { color:var(--bd-selected-text);background: var(--bd-selected); border-color: var(--bd-focus) }
+.bc-editor .bc-file { justify-content: space-between; margin: 8px 0 }
+.bc-file button { text-align: left; word-break: break-word }
+.bc-editor input[type=file]::file-selector-button { color: #fff; background-color: #1768c4; padding: 5px 8px; margin-right: 6px; border-radius: 4px; cursor: pointer }
+.bc-editor footer { justify-content: flex-end; border-top: 1px solid var(--bd-edge); padding-top: 14px }
+.bc-editor footer button:first-child:nth-last-child(3) { margin-right: auto }
+@media (max-width:450px) {
+  .bc-editor .bc-range { grid-template-columns: 1fr }
+  .bc-editor :is(input,select,textarea) { font-size: 16px }
+}

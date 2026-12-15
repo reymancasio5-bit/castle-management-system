@@ -1,5 +1,6 @@
 "use client";
 
+import { Personnel } from "./personnel";
 import { Activity, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCastle } from "@/components/castle-context";
@@ -21,7 +22,7 @@ export function DashboardScreen() {
     .filter(person => person.hours > 0).sort((a, b) => b.hours - a.hours);
   const taskIds = new Set(tasks.map(task => task.id));
   const projectIds = new Set(projects.map(project => project.id));
-  const activity = workspace.activity.filter(item => role === "Administrator" || (item.taskId ? taskIds.has(item.taskId) : item.projectId ? projectIds.has(item.projectId) : item.actorId === employee.id))
+  const activity = workspace.activity.filter(item => item.taskId ? taskIds.has(item.taskId) : item.projectId ? projectIds.has(item.projectId) : role === "Administrator" || item.actorId === employee.id)
     .slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
   const supporting = [...overdue, ...reviews, ...completed].filter((task, index, items) => items.findIndex(other => other.id === task.id) === index).slice(0, 2);
   const cards = [
@@ -34,14 +35,15 @@ export function DashboardScreen() {
     <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}>
       {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
+    <Personnel tasks={tasks}/>
     <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>
     <div className="ops-grid">
       <section className="ops-card ops-chart-card"><SectionTitle icon={UsersRound} title={role === "Employee" ? "My workload" : "Team workload"} detail="Estimated hours on unfinished assignments." />
         {workload.length ? <div className="ops-chart-scroll"><div style={{height: Math.max(150, 34 * workload.length), width: "100%"}}><ResponsiveContainer width="100%" height="100%">
-          <BarChart data={workload} layout="vertical" margin={{ top: 0, right: 24, left: 0, bottom: 0 }}><CartesianGrid horizontal={false} stroke="#e6e9e4" />
-            <XAxis type="number" allowDecimals={false} tick={{fill:"#667574",fontSize:11}} axisLine={false} tickLine={false} unit="h" />
-            <YAxis dataKey="shortName" type="category" width={65} tick={{fill:"#475966",fontSize:12}} interval={0} axisLine={false} tickLine={false} />
-            <Tooltip cursor={{fill:"#edf4ee"}} /><Bar dataKey="hours" name="Estimated hours" fill="#4d8975" radius={[0,5,5,0]} barSize={12} isAnimationActive={false} />
+          <BarChart data={workload} layout="vertical" margin={{ top: 0, right: 24, left: 0, bottom: 0 }}><CartesianGrid horizontal={false} stroke="var(--op-grid,#e6e9e4)" />
+            <XAxis type="number" allowDecimals={false} tick={{fill:"var(--op-tick,#667574)",fontSize:11}} axisLine={false} tickLine={false} unit="h" />
+            <YAxis dataKey="shortName" type="category" width={65} tick={{fill:"var(--op-tick,#475966)",fontSize:12}} interval={0} axisLine={false} tickLine={false} />
+            <Tooltip cursor={{fill:"var(--op-track,#edf4ee)"}} /><Bar dataKey="hours" name="Estimated hours" fill="var(--op-data,#4d8975)" radius={[0,5,5,0]} barSize={12} isAnimationActive={false} />
           </BarChart></ResponsiveContainer></div></div> : <Empty>No outstanding assignments.</Empty>}
         <details className="ops-details"><summary>Workload figures</summary><ul>{workload.map(person => <li key={person.name}>{person.name} · {person.hours}h</li>)}</ul></details>
       </section>
