@@ -1,8 +1,40 @@
 # Castle API contract
 
-Castle uses a role-scoped workspace snapshot and a fixed set of typed commands. Both endpoint paths are fixed in the Next.js server. A client can never supply an upstream URL. The source of truth for fields, enum values, lengths and required properties is [src/lib/domain.ts](src/lib/domain.ts).
+Castle uses a role-scoped workspace snapshot and a fixed set of typed commands. The Next.js routes serve a built-in PostgreSQL backend, an optional upstream API or a browser demo. The source of truth for fields, enum values, lengths and required properties is [src/lib/domain.ts](src/lib/domain.ts).
 
-## Endpoints
+## Built-in PostgreSQL backend
+
+`CASTLE_DATA_MODE=postgres` uses the server-only `DATABASE_URL`. Both workspace endpoints return `{ mode: "api", localAuth: true, workspace }`. Workspace reads before setup return HTTP 401 with `SETUP_REQUIRED`. After setup, unauthenticated reads return HTTP 401 with `SIGN_IN_REQUIRED`. Writes require an exact same-origin `Origin` and `X-Castle-Request: workspace`. JSON bodies are limited to 2 MiB.
+
+Send JSON to `POST /api/auth`. All actions return `{ ok: true }` on success except link generation, which returns `{ token }`. Authentication uses an opaque seven-day session in an HttpOnly, SameSite=Lax cookie. HTTPS uses the Secure `__Host-castle_session` cookie. HTTP is restricted to loopback hosts and uses `castle_local_session`. Passwords use salted scrypt hashes. The server stores only digests of invitation and session tokens. Authentication attempts are rate limited in PostgreSQL.
+
+| type | Fields | Behavior |
+| --- | --- | --- |
+| setup | name, email, password, code | Verify `CASTLE_SETUP_CODE`, create the first administrator and start a session in one transaction. |
+| login | email, password | Check credentials and issue a new session. |
+| logout | None | Revoke the current session and expire the cookie. |
+| invitationLink | invitationId | Administrators can issue a new seven-day link for a pending invitation. Earlier tokens for the same invitation stop working. |
+| join | token, email, password | Require a valid token and matching email. Redeem it, grant membership and start a session atomically. |
+
+The administrator shares the link privately. The browser places the token in the URL fragment `#join/<token>` and exchanges it through the auth endpoint. Email delivery and mailbox verification are outside this flow. The PostgreSQL backend rejects direct `acceptInvitation` commands, client-selected acting identities and changes to the sign-in email. It scopes every returned snapshot to the session. A member’s saved profile and preferences come from the employee record.
+
+For a Files column, `POST /api/board-files` takes multipart form fields `board`, `rowId`, `columnId` and repeated `files` entries. The server validates the same headers and row permissions as a command. It accepts up to 20 files totaling 10 MiB, saves the bytes and updates the cell atomically, then returns a workspace envelope. `GET /api/board-files?key=<uuid>` returns an attachment only when the caller can see a referencing cell. An ordinary `setBoardCell` command can remove file references. It cannot attach arbitrary keys. Downloads bypass caches.
+
+Each database holds one workspace. A row lock serializes changes. Each collection has a table with one JSONB record per domain object and generated relational keys. Account credentials, sessions and file contents stay outside the snapshot. The full snapshot is loaded on the server, so capacity planning should account for workspace size and concurrent writers.
+
+### Project and task updates
+
+Send these commands to `POST /api/commands` in PostgreSQL mode. Each target uses `board` (`tasks` or `projects`) and `rowId`. The server verifies the current session can see the active item and that the root update belongs to that item.
+
+| Command | Additional fields | Effect |
+| --- | --- | --- |
+| postUpdate | body, parentId? | Post an update or reply. Project updates are threads with an automatically derived subject and `inlineUpdate: true`. Task replies have a `parentId` in the task's flat comment list. |
+| toggleUpdateLike | updateId | Toggle the authenticated viewer in the root update's `likedBy` array. |
+| seeUpdates | updateIds | Record the viewer once per root update in `seenBy`. |
+
+For real attachments, use `POST /api/update-files` with the same origin and Castle request header. Send multipart form data with one `command` containing serialized `postUpdate` JSON and up to 20 `files` totaling 10 MiB. PostgreSQL commits the post and all attachments together. Download an authorized attachment with `GET /api/board-files?key=<attachment.id>` when `downloadable` is true. Older file name references lack this flag. The browser demo uses IndexedDB and local metadata. API clients cannot supply `demoFiles`.
+
+## Common endpoints and optional upstream mapping
 
 | Browser route | NestJS endpoint under the configured API prefix | Request | Successful response |
 | --- | --- | --- | --- |
@@ -50,7 +82,8 @@ Send the discriminator in a string field named `type`. The body also contains th
 | updateTask | taskId, input: Partial<TaskInput> | Apply only supplied fields. Validate assignment changes and record the update. |
 | editSubtask | taskId, subtaskId?, title? | Provide only a title to create, both fields to rename or only a subtaskId to remove. |
 | setBoardCell | board, rowId, columnId, value | Write a custom cell. An empty string clears its value. |
-| setBoardColumns | board, columns: BoardColumn[] | Replace the ordered column list. Keep the name column first and retain all built-in IDs and types. Deleting a custom column removes its cells. |
+| setBoardColumns | board, columns: BoardColumn[] | Replace the ordered column list. Keep the name column first and retain built-in fields and their active replacements. Deleting a custom column removes all its saved types and cells. |
+| changeColumnType | board, columnId, to | Select one single-column type from Column Center for an existing column other than the item name. The active column stays in position and retains its name and width. Use the returned ID for future edits. |
 | duplicateBoardColumn | board, columnId, name, copyValues: boolean | Insert a new custom column directly after its source with a fresh ID and matching settings. Copy values only on the same active rows the caller can edit. Files, votes and time tracking always start empty. |
 | setBoardGroups | board, groups: BoardGroup[] | Replace the ordered groups. Deleting a group leaves its rows ungrouped. |
 | setBoardRules | board, rules: BoardRule[] | Replace status rules. Validate employee references. |
@@ -82,6 +115,8 @@ Older workspace snapshots default to an empty `mistakes` array. Scope reads and 
 
 Built-in values come from the task, project or a computed rollup. Write them via their corresponding task and project commands. Custom cells are strings up to 32,000 characters. The optional `cells` object on a creation command maps custom column IDs to initial values. Reject unknown columns before committing any part of that row. Formula, file and multi-value cells use the codecs supplied by the board UI. The server must scope board cells, references, membership and row order to authorized resources, including in archive views.
 
+The optional `variants` map on each board maps an active column ID to its saved column definitions. Each type retains a separate ID and its own values. Only active cells are returned on authenticated reads. Changing to a new type copies compatible values. References, votes and uploaded files remain attached to their original IDs. Restoring a type restores its values and settings, including current task or project data for a built-in field. The underlying fields remain available to deadlines, assignments and automation rules.
+
 Workspace members can arrange columns and groups. Administrators and managers can configure rules, create projects, edit accessible project rows and archive or restore accessible rows. Employees can edit, duplicate and move their own tasks. Check access to every selected row before committing a batch. Archived resources must be restored before further edits.
 
 Apply automation rules in the same transaction as a change to the built-in status, including submissions and reviews. Match the new status, taking the last matching rule for each field. Offset dates from the current local calendar date. Skip reassignment if the acting user lacks permission. Include the final assignee or project owner in membership, notify them when reassigned and record changes in activity history.
@@ -94,7 +129,7 @@ The current workspace endpoint returns a complete scoped snapshot. The Tasks and
 
 All error bodies use `{ "error": { "code": "STABLE_CODE", "message": "User-facing explanation" } }`. Use 400 for invalid commands, 401 for missing or expired sessions, 403 for authorization or origin failures, 404 for missing resources, 409 for conflicting transitions, and 415 for unsupported media types. The gateway returns 502 for an unavailable or invalid upstream response and 503 for missing server configuration. Backend messages must be appropriate for end users.
 
-## Session and deployment contract
+## External API mode session and deployment contract
 
 - The browser requests same-origin Next.js routes on Vercel. Only the Next.js server reads `CASTLE_API_BASE_URL`. The NestJS API owns PostgreSQL access on the VPS.
 - The future sign-in provider issues a signed or opaque, verifiable `__Host-castle_session` session cookie with `Secure`, `HttpOnly`, `Path=/` and a suitable `SameSite` policy. Sign-in, renewal, revocation and session storage belong to the backend integration.
@@ -105,10 +140,10 @@ All error bodies use `{ "error": { "code": "STABLE_CODE", "message": "User-facin
 
 ## Demo behavior
 
-With no configuration the read route creates synthetic employees, projects and date-relative tasks. Browser transactions update a versioned synthetic snapshot in local storage. Demo role selection changes the simulated actor and personal preferences. Task and discussion attachments are filename and size metadata. Files uploaded via board columns use browser-local IndexedDB with references in the cell data. Discussions and notifications stay within the demo, and AI replies and confirmed task actions are deterministic simulations. Clear the `castle.synthetic-workspace.v2` site storage entry to restore fresh sample data. n8n and Plaky are unconnected integration placeholders.
+With no configuration the read route creates synthetic employees, projects and date-relative tasks. Browser transactions update a versioned synthetic snapshot in local storage. Demo role selection changes the simulated actor and personal preferences. Files uploaded via updates or board columns use browser-local IndexedDB. Discussions and notifications stay within the demo, and AI replies and confirmed task actions are deterministic simulations. Clear the `castle.synthetic-workspace.v2` site storage entry to restore fresh sample data. n8n and Plaky are unconnected integration placeholders.
 
 ## Workspace invitations
 
 The workspace response supports an `invitations` array. Each entry includes `id`, `name`, `email`, `role` (Employee or Manager), optional `projectId`, `createdAt`, and `status` (Pending, Accepted, or Revoked). Older responses default to an empty array. The frontend sends `inviteUser` with an `input` object and sends `revokeInvitation` or `acceptInvitation` with an `invitationId` through the existing command interface.
 
-The local demo simulates the recipient in the same browser. A production backend must authenticate the administrator, deliver the invitation email, validate a single-use expiring token and recipient identity, create the membership and session atomically, and enforce access on every request. Return only invitations and workspace data the current session may see. The production recipient landing flow will need a token exchange before loading the authenticated workspace.
+The local demo simulates the recipient in the same browser. The built-in backend uses the link exchange documented above. An external provider implementing email delivery must authenticate the administrator, validate a single-use expiring token and recipient identity, create the membership and session atomically, and enforce access on every request.

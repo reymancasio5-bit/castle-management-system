@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
-import { faAngleDown, faBoxArchive, faCirclePlus, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
 import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
@@ -21,7 +21,7 @@ import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type
 import { Menu,Modal,NamePrompt } from "./ui";
 import "./board.css";
 
-type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"import"|"renameView"|"subtask"|"formula"|"edit";
+type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"moveGroup"|"import"|"renameView"|"subtask"|"formula"|"edit";
 type Preferences={views:SavedView[];main:ViewSettings};
 function readPreferences(key:string):Preferences {
   try {
@@ -29,6 +29,30 @@ function readPreferences(key:string):Preferences {
     if(prefs?.main && Array.isArray(prefs.views))return prefs;
   }catch { /* Private browsing may restrict local storage. */ }
   return {views:[],main:emptySettings};
+}
+
+function ArchiveConfirmation({kind,ids,name,onClose,onArchived}:{
+  kind:BoardKind;ids:string[];name?:string;onClose:()=>void;onArchived:()=>void;
+}) {
+  const {run,pending,error}=useWorkMutation();
+  const descriptionId=useId();
+  const noun=ids.length===1 ? (kind==="tasks"?"task":"project") : kind;
+  async function archive() {
+    if(await run({type:"archiveRows",board:kind,ids,archived:true},"Archived")) onArchived();
+  }
+  return <Modal className="bd-archive-confirm" busy={pending} descriptionId={descriptionId} onClose={onClose}
+    title={<><span className="bd-archive-icon"><Icon icon={faBoxArchive}/></span>Archive {ids.length} {noun}?</>}>
+    <div id={descriptionId}>
+      <p>{name ? <strong>“{name}”</strong> : "The selected "+noun}
+        {kind==="projects" ? (ids.length===1 ? " and its tasks" : " and their tasks") : ""} will be hidden from active boards.</p>
+      <p>Restore {ids.length===1?"it":"them"} from <strong>Board menu → Archived {kind}</strong>.</p>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <footer>
+      <button type="button" autoFocus disabled={pending} onClick={onClose}>Cancel</button>
+      <button type="button" className="bd-primary" disabled={pending} onClick={archive}>{pending?"Archiving…":"Archive"}</button>
+    </footer>
+  </Modal>;
 }
 
 export function Board({kind}:{kind:BoardKind}) {
@@ -47,11 +71,31 @@ export function Board({kind}:{kind:BoardKind}) {
   const [after,setAfter]=useState<string>();
   const [formula,setFormula]=useState<BoardColumn>();
   const [selection,select]=useState<string[]>([]);
+  const [archiveIds,setArchiveIds]=useState<string[]>();
   const key="castle.views.v1."+mode+"."+employee.id+"."+kind;
   const [prefs,setPrefs]=useState(()=>readPreferences(key));
   const [viewIndex,switchTo]=useState(-1);
   const [alternate,setAlternate]=useState<ViewMode>("Main table");
-  const [settings,set]=useState<ViewSettings>(prefs.main);
+  const [storedSettings,set]=useState<ViewSettings>(prefs.main);
+  // A saved view may reference a previous type of a column. Keep its slot
+  // pinned, hidden, sorted or filtered even when someone else changes the type.
+  const activeIds = new Map<string,string>();
+  const originalFields = new Map<string,BoardColumn>();
+  for (const [activeId, variants] of Object.entries(board.variants ?? {})) {
+    for (const column of variants) {
+      activeIds.set(column.id,activeId);
+      if (column.builtin) originalFields.set(column.id,column);
+    }
+  }
+  const activeId=(id:string)=>activeIds.get(id) ?? id;
+  const settings = activeIds.size ? {
+    ...storedSettings,
+    hidden:storedSettings.hidden.map(activeId),
+    pinned:storedSettings.pinned.map(activeId),
+    groupBy:activeId(storedSettings.groupBy),
+    rules:storedSettings.rules.map(rule=>({...rule,key:activeId(rule.key)})),
+    sort:storedSettings.sort.map(rule=>({...rule,key:activeId(rule.key)})),
+  } : storedSettings;
   const current=prefs.views[viewIndex];
   const view=current?.mode??alternate;
   const close=()=>setPanel(undefined);
@@ -100,7 +144,8 @@ export function Board({kind}:{kind:BoardKind}) {
     setPanel("new");
   };
   const edit=async(id:string,field:string,value:string)=>{
-    const col=columns.find(c=>c.id===field);
+    // The calendar, Kanban and bulk actions edit the original workspace fields.
+    const col=columns.find(c=>c.id===field) ?? originalFields.get(field);
     if(!col)return;
     if(!col.builtin){
       await run({type:"setBoardCell",board:kind,rowId:id,columnId:field,value});
@@ -140,9 +185,17 @@ export function Board({kind}:{kind:BoardKind}) {
     }
   }
   async function bulk(action:"duplicate"|"archive",ids:string[]){
-    if(action==="archive" && !window.confirm("Archive "+ids.length+" "+(ids.length===1?item:kind)+"? You can restore archived items from the board menu."))return;
-    const saved=action==="archive"?await run({type:"archiveRows",board:kind,ids,archived:true},"Archived"):await run({type:"duplicateRows",board:kind,ids},"Duplicated");
-    if(saved)select([]);
+    if(action==="archive"){
+      setArchiveIds(ids);
+      return;
+    }
+    if(await run({type:"duplicateRows",board:kind,ids},"Duplicated"))select([]);
+  }
+  async function moveSelection(groupId:string){
+    if(await run({type:"moveBoardRows",board:kind,ids:selected,groupId})){
+      change({groupBy:"manual",sort:[]});
+      select([]);
+    }
   }
   function download(){
     const rows=selected.length?filtered.filter(r=>selected.includes(r.id)):filtered;
@@ -210,31 +263,45 @@ export function Board({kind}:{kind:BoardKind}) {
       {view==="Main table" && <button className="bd-tool bd-center" onClick={()=>addColumn()}><Icon icon={faCirclePlus}/>Column Center</button>}
       {!!activeFilter && <button className="bd-tool" aria-label="Clear search, filters and sorting" title="Clear search, filters and sorting" onClick={()=>change({...emptySettings,hidden:settings.hidden,pinned:settings.pinned,groupBy})}><Icon icon={faXmark}/></button>}
     </div>
-    {!!selected.length && <div className="bd-bulk">
-      <strong>{selected.length} selected</strong>
-      <Menu icon={faTableColumns} label="Change">{dismiss=><>
-        {["person","status","priority","manual"].map(field=>{
-          if(field==="person"&&role==="Employee")return null;
-          const choices=field==="person"?workspace.employees:field==="manual"?[{id:"",name:"Ungrouped"},...board.groups]:(field==="status"?taskStatuses:taskPriorities).map(v=>({id:v,name:v}));
-          return <label key={field}>{field==="manual"?"Move to group":columns.find(c=>c.id===field)?.name}
-            <select value="choose" onChange={async e=>{
+    {!!selected.length && <div className="bd-bulk" role="group" aria-label="Selection actions">
+      <strong aria-live="polite" aria-atomic="true"><span>{selected.length}</span> {selected.length===1?item:kind} selected</strong>
+      <div className="bd-bulk-actions">
+        <button disabled={pending} onClick={()=>void bulk("duplicate",selected)}><Icon icon={faClone}/>Duplicate</button>
+        <button aria-label="Export CSV" title="Export CSV" onClick={download}><Icon icon={faFileArrowDown}/>Export</button>
+        {role!=="Employee" && <button disabled={pending} onClick={()=>void bulk("archive",selected)}><Icon icon={faBoxArchive}/>Archive</button>}
+        <Menu icon={faTableColumns} label="Change" disabled={pending}>{dismiss=><div className="bd-bulk-fields">
+          {["person","status","priority"].map(field=>{
+            if(field==="person"&&role==="Employee")return null;
+            const choices=field==="person"?workspace.employees:(field==="status"?taskStatuses:taskPriorities).map(v=>({id:v,name:v}));
+            return <label key={field}>{(columns.find(c=>c.id===field) ?? originalFields.get(field))?.name}
+              <select value="choose" onChange={async e=>{
+                const value=e.target.value;
+                dismiss();
+                for(const id of selected)await edit(id,field,value);
+                select([]);
+              }}>
+                <option value="choose" disabled>Choose…</option>
+                {choices.map(o=><option key={o.id} value={o.id} disabled={role==="Employee"&&["Done","In Review"].includes(o.id)}>{o.name}</option>)}
+              </select>
+            </label>;
+          })}
+        </div>}</Menu>
+        <Menu icon={faArrowRight} label="Move to" disabled={pending}>{dismiss=><div className="bd-bulk-fields">
+          {!!board.groups.length && <label>Move to group
+            <select value="choose" onChange={e=>{
               const value=e.target.value;
               dismiss();
-              if(field==="manual"){
-                if(await run({type:"moveBoardRows",board:kind,ids:selected,groupId:value}))change({groupBy:"manual",sort:[]});
-              }else for(const id of selected)await edit(id,field,value);
-              select([]);
+              void moveSelection(value);
             }}>
               <option value="choose" disabled>Choose…</option>
-              {choices.map(o=><option key={o.id} value={o.id} disabled={role==="Employee"&&["Done","In Review"].includes(o.id)}>{o.name}</option>)}
+              <option value="">Ungrouped</option>
+              {board.groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}
             </select>
-          </label>;
-        })}
-      </>}</Menu>
-      <button disabled={pending} onClick={()=>void bulk("duplicate",selected)}>Duplicate</button>
-      {role!=="Employee" && <button disabled={pending} onClick={()=>void bulk("archive",selected)}>Archive</button>}
-      <button onClick={download}>Export CSV</button>
-      <button onClick={()=>select([])} aria-label="Clear selection"><Icon icon={faXmark}/></button>
+          </label>}
+          <button onClick={()=>{dismiss();setPanel("moveGroup");}}><Icon icon={faPlus}/>Move to new group</button>
+        </div>}</Menu>
+      </div>
+      <button onClick={()=>select([])} aria-label="Clear selection" title="Clear selection"><Icon icon={faXmark}/></button>
     </div>}
     {view==="Main table"?<BoardTable kind={kind} rows={filtered} all={all} related={related} visible={visible} settings={{...settings,groupBy}}
       change={change} selected={selected} select={select} display={display} edit={edit} open={open} create={create} canCreate={canCreate}
@@ -248,12 +315,17 @@ export function Board({kind}:{kind:BoardKind}) {
     {panel==="rules" && <Rules kind={kind} onClose={close}/>}
     {panel==="import" && <ImportCsv kind={kind} onClose={close}/>}
     {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save as new view":"Rename view"} label="View name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
-    {panel==="group" && <NamePrompt title="New group" label="Group name" submit="Add group" onClose={close} onSave={async name=>{
+    {(panel==="group"||panel==="moveGroup") && <NamePrompt title={panel==="moveGroup"?"Move to new group":"New group"} label="Group name" submit={panel==="moveGroup"?"Create and move":"Add group"} onClose={close} onSave={async name=>{
       const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};
       if(await run({type:"setBoardGroups",board:kind,groups:[...board.groups,group]})){
-        change({groupBy:"manual"});close();
+        if(panel==="moveGroup")await moveSelection(group.id);
+        else change({groupBy:"manual"});
+        close();
       }
     }}/>}
+    {archiveIds && <ArchiveConfirmation kind={kind} ids={archiveIds}
+      name={archiveIds.length===1?all.find(row=>row.id===archiveIds[0])?.name:undefined}
+      onClose={()=>setArchiveIds(undefined)} onArchived={()=>{setArchiveIds(undefined);select([]);}}/>}
     {panel==="archive" && <Modal title={"Archived "+kind} onClose={close}>
       {!archived.length && <p>No archived {kind}.</p>}
       {archived.map(row=><div className="bd-between" key={row.id}>{row.name}<button className="bd-tool" disabled={pending} onClick={()=>void run({type:"archiveRows",board:kind,ids:[row.id],archived:false},"Restored")}>Restore</button></div>)}

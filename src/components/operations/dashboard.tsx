@@ -9,8 +9,9 @@ import { dateKey, dayOffset, isOverdue, plural, prettyDate, visibleWork } from "
 import { Empty, PageHeading, SectionTitle, TaskLink } from "./presentation";
 
 export function DashboardScreen() {
-  const { workspace, employee, role, openProject, navigate, openTask, mode } = useCastle();
+  const { workspace, employee, role, openProject, navigate, openTask, mode, localAuth } = useCastle();
   const { tasks, projects } = visibleWork(workspace, employee, role);
+  const gettingStarted = localAuth && projects.length === 0 && role !== "Employee";
   const today = dateKey();
   const endWeek = dayOffset(7);
   const overdue = tasks.filter(task => isOverdue(task, today));
@@ -35,14 +36,15 @@ export function DashboardScreen() {
   return <div className="ops-page">
     <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={
       <div className="ops-actions">
+      {gettingStarted ? <button className="ops-btn" onClick={() => navigate("projects")}><Layers3 size={16} aria-hidden/>Open projects</button> :
       <button className="ops-btn" onClick={() => {
         const panel = document.getElementById("property-operations");
         panel?.focus({ preventScroll: true });
         panel?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      }}><ArrowDown size={16} aria-hidden/>View operations</button>
+      }}><ArrowDown size={16} aria-hidden/>View operations</button>}
       {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
       </div>}>
-      {role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
+      {gettingStarted ? "Open Projects and choose New project to start assigning tasks." : role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
     <Personnel tasks={tasks}/>
     <OperationsRegister tasks={tasks} projects={projects}/>

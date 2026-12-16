@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Copy, Download, Ellipsis, Eye, FileText, Link2, Mail, MessageSquarePlus, Reply, ThumbsUp,
+} from "lucide-react";
+import type { Attachment, Employee } from "@/lib/domain";
+import { useUpdateFiles } from "@/lib/update-files";
+import { useCastle } from "../castle-context";
+import { useWorkMutation } from "./mutations";
+import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
+import { updatesHash, type Feed, type Update } from "./update-data";
+import s from "./updates.module.css";
+
+export function updateLink(feed: Feed, updateId?: string) {
+  return window.location.origin + window.location.pathname + updatesHash(feed.board, feed.rowId, updateId);
+}
+
+export function emailLink(feed: Feed, updateId?: string) {
+  window.location.href = "mailto:?subject=" + encodeURIComponent(feed.title) +
+    "&body=" + encodeURIComponent(updateLink(feed,updateId));
+}
+
+export function Options({label, children, alignLeft}: {label: string; children: ReactNode; alignLeft?: boolean}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <div className={s.options} onBlur={event=>{
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event=>{
+    if (event.key === "Escape" && open) {
+      event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus();
+    }
+  }}>
+    <button type="button" ref={trigger} aria-label={label} title={label} aria-expanded={open}
+      className={s.icon} onClick={()=>setOpen(!open)}><Ellipsis/></button>
+    {open && <div className={s.menu} data-left={alignLeft} onClick={()=>setOpen(false)}>{children}</div>}
+  </div>;
+}
+
+export function FileLinks({files, list=false}: {files?: Attachment[]; list?: boolean}) {
+  const { download } = useUpdateFiles();
+  const [error,setError] = useState("");
+  if (!files?.length) return null;
+  return <div className={list ? s.attachments : s.fileList}>
+    {files.map((file,i)=><button key={file.id+i} className={s.chip} disabled={!file.downloadable}
+      title={file.downloadable ? "Download "+file.name : "File name only"}
+      onClick={async()=>{
+        setError("");
+        try { await download(file); } catch (cause) {setError(cause instanceof Error ? cause.message : "Download failed.");}
+      }}>
+      <FileText size={list ? 20 : 15}/><span>{file.name}{list && <small>{file.size}{file.createdAt && " · "+new Date(file.createdAt).toLocaleDateString()}</small>}</span>
+      {file.downloadable && <Download size={15}/>}
+    </button>)}
+    {error && <p role="alert" className={s.error}>{error}</p>}
+  </div>;
+}
+
+export function Timestamp({value}: {value:string}) {
+  const date = new Date(value);
+  const today = new Date();
+  const options: Intl.DateTimeFormatOptions = date.toDateString() === today.toDateString()
+    ? {hour:"numeric",minute:"2-digit"} : {day:"numeric",month:"short",year:date.getFullYear()!==today.getFullYear()?"numeric":undefined};
+  return <time dateTime={value} title={date.toLocaleString()}>{date.toLocaleString(undefined, options)}</time>;
+}
+
+function Body({text, members}: {text:string; members:Employee[]}) {
+  const names = members.map(p=>p.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).sort((a,b)=>b.length-a.length);
+  const pattern = new RegExp("((?<![\\p{L}\\p{N}_@])@(?:" + names.join("|") + ")(?![\\p{L}\\p{N}_])|https?://[^\\s<>]+)","giu");
+  return <p className={s.body}>{text.split(pattern).map((chunk,i)=>{
+    if (i%2===0) return chunk;
+    return chunk.startsWith("@") ? <span key={i}>{chunk}</span> :
+      <a key={i} href={chunk} target="_blank" rel="noreferrer">{chunk}</a>;
+  })}</p>;
+}
+
+export function UpdateCard({update, feed, highlighted, copy}: {
+  update: Update; feed: Feed; highlighted:boolean; copy:(text:string)=>void;
+}) {
+  const { workspace, employee, mode, localAuth } = useCastle();
+  const {run,pending,error} = useWorkMutation();
+  const reply = useRef<ComposerHandle>(null);
+  const article = useRef<HTMLElement>(null);
+  const person = (id:string) => workspace.employees.find(p=>p.id===id);
+  const author = person(update.authorId);
+  const liked = update.likedBy?.includes(employee.id);
+  const listNames = (ids?:string[]) => ids?.map(id=>person(id)?.name).filter(Boolean).join(", ");
+  const reactions = localAuth || mode === "demo";
+  const readers = update.seenBy ?? [];
+  useEffect(()=>{
+    if (highlighted) article.current?.scrollIntoView({block:"center"});
+  },[highlighted]);
+  return <article className={s.card} ref={article} data-highlight={highlighted} data-update={update.id}
+    data-unread={!readers.includes(employee.id)}>
+    <div className={s.message}>
+      <header className={s.byline}>
+        <Initials person={author}/>
+        <div className={s.who}><strong>{author?.name ?? "Former member"}</strong><Timestamp value={update.createdAt}/></div>
+        <div className={s.shortcuts}>
+          <button className={s.icon} title="Reply to author" aria-label="Reply to author"
+            onClick={()=>reply.current?.focus(author ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
+          <button className={s.icon} title="Copy update link" aria-label="Copy update link" onClick={()=>copy(updateLink(feed,update.id))}><Link2/></button>
+          <Options label="Update actions">
+            <button onClick={()=>copy(update.body)}><Copy/>Copy text</button>
+            <button onClick={()=>copy(updateLink(feed,update.id))}><Link2/>Copy update link</button>
+            <button onClick={()=>emailLink(feed,update.id)}><Mail/>Share via email</button>
+          </Options>
+        </div>
+      </header>
+      <div className={s.messageText}>
+        {update.title && <strong className={s.subject}>{update.title}</strong>}
+        <Body text={update.body} members={feed.members}/>
+        <FileLinks files={update.attachments}/>
+      </div>
+      {reactions && <div className={s.views} title={readers.length ? "Seen by "+listNames(readers) : "No views yet"}>
+        <Eye size={15}/><span aria-label={readers.length+" views"}>{readers.length}</span>
+      </div>}
+    </div>
+    <div className={s.actions}>
+      {reactions && <button aria-pressed={!!liked} title={listNames(update.likedBy)} disabled={pending}
+        onClick={()=>void run({type:"toggleUpdateLike", board:feed.board, rowId:feed.rowId, updateId:update.id})}>
+        <ThumbsUp size={17} fill={liked?"currentColor":"none"}/>Like{update.likedBy?.length ? " "+update.likedBy.length : ""}
+      </button>}
+      <button onClick={()=>reply.current?.focus()}><Reply size={18}/>Reply</button>
+    </div>
+    {error && <p role="alert" className={s.error}>{error}</p>}
+    <div className={s.replies}>
+      {update.replies.map(item=><div key={item.id} className={s.reply}>
+        <Initials person={person(item.authorId)}/>
+        <div className={s.replyText}>
+          <div className={s.who}><strong>{person(item.authorId)?.name ?? "Former member"}</strong><Timestamp value={item.createdAt}/></div>
+          <Body text={item.body} members={feed.members}/>
+          <FileLinks files={item.attachments}/>
+        </div>
+      </div>)}
+      <div className={s.reply}><Initials person={employee}/><UpdateComposer feed={feed} parentId={update.id} ref={reply}/></div>
+    </div>
+  </article>;
+}

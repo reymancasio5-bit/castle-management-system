@@ -1,4 +1,5 @@
 import type { Employee } from "@/lib/domain";
+import { readAttachments, readList } from "@/lib/workspace-lists";
 import type { BoardColumn, BoardRow } from "./types";
 import { calculate } from "./formula";
 
@@ -13,18 +14,8 @@ export type BoardCell = {
 
 type CellDisplay = BoardCell & { viewerId: string; people: Employee[] };
 
-export function readList(value: string): string[] {
-  if (!value) return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === "string");
-  } catch { /* Plain, pasted values can stand alone. */ }
-  return [value];
-}
-
-export function packList(list: string[]): string {
-  return list.length ? JSON.stringify(list) : "";
-}
+export { packList, readList } from "@/lib/workspace-lists";
+export { readAttachments };
 
 export function safeLink(url: string) {
   try {
@@ -53,15 +44,6 @@ export function readTimer(value: string, now: number) {
   const ms = Math.max(0, Number.isFinite(elapsed) ? elapsed : 0) + current;
   const parts = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60];
   return { ms, running, text: parts.map(n => String(n).padStart(2, "0")).join(":") };
-}
-
-export function readAttachments(value: string): { name: string; key: string }[] {
-  if (!value) return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (Array.isArray(parsed)) return parsed.filter(entry => typeof entry?.key === "string" && typeof entry.name === "string");
-  } catch { /* Malformed values have no downloadable file. */ }
-  return [];
 }
 
 // A mirror can point to a linked column or directly to a single item.

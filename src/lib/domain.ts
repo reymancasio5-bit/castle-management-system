@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { columnTypes } from "./column-kinds";
 
 export const roles = ["Administrator", "Manager", "Employee"] as const;
 export const priorities = ["Low", "Medium", "High"] as const;
@@ -34,9 +35,11 @@ export const projectInputSchema = z.object({
 export const projectSchema = projectInputSchema.extend({
   id, archived: z.boolean().optional(), createdAt: timestamp.optional(), updatedAt: timestamp.optional(),
 });
-const attachmentSchema = z.object({ id, name: filename, size: z.string(), createdAt: timestamp });
+const attachmentSchema = z.object({ id, name: filename, size: z.string(), createdAt: timestamp, downloadable: z.boolean().optional() });
+const updateFeedback = { likedBy: z.array(id).optional(), seenBy: z.array(id).optional() };
 const commentSchema = z.object({
   id, authorId: id, body, createdAt: timestamp, attachments: z.array(attachmentSchema).optional(),
+  parentId: id.optional(), ...updateFeedback,
 });
 const activitySchema = z.object({
   id, actorId: id, text: z.string(), createdAt: timestamp,
@@ -73,7 +76,7 @@ const notificationSchema = z.object({
 });
 const threadSchema = z.object({
   id, projectId: id, title, authorId: id, body, createdAt: timestamp,
-  comments: z.array(commentSchema), attachments: z.array(attachmentSchema),
+  comments: z.array(commentSchema), attachments: z.array(attachmentSchema), inlineUpdate: z.boolean().optional(), ...updateFeedback,
 });
 export const settingsSchema = z.object({
   displayName: title, email: z.string().email(), organization: title, teamName: title,
@@ -103,6 +106,8 @@ const rules = z.array(boardRuleSchema).refine(uniqueIds, "Duplicate rule ID");
 const rowIds = z.array(boardKey).refine(ids => new Set(ids).size === ids.length, "Duplicate row ID");
 const boardSchema = z.object({
   columns, groups, order: rowIds, rules: rules.default([]),
+  // Each active column can retain one independent set of values per prior type.
+  variants: z.record(boardKey, z.array(boardColumnSchema)).optional(),
   cells: z.record(boardKey, rowCells),
   membership: z.record(boardKey, boardKey),
 });
@@ -144,6 +149,17 @@ export const workspaceSchema = z.object({
 }).refine((state) => state.employees.some((e) => e.id === state.viewerId), "Workspace viewer is missing");
 
 export type Employee = z.infer<typeof employeeSchema>;
+/** Match a complete @name in a message without treating an email address as a mention. */
+export function hasMention(body: string, person: Employee) {
+  const tag = "@" + person.name.toLowerCase();
+  const text = body.toLowerCase();
+  for (let at = text.indexOf(tag); at !== -1; at = text.indexOf(tag, at + tag.length)) {
+    if (!/[\p{L}\p{N}_@]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{N}_]/u.test(text.slice(at + tag.length))) {
+      return true;
+    }
+  }
+  return false;
+}
 export type ProjectInput = z.infer<typeof projectInputSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;
@@ -161,6 +177,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 
 const demoIdentity = { demoActorId: id.optional() };
+const updateTarget = { board: boardName, rowId: boardKey, ...demoIdentity };
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
@@ -169,6 +186,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("updateProject"), projectId: id, input: projectInputSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("setBoardCell"), board: boardName, rowId: boardKey, columnId: boardKey, value: cellValue, ...demoIdentity }).strict(),
   z.object({ type: z.literal("setBoardColumns"), board: boardName, columns, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("changeColumnType"), board: boardName, columnId: boardKey, to: z.enum(columnTypes), ...demoIdentity }).strict(),
   z.object({ type: z.literal("duplicateBoardColumn"), board: boardName, columnId: boardKey, name: title, copyValues: z.boolean(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("setBoardGroups"), board: boardName, groups, ...demoIdentity }).strict(),
   z.object({ type: z.literal("setBoardRules"), board: boardName, rules, ...demoIdentity }).strict(),
@@ -181,6 +199,9 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("editSubtask"), taskId: id, subtaskId: id.optional(), title: title.optional(), ...demoIdentity }).strict()
     .refine(input => input.subtaskId || input.title, "Choose a subtask or provide a title."),
   z.object({ type: z.literal("commentTask"), taskId: id, body, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("postUpdate"), ...updateTarget, body, parentId: id.optional(), demoFiles: z.array(attachmentSchema).max(20).optional() }).strict(),
+  z.object({ type: z.literal("toggleUpdateLike"), ...updateTarget, updateId: id }).strict(),
+  z.object({ type: z.literal("seeUpdates"), ...updateTarget, updateIds: z.array(id).min(1) }).strict(),
   z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("reviewTask"), taskId: id, decision: z.enum(["approve", "changes"]), feedback: z.string().trim().max(8000), ...demoIdentity }).strict(),
   z.object({ type: z.literal("createMistake"), input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
@@ -199,7 +220,7 @@ export interface CastleApi {
 }
 
 export const errorEnvelope = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
-export const workspaceEnvelope = z.object({ mode: z.enum(["demo", "api"]), workspace: workspaceSchema });
+export const workspaceEnvelope = z.object({ mode: z.enum(["demo", "api"]), localAuth: z.boolean().optional(), workspace: workspaceSchema });
 export class CastleError extends Error {
   constructor(message: string, readonly code = "REQUEST_FAILED", readonly status = 400) {
     super(message);

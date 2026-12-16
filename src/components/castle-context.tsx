@@ -20,6 +20,7 @@ export interface CastleContextValue {
   employee: Employee;
   role: Role;
   mode: "demo" | "api";
+  localAuth: boolean;
   demoRoleSwitch: boolean;
   setRole: (role:Role) => void;
   mutate: (command:Command, successMessage?:string) => Promise<void>;

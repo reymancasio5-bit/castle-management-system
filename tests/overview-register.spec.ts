@@ -46,9 +46,12 @@ test("filters narrow assignments without hiding profiles and task changes reach 
   await expect(table.locator("tbody tr")).toHaveCount(1);
   await queue.getByRole("button", { name: "Statement Task", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Statement Task" });
+  const options = drawer.getByRole("button", { name: "More item options" });
+  await options.click();
   await drawer.getByRole("button", { name: "Start work" }).click();
+  await options.click();
   await expect(drawer.getByRole("button", { name: "Submit for review" })).toBeVisible();
-  await drawer.getByRole("button", { name: "Close Task details" }).click();
+  await drawer.getByRole("button", { name: "Close updates" }).click();
   await expect(table).toContainText("In Progress");
   await expect(page.locator(".roster-card").filter({ hasText: "Joey" })).toContainText("In Progress");
   await role.selectOption("Employee");

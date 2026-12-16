@@ -1,0 +1,68 @@
+import type { Activity, Attachment, BoardName, Comment, Employee, Task, Workspace } from "@/lib/domain";
+import { readAttachments } from "@/lib/workspace-lists";
+import { accessibleProjects, visibleTasks } from "./work-logic";
+
+export type Update = Comment & { title?: string; replies: Comment[] };
+type FeedFile = Attachment & { source: "Updates" | "Board" };
+export type Feed = {
+  board: BoardName; rowId: string; title: string; owner?: Employee; members: Employee[]; task?: Task;
+  updates: Update[]; activity: Activity[]; files: FeedFile[];
+};
+
+export function updatesHash(board: BoardName, rowId: string, updateId?: string) {
+  return "#castle/" + (board === "projects" ? "projects" : "work") + "/updates/" +
+    encodeURIComponent(rowId) + (updateId ? "/" + encodeURIComponent(updateId) : "");
+}
+
+export function linkedUpdates(hash: string) {
+  const parts = /^castle\/(projects|work)\/updates\/([^/]+)(?:\/([^/]+))?$/.exec(hash);
+  if (!parts) return;
+  try {
+    const board: BoardName = parts[1] === "projects" ? "projects" : "tasks";
+    return { board, rowId: decodeURIComponent(parts[2]), updateId: parts[3] && decodeURIComponent(parts[3]) };
+  } catch { return; }
+}
+
+export function updateFeed(workspace: Workspace, viewer: Employee, board: BoardName, rowId: string): Feed | undefined {
+  const tasks = visibleTasks(workspace.tasks, workspace.projects, viewer.role, viewer.id);
+  const task = board === "tasks" ? tasks.find(t => t.id === rowId) : undefined;
+  if (board === "tasks" && !task) return;
+  const project = accessibleProjects(workspace.projects, viewer.role, viewer.id).find(p => p.id === (task?.projectId ?? rowId));
+  if (!project) return;
+  const members = workspace.employees.filter(p =>
+    (project.ownerId === p.id || project.memberIds.includes(p.id) || p.role === "Administrator") &&
+    (!task || p.role !== "Employee" || p.id === task.assigneeId));
+  const owner = members.find(p => p.id === (task?.assigneeId ?? project.ownerId));
+  const taskIds = new Set(tasks.map(t => t.id));
+  const activity = task ? task.activity : workspace.activity.filter(e => e.projectId === rowId && (!e.taskId || taskIds.has(e.taskId)));
+  let updates: Update[];
+  if (task) {
+    const replies = new Map<string, Comment[]>();
+    for (const comment of task.comments) {
+      if (comment.parentId) {
+        const group = replies.get(comment.parentId) ?? [];
+        group.push(comment);
+        replies.set(comment.parentId, group);
+      }
+    }
+    updates = task.comments.filter(c => !c.parentId).reverse().map(c => ({ ...c, replies: replies.get(c.id) ?? [] }));
+  } else {
+    updates = workspace.threads.filter(t => t.projectId === rowId).map(t => ({
+      ...t, title: t.inlineUpdate ? undefined : t.title, replies: t.comments,
+    }));
+  }
+  updates.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const files: FeedFile[] = updates.flatMap(u => [u, ...u.replies])
+    .flatMap(item => item.attachments ?? [])
+    .map(file => ({ ...file, source: "Updates" }));
+  for (const file of task?.attachments ?? []) files.push({ ...file, source: "Board" });
+  files.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const data = workspace.boards[board];
+  for (const column of data.columns.filter(c => c.type === "files")) {
+    for (const entry of readAttachments(data.cells[rowId]?.[column.id] ?? "")) {
+      files.push({ id:entry.key, name:entry.name, size:column.name, createdAt:"", downloadable:true, source:"Board" });
+    }
+  }
+  return { board, rowId, title: task?.title ?? project.name, owner, members, updates, files, activity, task };
+}
+

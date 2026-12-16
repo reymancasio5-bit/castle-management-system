@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Mail, Send } from "lucide-react";
+import { Copy, Mail, Send } from "lucide-react";
+import { invitationLink } from "@/lib/api";
 import { useCastle } from "../castle-context";
 import { Empty, PageHeading, SectionTitle } from "./presentation";
 import { prettyDate } from "./metrics";
@@ -13,10 +14,26 @@ const accessSummary = {
 };
 
 export function AccessScreen() {
-  const { workspace, mutate, mode } = useCastle();
+  const { workspace, mutate, mode, localAuth, notify } = useCastle();
   const [role, setRole] = useState<keyof typeof accessSummary>("Employee");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [manualCopy, setManualCopy] = useState<{id: string; link: string}>();
+  async function copyLink(id: string) {
+    setBusy(true);
+    setError("");
+    setManualCopy(undefined);
+    try {
+      const link = await invitationLink(id);
+      try {
+        await navigator.clipboard.writeText(link);
+        notify("Invitation link copied. Share it privately with the recipient.");
+      } catch {
+        setManualCopy({ id, link });
+      }
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not create an invitation link."); }
+    finally { setBusy(false); }
+  }
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -51,16 +68,24 @@ export function AccessScreen() {
           <p>{accessSummary[role]}</p>
           <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
+          {localAuth && <p className="ops-muted text-sm">After creating the invitation, copy its link and send it privately to the recipient. Castle doesn’t send an email.</p>}
           <button className="ops-btn ops-primary" disabled={busy}>Create invitation</button>
         </form>
       </section>
       <section className="ops-card"><SectionTitle icon={Mail} title="Invitations" />
+        {localAuth && workspace.invitations.some(i => i.status === "Pending") &&
+          <p className="ops-muted text-sm">Links work once and expire after seven days. Each copy creates a new link and cancels the previous one for that invitation.</p>}
         {workspace.invitations.length === 0 && <Empty>No invitations yet.</Empty>}
         {workspace.invitations.map(i => <article key={i.id} className="invite-row">
           <strong>{i.name}</strong><span>{i.email}</span>
           <small>{i.role} · {i.status} · {prettyDate(i.createdAt)}</small>
           {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open demo invitation</a>}
+            {localAuth && <button className="ops-inline" disabled={busy} onClick={() => void copyLink(i.id)}><Copy size={15} aria-hidden/>Copy invitation link</button>}
             <button className="ops-inline" disabled={busy} onClick={() => void revoke(i.id)}>Revoke</button></div>}
+          {i.status === "Pending" && manualCopy?.id === i.id && <>
+            <small role="status">Clipboard unavailable. Select and copy the invitation link.</small>
+            <input aria-label="Invitation link" readOnly value={manualCopy.link} onFocus={event => event.target.select()} />
+          </>}
         </article>)}
       </section>
     </div>{error && <p role="alert" className="ops-error">{error}</p>}

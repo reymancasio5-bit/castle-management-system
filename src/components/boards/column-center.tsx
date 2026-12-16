@@ -14,12 +14,13 @@ import {
   faTimeline, faTrash, faUser, faWandMagicSparkles, faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { defaultColumnOptions } from "@/lib/column-kinds";
 import { useCastle } from "../castle-context";
 import type { BoardColumn } from "./types";
 import { ColumnDialog } from "./column-dialog";
 import "./column-center.css";
 
-type Preset = {
+export type Preset = {
   category: string;
   types: string[];
   name: string;
@@ -45,18 +46,18 @@ const combos = "Combos";
 const templates = "My templates";
 const categories = ["Featured", essentials, useful, team, board, combos, templates];
 const featured = ["status", "people", "timeline", "date", "dropdown", "formula", "time-tracking", "progress"];
-type Definition = [string, string, IconDefinition, string, string, string[]?];
+type Definition = [string, string, IconDefinition, string, string];
 function catalog(category: string, definitions: Definition[]): Preset[] {
-  return definitions.map(([type, name, icon, color, description, options]) => ({
-    types: type.split("+"), category, name, icon, color, description, options,
+  return definitions.map(([type, name, icon, color, description]) => ({
+    types: type.split("+"), category, name, icon, color, description, options: defaultColumnOptions(type),
   }));
 }
 
 const presets = [
   ...catalog(essentials, [
-    ["status", "Status", faLayerGroup, emerald, "Track each stage from start to finish.", ["To Do", "In Progress", "Blocked", "In Review", "Done"]],
-    ["priority", "Priority", faChevronUp, gold, "Make the most urgent work easy to see.", ["Low", "Medium", "High", "Critical"]],
-    ["label", "Label", faTags, violet, "Organize items with custom labels.", ["New Listing", "Recreation", "Relist"]],
+    ["status", "Status", faLayerGroup, emerald, "Track each stage from start to finish."],
+    ["priority", "Priority", faChevronUp, gold, "Make the most urgent work easy to see."],
+    ["label", "Label", faTags, violet, "Organize items with custom labels."],
     ["people", "People", faUser, ocean, "Assign one or more teammates to an item."],
     ["doc", "Doc", faFileLines, indigo, "Keep a shared document with each item."],
     ["numbers", "Numbers", faHashtag, gold, "Add costs, estimates or quantities."],
@@ -74,7 +75,7 @@ const presets = [
     ["item-id", "Item ID", faIdBadge, indigo, "Show the item’s unique reference."],
     ["phone", "Phone", faPhone, teal, "Save a phone number and place a call."],
     ["location", "Location", faLocationDot, pink, "Enter an address and open it on a map."],
-    ["files", "Files", faPaperclip, indigo, "Attach and download files in this browser."],
+    ["files", "Files", faPaperclip, indigo, "Attach and download files for each item."],
   ]),
   ...catalog(team, [
     ["tags", "Tags", faTags, violet, "Mark items with searchable keywords."],
@@ -86,8 +87,8 @@ const presets = [
     ["progress", "Progress tracking", faChartSimple, emerald, "Measure completed statuses and checkboxes."],
   ]),
   ...catalog(board, [
-    ["button", "Button", faCircleDot, ocean, "Open item details with one click."],
-    ["dropdown", "Dropdown", faList, violet, "Choose several options in a single cell.", ["Airbnb", "Booking", "Vrbo"]],
+    ["button", "Button", faCircleDot, ocean, "Open item updates with one click."],
+    ["dropdown", "Dropdown", faList, violet, "Choose several options in a single cell."],
     ["week", "Week", faCalendarDays, indigo, "Schedule work by calendar week."],
     ["formula", "Formula", faSquareRootVariable, emerald, "Calculate a value from other columns."],
     ["country", "Country", faFlag, pink, "Choose a country or territory."],
@@ -105,16 +106,20 @@ const presets = [
   ]),
 ];
 
+export const singleColumnPresets = presets.filter(preset => preset.types.length === 1);
+
+export function columnPreset(type: string) {
+  return singleColumnPresets.find(preset => preset.types[0] === type);
+}
+
 export function columnTitle(type: string) {
   return presets.find(p => p.types.join("+") === type)?.name ?? type;
 }
-export function columnOptions(type: string) {
-  return presets.find(p => p.types.join("+") === type)?.options?.slice();
-}
+export { defaultColumnOptions as columnOptions };
 
 // Keep only reusable settings. Neither the source ID nor item data belongs in a template.
 const templateSettings = z.object({
-  type: z.string().refine(type => presets.some(p => p.types.length === 1 && p.types[0] === type)),
+  type: z.string().refine(type => !!columnPreset(type)),
   name: z.string().trim().min(1).max(180),
   width: z.number().min(40).max(1600),
   formula: z.string().max(4000).optional(),
@@ -188,7 +193,7 @@ function TemplateLibrary({columns, onTemplate, term}: Pick<CenterProps,"columns"
     {message && <p role="status">{message}</p>}
     <div className="column-catalog">
       {visible.map(t => {
-        const preset = presets.find(p => p.types[0] === t.type)!;
+        const preset = columnPreset(t.type)!;
         return <article key={t.type + "." + t.name}>
           <span style={{backgroundColor:preset.color}}><FontAwesomeIcon icon={preset.icon}/></span>
           <div>

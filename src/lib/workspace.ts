@@ -1,0 +1,164 @@
+import {
+  CastleError, commandSchema, type BoardData, type BoardName,
+  type Command, type Employee, type Workspace,
+} from "./domain";
+import { applyChange, projectAccess, setViewer } from "./workspace-commands";
+import { packList, readList } from "./workspace-lists";
+
+export { acceptVerifiedInvitation } from "./workspace-commands";
+
+function member(state: Workspace, viewerId: string) {
+  const viewer = state.employees.find(person => person.id === viewerId);
+  if (!viewer) throw new CastleError("Sign in to open this workspace.", "UNAUTHENTICATED", 401);
+  return viewer;
+}
+
+function visibility(state: Workspace, viewer: Employee) {
+  const management = viewer.role !== "Employee";
+  const projects = state.projects.filter(p => projectAccess(viewer, p) && (management || !p.archived));
+  const activeProjects = new Set(projects.filter(p => !p.archived).map(p => p.id));
+  const tasks = state.tasks.filter(t => activeProjects.has(t.projectId) &&
+    (management || (!t.archived && t.assigneeId === viewer.id)));
+  const activeTasks = new Set(tasks.filter(t => !t.archived).map(t => t.id));
+  const teammates = management
+    ? new Set(state.employees.map(person => person.id))
+    : new Set([viewer.id, ...projects.flatMap(p => [p.ownerId, ...p.memberIds])]);
+  const active = { tasks: activeTasks, projects: activeProjects, teammates };
+  function canRead(item: { projectId?: string; taskId?: string }) {
+    return (!item.projectId || activeProjects.has(item.projectId)) &&
+      (!item.taskId || activeTasks.has(item.taskId));
+  }
+  return { projects, tasks, active, management, canRead };
+}
+
+type Scope = ReturnType<typeof visibility>;
+
+// Connections, mirrored rows and dependencies can point outside the visible board.
+// Use the same policy for values received on writes and existing cells on reads.
+function visibleValue(
+  kind: BoardName, board: BoardData, type: string, value: string, active: Scope["active"],
+): string {
+  if (!value) return "";
+  const related = kind === "tasks" ? active.projects : active.tasks;
+  if (type === "mirror") {
+    const [source] = readList(value);
+    return related.has(source) || board.columns.some(c => c.id === source && c.type === "connect") ? value : "";
+  }
+  const allowed = type === "connect" ? related : type === "dependencies" ? active[kind]
+    : type === "people" || type === "vote" ? active.teammates : undefined;
+  if (!allowed) return value;
+  const ids = readList(value);
+  const visible = ids.filter(id => allowed.has(id));
+  return visible.length === ids.length ? value : packList(visible);
+}
+
+function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData {
+  const rows = new Set(scope[kind].map(row => row.id));
+  const columns = new Map(board.columns.filter(c => !c.builtin).map(c => [c.id, c.type]));
+  const cells: BoardData["cells"] = {};
+  for (const [rowId, values] of Object.entries(board.cells)) {
+    if (!rows.has(rowId)) continue;
+    for (const [id, value] of Object.entries(values)) {
+      const type = columns.get(id);
+      if (!type) continue;
+      const visible = visibleValue(kind, board, type, value, scope.active);
+      if (visible) (cells[rowId] ??= {})[id] = visible;
+    }
+  }
+  return {
+    columns: board.columns, variants: board.variants, groups: board.groups, rules: scope.management ? board.rules : [],
+    cells, order: board.order.filter(id => rows.has(id)),
+    membership: Object.fromEntries(Object.entries(board.membership).filter(([id]) => rows.has(id))),
+  };
+}
+
+/** The only snapshot sent to a signed-in member. The stored viewerId never grants access. */
+export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
+  const viewer = member(state, viewerId);
+  const scope = visibility(state, viewer);
+  const employees = state.employees.filter(p => scope.active.teammates.has(p.id)).map(person => {
+    if (person.id === viewerId) return person;
+    const profile = { ...person };
+    delete profile.emailNotifications;
+    delete profile.desktopNotifications;
+    return profile;
+  });
+  // Changes in team membership must not reveal unrelated accounts via old likes or read receipts.
+  const visibleFeedback = <T extends { likedBy?: string[]; seenBy?: string[] }>(post: T): T => {
+    if (!post.likedBy && !post.seenBy) return post;
+    const visible = { ...post };
+    if (post.likedBy) visible.likedBy = post.likedBy.filter(id => scope.active.teammates.has(id));
+    if (post.seenBy) visible.seenBy = post.seenBy.filter(id => scope.active.teammates.has(id));
+    return visible;
+  };
+  const result: Workspace = {
+    viewerId, employees, settings: { ...state.settings },
+    invitations: viewer.role === "Administrator" ? state.invitations : [],
+    projects: scope.projects,
+    tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),
+    mistakes: state.mistakes.filter(m => scope.canRead(m) && (scope.management || m.memberId === viewerId)),
+    threads: state.threads.filter(scope.canRead).map(visibleFeedback),
+    notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),
+    activity: state.activity.filter(scope.canRead),
+    boards: {
+      projects: scopedBoard("projects", state.boards.projects, scope),
+      tasks: scopedBoard("tasks", state.boards.tasks, scope),
+    },
+  };
+  setViewer(result, viewer);
+  return result;
+}
+
+function checkCellInput(
+  state: Workspace, viewer: Employee, kind: BoardName, cells: Record<string, string>, rowId?: string,
+) {
+  const board = state.boards[kind];
+  const { active } = visibility(state, viewer);
+  for (const [id, value] of Object.entries(cells)) {
+    const column = board.columns.find(c => c.id === id);
+    if (!column || column.builtin) continue; // The shared command handler rejects these.
+    if (visibleValue(kind, board, column.type, value, active) !== value) {
+      throw new CastleError("Choose a visible item for this column.", "INVALID_REFERENCE", 403);
+    }
+    if (column.type === "vote") {
+      const previous = readList(rowId ? board.cells[rowId]?.[id] ?? "" : "");
+      const next = readList(value);
+      const others = previous.filter(v => v !== viewer.id);
+      const visibleOthers = new Set(others.filter(v => active.teammates.has(v)));
+      if (new Set(next).size !== next.length || next.some(v => v !== viewer.id && !visibleOthers.delete(v)) || visibleOthers.size) {
+        throw new CastleError("You can only change your own vote.", "FORBIDDEN", 403);
+      }
+      cells[id] = packList(next.includes(viewer.id) ? [...others, viewer.id] : others);
+    }
+  }
+}
+
+/** Return the full state for persistence. Always project it with scopedWorkspace before responding. */
+export function applyWorkspaceCommand(state: Workspace, viewerId: string, value: Command): Workspace {
+  const viewer = member(state, viewerId);
+  const parsed = commandSchema.safeParse(value);
+  if (!parsed.success) throw new CastleError(parsed.error.issues[0].message, "VALIDATION_ERROR");
+  const command = parsed.data;
+  if ("demoActorId" in command) throw new CastleError("An API command cannot select its acting user.", "INVALID_ACTOR");
+  if ("demoFiles" in command) throw new CastleError("Upload files with your update.", "DEMO_ONLY");
+  if (command.type === "acceptInvitation") {
+    throw new CastleError("Use the invitation link to join this workspace.", "INVITATION_TOKEN_REQUIRED", 403);
+  }
+  if (command.type === "updateSettings" && command.input.email && command.input.email !== viewer.email) {
+    throw new CastleError("You cannot change the sign-in email from your profile.", "EMAIL_CHANGE_REQUIRES_VERIFICATION", 403);
+  }
+  if (command.type === "setBoardCell") {
+    const cells = { [command.columnId]: command.value };
+    checkCellInput(state, viewer, command.board, cells, command.rowId);
+    command.value = cells[command.columnId];
+  } else if ((command.type === "createProject" || command.type === "createTask") && command.cells) {
+    checkCellInput(state, viewer, command.type === "createTask" ? "tasks" : "projects", command.cells);
+  } else if (command.type === "setBoardColumns") {
+    // Retyping a reference column as plain text would bypass row visibility checks.
+    const previous = new Map(state.boards[command.board].columns.map(c => [c.id, c.type]));
+    if (command.columns.some(c => previous.has(c.id) && previous.get(c.id) !== c.type)) {
+      throw new CastleError("Use Change column type from the column menu.", "INVALID_COLUMN_TYPE");
+    }
+  }
+  return applyChange(state, viewerId, command, "api");
+}

@@ -4,6 +4,9 @@ test("appearance settings and the quick picker update both boards and the Column
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/#castle/settings");
+  const picker=page.getByRole("main").getByRole("group",{name:"Quick theme selection"});
+  const openSettings=page.locator(".sidebar").getByRole("button",{name:"Settings",exact:true});
+  await expect(picker).toBeVisible();
   await page.getByRole("button",{name:"Appearance",exact:true}).click();
   const light=page.getByRole("radio",{name:"Light"});
   const dark=page.getByRole("radio",{name:"Dark"});
@@ -12,7 +15,8 @@ test("appearance settings and the quick picker update both boards and the Column
   await dark.check();
   await expect(dark).toBeChecked();
   await expect(page.locator("body")).toHaveCSS("background-color","rgb(24, 27, 52)");
-  await expect(page.locator(".sidebar").getByRole("button",{name:"Dark"})).toHaveAttribute("aria-pressed","true");
+  const darkBackground=await page.locator("body").evaluate(body=>getComputedStyle(body).backgroundColor);
+  await expect(picker.getByRole("button",{name:"Dark"})).toHaveAttribute("aria-pressed","true");
   const tab=page.getByRole("button",{name:"Appearance",exact:true});
   await expect.poll(()=>tab.evaluate(node=>getComputedStyle(node,"::before").backgroundColor)).toBe("rgb(48, 55, 85)");
   await page.screenshot({path:info.outputPath("dark.png")});
@@ -22,10 +26,11 @@ test("appearance settings and the quick picker update both boards and the Column
   await page.keyboard.press("ArrowLeft");
   await expect(light).toBeChecked();
   await expect(page.locator("body")).toHaveCSS("background-color","rgb(244, 243, 236)");
+  const lightBackground=await page.locator("body").evaluate(body=>getComputedStyle(body).backgroundColor);
   await page.screenshot({path:info.outputPath("light.png")});
   for(const name of ["Tasks","Projects"]){
     await page.locator(".sidebar").getByRole("button",{name,exact:true}).click();
-    await expect(page.locator(".board-shell")).toHaveCSS("background-color","rgb(255, 255, 255)");
+    await expect(page.locator(".board-shell")).toHaveCSS("background-color",lightBackground);
     const row=page.locator(".bd-item-name").first();
     await expect(row).toBeVisible();
     if(name==="Tasks")await page.screenshot({path:info.outputPath("light-board.png")});
@@ -34,26 +39,30 @@ test("appearance settings and the quick picker update both boards and the Column
     await expect(center).toHaveCSS("background-color","rgb(255, 255, 255)");
     if(name==="Tasks")await page.screenshot({path:info.outputPath("light-center.png")});
     await page.keyboard.press("Escape");
-    await page.locator(".sidebar").getByRole("button",{name:"Dark",exact:true}).click();
-    await expect(page.locator(".board-shell")).toHaveCSS("background-color","rgb(24, 27, 52)");
+    await openSettings.click();
+    await picker.getByRole("button",{name:"Dark",exact:true}).click();
+    await page.locator(".sidebar").getByRole("button",{name,exact:true}).click();
+    await expect(page.locator(".board-shell")).toHaveCSS("background-color",darkBackground);
     await row.click();
     await expect(page.locator(".cw-dialog")).toHaveCSS("color-scheme","dark");
     await page.keyboard.press("Escape");
-    await page.locator(".sidebar").getByRole("button",{name:"Light",exact:true}).click();
+    await openSettings.click();
+    await picker.getByRole("button",{name:"Light",exact:true}).click();
   }
   expect(errors).toEqual([]);
 });
 
 test("mobile theme selection syncs to other tabs and does not change text size",async({page,context},info)=>{
   await page.setViewportSize({width:390,height:844});
-  await page.goto("/#castle/settings/appearance");
-  await page.getByRole("switch",{name:"Larger text"}).click();
-  await expect(page.locator("html")).toHaveClass(/large-text/);
+  await page.goto("/#castle/dashboard");
   await page.getByRole("button",{name:"Open navigation"}).click();
   const nav=page.getByRole("dialog",{name:"Navigation"});
-  await nav.getByRole("button",{name:"Dark",exact:true}).click();
-  await page.keyboard.press("Escape");
+  await nav.getByRole("button",{name:"Settings",exact:true}).click();
   await expect(nav).toHaveCount(0);
+  await page.getByRole("button",{name:"Appearance",exact:true}).click();
+  await page.getByRole("switch",{name:"Larger text"}).click();
+  await expect(page.locator("html")).toHaveClass(/large-text/);
+  await page.getByRole("main").getByRole("button",{name:"Dark",exact:true}).click();
   await expect(page.getByRole("radio",{name:"Dark"})).toBeChecked();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath("mobile.png")});
@@ -62,7 +71,8 @@ test("mobile theme selection syncs to other tabs and does not change text size",
   await expect(other.locator("html")).toHaveAttribute("data-theme","dark");
   await expect(other.locator(".roster-card")).toHaveCount(7);
   await other.screenshot({path:info.outputPath("overview.png")});
-  await other.locator(".sidebar").getByRole("button",{name:"Light",exact:true}).click();
+  await other.locator(".sidebar").getByRole("button",{name:"Settings",exact:true}).click();
+  await other.getByRole("main").getByRole("button",{name:"Light",exact:true}).click();
   await expect(page.getByRole("radio",{name:"Light"})).toBeChecked();
   await expect(page.getByRole("switch",{name:"Larger text"})).toHaveAttribute("aria-checked","true");
 });

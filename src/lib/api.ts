@@ -4,13 +4,21 @@ import {
 } from "./domain";
 import { MockCastleApi } from "./mock-api";
 
-async function request(path: "/api/workspace" | "/api/commands", command?: Command) {
+type AuthRequest =
+  | { type: "setup"; name: string; code: string; email: string; password: string }
+  | { type: "login"; email: string; password: string }
+  | { type: "join"; token: string; email: string; password: string }
+  | { type: "logout" };
+
+type RequestBody = Command | AuthRequest | { type: "invitationLink"; invitationId: string };
+
+async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth", body?: RequestBody) {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: command ? "POST" : "GET", credentials: "same-origin", cache: "no-store",
-      headers: command ? { "Content-Type": "application/json", "X-Castle-Request": "workspace" } : undefined,
-      body: command ? JSON.stringify(commandSchema.parse(command)) : undefined,
+      method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: body ? { "Content-Type": "application/json", "X-Castle-Request": "workspace" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new CastleError("Castle could not reach the workspace. Check your connection and retry.", "UNREACHABLE", 503);
@@ -18,10 +26,41 @@ async function request(path: "/api/workspace" | "/api/commands", command?: Comma
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = errorEnvelope.safeParse(data);
+    const needsSession = path === "/api/commands" || body?.type === "invitationLink";
+    if (needsSession && response.status === 401 && failure.data?.error.code === "SIGN_IN_REQUIRED" && typeof window !== "undefined") {
+      window.location.reload();
+    }
     throw new CastleError(failure.success ? failure.data.error.message : "The workspace request failed.",
       failure.success ? failure.data.error.code : "REQUEST_FAILED", response.status);
   }
-  const result = workspaceEnvelope.safeParse(data);
+  return data;
+}
+
+export async function changeSession(action: AuthRequest) {
+  const result = await requestJson("/api/auth", action);
+  if (!result || typeof result !== "object" || !("ok" in result) || result.ok !== true) {
+    throw new CastleError("Castle could not confirm your session.", "INVALID_RESPONSE", 502);
+  }
+  // Remove single-use tokens and drop any previous account's in-memory workspace.
+  if (action.type !== "login") window.history.replaceState(null, "", window.location.pathname);
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel("castle-session");
+    channel.postMessage("changed");
+    channel.close();
+  }
+  window.location.reload();
+}
+
+export async function invitationLink(invitationId: string) {
+  const result = await requestJson("/api/auth", { type: "invitationLink", invitationId });
+  if (!result || typeof result !== "object" || !("token" in result) || typeof result.token !== "string" || !result.token) {
+    throw new CastleError("Castle could not create an invitation link.", "INVALID_RESPONSE", 502);
+  }
+  return window.location.origin + "/#join/" + encodeURIComponent(result.token);
+}
+
+async function request(path: "/api/workspace" | "/api/commands", command?: Command) {
+  const result = workspaceEnvelope.safeParse(await requestJson(path, command ? commandSchema.parse(command) : undefined));
   if (!result.success) throw new CastleError("The workspace returned an unexpected response.", "INVALID_RESPONSE", 502);
   return result.data;
 }
@@ -33,12 +72,14 @@ export class HttpCastleApi implements CastleApi {
 
 class BrowserCastleApi implements CastleApi {
   private mode: DataMode | undefined;
+  private localAuth = false;
   private demo?: MockCastleApi;
   private demoActor?: string;
   private invitedSession = false;
   canPreviewRoles() { return this.mode === "demo" && !this.invitedSession; }
   private http = new HttpCastleApi();
   getMode(): DataMode { return this.mode ?? "demo"; }
+  hasLocalAuth() { return this.localAuth; }
   setDemoActor(id: string) {
     this.demoActor = id;
     this.demo?.setActor(id);
@@ -47,6 +88,7 @@ class BrowserCastleApi implements CastleApi {
     if (this.demo) return this.demo.getWorkspace();
     const response = await request("/api/workspace");
     this.mode = response.mode;
+    this.localAuth = response.mode === "api" && response.localAuth === true;
     if (response.mode === "api") return response.workspace;
     let storage: Storage | undefined;
     try { storage = typeof window === "undefined" ? undefined : window.localStorage; }

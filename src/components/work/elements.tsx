@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { ArrowUpRight, Check, Circle, FileText, Search, X } from "lucide-react";
-import type { Attachment, Employee, Task } from "@/lib/domain";
+import { ArrowUpRight, Check, Circle, Search, X } from "lucide-react";
+import type { Employee, Task } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
 import { formatDay, isOverdue } from "./work-logic";
 import "./work.css";
 
-export function Drawer({ title, label, onClose, children, compact = false }: { title: string; label: string; onClose: () => void; children: ReactNode; compact?: boolean }) {
+export function Drawer({ title, label, onClose, children, compact = false, className = "", renderHeader }: {
+  title: string; label: string; onClose: () => void; children: ReactNode; compact?: boolean;
+  className?: string; renderHeader?: (headingId: string, closeButton: ReactNode) => ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const headingId = useId();
   useEffect(() => {
@@ -33,14 +36,16 @@ export function Drawer({ title, label, onClose, children, compact = false }: { t
       if (dialog.isConnected) onClose();
     };
   }
-  return <dialog ref={ref} aria-labelledby={headingId} className={"cw-dialog cw-ui" + (compact ? " cw-compact" : "")}
+  const closeButton = <button className="cw-iconbtn" type="button" onClick={dismiss} aria-label={"Close " + label}><X size={18}/></button>;
+  return <dialog ref={ref} aria-labelledby={headingId} className={"cw-dialog cw-ui " + className + (compact ? " cw-compact" : "")}
     onCancel={event => { event.preventDefault(); dismiss(); }}
     onClick={event => {
       if (event.target !== event.currentTarget) return;
       const rect = event.currentTarget.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
     }}>
-    <header className="cw-panel-head"><div><span className="cw-eyebrow">{label}</span><h2 id={headingId}>{title}</h2></div><button className="cw-iconbtn" type="button" onClick={dismiss} aria-label={"Close " + label}><X size={18}/></button></header>
+    {renderHeader ? renderHeader(headingId, closeButton) :
+      <header className="cw-panel-head"><div><span className="cw-eyebrow">{label}</span><h2 id={headingId}>{title}</h2></div>{closeButton}</header>}
     <div className="cw-panel-body">{children}</div>
   </dialog>;
 }
@@ -92,10 +97,6 @@ export function TaskRows({ tasks }: { tasks: Task[] }) {
 
 export function Empty({ title, message }: { title: string; message?: string }) {
   return <div className="cw-empty"><Search aria-hidden="true" size={22}/><strong>{title}</strong>{message && <p>{message}</p>}</div>;
-}
-
-export function AttachmentList({ files }: { files: Attachment[] }) {
-  return <ul className="cw-files">{files.map(file => <li key={file.id}><FileText size={17}/><div><strong>{file.name}</strong><small>{file.size} · {formatDay(file.createdAt)}</small></div></li>)}</ul>;
 }
 
 export function FilterSelect({ label, value, onChange, options, all }: { label: string; value: string; onChange: (value: string) => void; options: readonly (string | { id: string; name: string })[]; all?: string }) {

@@ -10,9 +10,19 @@ export function setColumns(board: BoardData, columns: BoardColumn[]) {
     throw new CastleError("Keep the name column first and hide built-in columns to remove them from view.", "BUILTIN_COLUMN");
   }
   const ids = new Set(columns.map(c => c.id));
+  for (const [activeId, saved] of Object.entries(board.variants ?? {})) {
+    if (saved.some(c=>ids.has(c.id))) {
+      throw new CastleError("This column changed. Reload the board and try again.", "COLUMN_CONFLICT", 409);
+    }
+    if (!ids.has(activeId) && saved.some(c=>c.builtin)) {
+      throw new CastleError("Hide this column or restore its original type.", "BUILTIN_COLUMN");
+    }
+  }
   for (const old of board.columns) {
     if (!ids.has(old.id)) {
-      for (const row of Object.values(board.cells)) delete row[old.id];
+      const removed = [old,...(board.variants?.[old.id] ?? [])];
+      for (const row of Object.values(board.cells)) for (const col of removed) delete row[col.id];
+      if (board.variants) delete board.variants[old.id];
     }
   }
   // Formulas refer to human-readable names. Keep references intact across renames.
@@ -21,7 +31,7 @@ export function setColumns(board: BoardData, columns: BoardColumn[]) {
     const next = columns.find(c => c.id === previous.id);
     if (next && next.name !== previous.name) renamed.set(previous.name.toLowerCase(), next.name);
   }
-  board.columns = columns.map(column => {
+  function updateFormula(column: BoardColumn) {
     if (!renamed.size || !column.formula) return column;
     const formula = column.formula.replace(/\{([^{}]+)\}/g, (match, key: string) => {
       const next = renamed.get(key.trim().toLowerCase());
@@ -29,7 +39,11 @@ export function setColumns(board: BoardData, columns: BoardColumn[]) {
     });
     if (formula.length > 4000) throw new CastleError("Renaming would exceed the formula size limit.", "FORMULA_LIMIT");
     return { ...column, formula };
-  });
+  }
+  board.columns = columns.map(updateFormula);
+  if (renamed.size && board.variants) {
+    for (const id of Object.keys(board.variants)) board.variants[id] = board.variants[id].map(updateFormula);
+  }
 }
 
 export function duplicateColumn(

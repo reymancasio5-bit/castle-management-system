@@ -2,7 +2,12 @@
 
 import { Fragment, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
-import { faAngleDown,faAngleRight,faArrowUp,faArrowDown,faCommentDots,faEllipsis,faGripVertical,faPlus } from "@fortawesome/free-solid-svg-icons";
+import {
+  faAngleDown, faAngleRight, faArrowDown, faArrowDownAZ, faArrowDownZA, faArrowLeft, faArrowRight,
+  faArrowUp, faCirclePlus, faCommentDots, faCopy, faEllipsis, faEyeSlash, faGripVertical, faPen,
+  faPlus, faTableColumns, faThumbtack, faThumbtackSlash, faTrash,
+} from "@fortawesome/free-solid-svg-icons";
+import { columnTypes } from "@/lib/column-kinds";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
 import { Menu,NamePrompt } from "./ui";
@@ -10,7 +15,28 @@ import { QuickAdd } from "./quick-add";
 import { Cell,Subitems,Summary } from "./cells";
 import { accents,labelColor,type BoardKind,type BoardRow,type BoardColumn,type DisplayValue,type Edit,type ViewSettings } from "./types";
 import { ColumnSettings } from "./forms";
+import { columnPreset, columnTitle } from "./column-center";
+import { ColumnTypePicker } from "./column-type-picker";
 import type {BoardGroup} from "@/lib/domain";
+
+function ChangeType({kind,column,close,onFormula}: {
+  kind:BoardKind; column:BoardColumn; close:()=>void; onFormula:()=>void;
+}) {
+  const {workspace} = useCastle();
+  const {run,pending,error} = useWorkMutation();
+  const saved = workspace.boards[kind].variants?.[column.id] ?? [];
+  return <ColumnTypePicker column={column} onClose={close} pending={pending} error={error}
+    linkedField={!!column.builtin || saved.some(c=>c.builtin)}
+    previousTypes={saved.map(c=>c.type)}
+    onChange={async type=>{
+      const to = columnTypes.find(value=>value===type);
+      if (!to) return false;
+      const changed = await run({type:"changeColumnType",board:kind,columnId:column.id,to},
+        column.name+" changed to "+columnTitle(to));
+      if (changed && to==="formula" && !saved.some(c=>c.type===to)) onFormula();
+      return changed;
+    }}/>;
+}
 
 interface TableProps {
   kind:BoardKind;
@@ -39,7 +65,16 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
   const {workspace,role,notify}=useCastle();
   const {run}=useWorkMutation();
   const board=workspace.boards[kind],columns=board.columns;
-  const [editing,setEditing]=useState<BoardColumn>();
+  const projectCounts = new Map<string, number>();
+  if (kind === "projects") for (const thread of workspace.threads) {
+    projectCounts.set(thread.projectId, (projectCounts.get(thread.projectId) ?? 0) + 1);
+  }
+  const [changing,setChanging]=useState<BoardColumn>();
+  const [edited,setEditing]=useState<BoardColumn>();
+  const [formulaSource,setFormulaSource]=useState<string>();
+  const editing=edited ?? (formulaSource && columns.find(c=>c.type==="formula" &&
+    board.variants?.[c.id]?.some(old=>old.id===formulaSource)));
+  const closeSettings=()=>{setEditing(undefined);setFormulaSource(undefined);};
   const [rename,setRename]=useState<BoardRow>();
   const [renameGroup,setRenameGroup]=useState<BoardGroup>();
   const [collapsed,collapse]=useState<string[]>([]);
@@ -106,33 +141,44 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
   function header(c:BoardColumn,i:number){
     const index=columns.indexOf(c);
     const sort=settings.sort.find(rule=>rule.key===c.id);
+    const frozen=settings.pinned.includes(c.id);
+    const preset=columnPreset(c.type);
+    const linked=c.builtin || board.variants?.[c.id]?.some(col=>col.builtin);
     return <th key={c.id} style={sticky(c,i)} scope="col" data-column={c.id}
       draggable={i!==0} onDragStart={e=>e.dataTransfer.setData("castle-column",c.id)}
       onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();reorder(e.dataTransfer.getData("castle-column"),index);}}>
       <div className="bd-headcell">
         <button title={"Edit "+c.name} onClick={()=>setEditing(c)}>{c.name}{sort && <Icon icon={sort.desc?faArrowDown:faArrowUp}/>}</button>
-        <Menu compact label={c.name+" column menu"} icon={faEllipsis}>{close=><>
-          <button onClick={()=>{close();setEditing(c);}}>Edit column</button>
-          <button onClick={()=>{close();addColumn(c.id);}}>Add column to the right</button>
-          <button onClick={()=>{close();change({sort:[{key:c.id,desc:false}]});}}>Sort ascending</button>
-          <button onClick={()=>{close();change({sort:[{key:c.id,desc:true}]});}}>Sort descending</button>
+        <Menu compact label={c.name+" column menu"} icon={faEllipsis}>{close=><div className="bd-column-menu">
+          <button onClick={()=>{close();setEditing(c);}}><Icon icon={faPen}/>Edit column</button>
+          {c.id!=="name" && <button onClick={()=>{close();setChanging(c);}} aria-haspopup="dialog">
+            <span className="bd-type-badge" style={{backgroundColor:preset?.color}} title={preset?.name}>
+              <Icon icon={preset?.icon ?? faTableColumns}/>
+            </span>Change column type<Icon icon={faAngleRight} className="bd-menu-next"/>
+          </button>}
+          <button onClick={()=>{close();addColumn(c.id);}}><Icon icon={faCirclePlus}/>Add column to the right</button>
+          <hr/>
+          <button onClick={()=>{close();change({sort:[{key:c.id,desc:false}]});}}><Icon icon={faArrowDownAZ}/>Sort ascending</button>
+          <button onClick={()=>{close();change({sort:[{key:c.id,desc:true}]});}}><Icon icon={faArrowDownZA}/>Sort descending</button>
           {i!==0 && <>
-            <button onClick={()=>{close();change({pinned:toggle(settings.pinned,c.id)});}}>{settings.pinned.includes(c.id)?"Unfreeze":"Freeze"} column</button>
-            <button onClick={()=>{close();change({hidden:[...settings.hidden,c.id]});}}>Hide column</button>
-            {index>1 && <button onClick={()=>{close();reorder(c.id,index-1);}}>Move left</button>}
-            {index<columns.length-1 && <button onClick={()=>{close();reorder(c.id,index+1);}}>Move right</button>}
+            <hr/>
+            <button onClick={()=>{close();change({pinned:toggle(settings.pinned,c.id)});}}><Icon icon={frozen?faThumbtackSlash:faThumbtack}/>{frozen?"Unfreeze":"Freeze"} column</button>
+            <button onClick={()=>{close();change({hidden:[...settings.hidden,c.id]});}}><Icon icon={faEyeSlash}/>Hide column</button>
+            {index>1 && <button onClick={()=>{close();reorder(c.id,index-1);}}><Icon icon={faArrowLeft}/>Move left</button>}
+            {index<columns.length-1 && <button onClick={()=>{close();reorder(c.id,index+1);}}><Icon icon={faArrowRight}/>Move right</button>}
           </>}
+          {!c.builtin && <hr/>}
           {!c.builtin && <button onClick={()=>{
             close();
             let name=c.name.slice(0,170)+" copy",n=2;
             while(columns.some(col=>col.name===name))name=c.name.slice(0,165)+" copy "+n++;
             void run({type:"duplicateBoardColumn",board:kind,columnId:c.id,name,copyValues:true},"Column duplicated");
-          }}>Duplicate column</button>}
-          {!c.builtin && <button onClick={()=>{
+          }}><Icon icon={faCopy}/>Duplicate column</button>}
+          {!linked && <button className="bd-remove-column" onClick={()=>{
             close();
             if(window.confirm("Delete "+c.name+" and all its values from this board?"))saveColumns(columns.filter(col=>col.id!==c.id));
-          }}>Delete column</button>}
-        </>}</Menu>
+          }}><Icon icon={faTrash}/>Delete column</button>}
+        </div>}</Menu>
         <span className="bd-resizer" onPointerDown={e=>startResize(e,c)} onDragStart={e=>{e.stopPropagation();e.preventDefault();}}/>
       </div>
     </th>;
@@ -177,6 +223,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             </tr></thead>
             <tbody>{items.map(row=>{
               const count=row.task?.subtasks.length??related.filter(t=>t.values.project===row.id).length;
+              const updates = row.task ? row.task.comments.filter(comment => !comment.parentId).length : projectCounts.get(row.id) ?? 0;
               return <Fragment key={row.id}>
                 <tr data-row={row.id} className={selected.includes(row.id)?"bd-selected":""} onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key,row.id)}>
                   <td className="bd-marker"><input type="checkbox" aria-label={"Select "+row.name} checked={selected.includes(row.id)} disabled={!row.editable} onChange={()=>select(toggle(selected,row.id))}/></td>
@@ -185,9 +232,10 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                       <span className="bd-grip" draggable={row.editable} onDragStart={e=>e.dataTransfer.setData("castle-row",row.id)}><Icon icon={faGripVertical}/></span>
                       <button className="bd-expand" aria-label={"Subitems for "+row.name} aria-expanded={expanded.includes(row.id)} onClick={()=>expand(toggle(expanded,row.id))}><Icon icon={expanded.includes(row.id)?faAngleDown:faAngleRight}/>{count||""}</button>
                       <button className="bd-item-name" title={row.name} onClick={()=>open(row.id)}>{row.name}</button>
-                      <button title="Open details and updates" aria-label={"Updates for "+row.name} onClick={()=>open(row.id)}><Icon icon={faCommentDots}/>{row.task?.comments.length||""}</button>
+                      <button className="bd-updates" title="Open updates" aria-label={"Updates for "+row.name}
+                        onClick={()=>open(row.id)}><Icon icon={faCommentDots}/>{updates > 0 && <span>{updates}</span>}</button>
                       <Menu compact icon={faEllipsis} label={"Actions for "+row.name}>{close=><>
-                        <button onClick={()=>{close();open(row.id);}}>Open details</button>
+                        <button onClick={()=>{close();open(row.id);}}>Open updates</button>
                         {row.editable && <>
                           <button onClick={()=>{close();setRename(row);}}>Rename</button>
                           {row.project && <button onClick={()=>{close();editProject(row);}}>Edit project</button>}
@@ -206,13 +254,20 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
               <td className="bd-marker"/><td colSpan={visible.length+1}><QuickAdd kind={kind} defaults={defaults} settings={settings} onDetails={()=>create(defaults)}/></td>
             </tr>}
             </tbody>
-            {!!items.length && <tfoot><tr><td colSpan={2}/>{visible.slice(1).map(c=><td key={c.id}><Summary column={c} rows={items}/></td>)}<td/></tr></tfoot>}
+            {!!items.length && <tfoot><tr>
+              <td className="bd-marker"/>
+              {visible.map((c,i)=><td key={c.id} data-column={c.id} style={sticky(c,i)}>
+                {c.id!=="name" && <Summary column={c} rows={items}/>}
+              </td>)}
+              <td/>
+            </tr></tfoot>}
           </table>}
         </section>;
       })}
       <button className="bd-addgroup" onClick={addGroup}><Icon icon={faPlus}/> Add new group</button>
     </div>
-    {editing && <ColumnSettings column={editing} onClose={()=>setEditing(undefined)} onSave={c=>{saveColumns(columns.map(old=>old.id===c.id?c:old));setEditing(undefined);}}/>}
+    {changing && <ChangeType kind={kind} column={changing} close={()=>setChanging(undefined)} onFormula={()=>setFormulaSource(changing.id)}/>}
+    {editing && <ColumnSettings column={editing} onClose={closeSettings} onSave={c=>{saveColumns(columns.map(old=>old.id===c.id?c:old));closeSettings();}}/>}
     {rename && <NamePrompt title={"Rename "+item} initial={rename.name} onClose={()=>setRename(undefined)} onSave={name=>{void edit(rename.id,"name",name);setRename(undefined);}}/>}
     {renameGroup && <NamePrompt title="Rename group" initial={renameGroup.name} onClose={()=>setRenameGroup(undefined)} onSave={name=>{void saveGroups(board.groups.map(g=>g.id===renameGroup.id?{...g,name}:g));setRenameGroup(undefined);}}/>}
   </>;

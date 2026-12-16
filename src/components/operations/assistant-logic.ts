@@ -1,4 +1,4 @@
-import type { Employee, Role, TaskInput, Workspace } from "@/lib/domain";
+import type { Employee, Role, Task, TaskInput, Workspace } from "@/lib/domain";
 import { dayOffset, isOverdue, nextFriday, plural, prettyDate, visibleWork } from "./metrics";
 
 export type Proposal = { input: TaskInput; assigneeName: string; projectName: string; subtasks: string[] };
@@ -22,6 +22,11 @@ export function simulateReply(prompt: string, workspace: Workspace, employee: Em
       },
     };
   }
+  return workspaceReply(prompt, tasks);
+}
+
+export function workspaceReply(prompt: string, tasks: Task[]): Answer {
+  const query = prompt.trim().toLowerCase();
   const overdue = tasks.filter(task => isOverdue(task)).sort((a,b) => a.dueDate.localeCompare(b.dueDate));
   if (query.includes("overdue") || query.includes("past due")) {
     return {text:overdue.length ? `${plural(overdue.length, "open assignment")} past due. The earliest deadline was ${prettyDate(overdue[0].dueDate)}.` : "All open assignments are on schedule.", taskIds:overdue.map(task => task.id)};
@@ -32,5 +37,5 @@ export function simulateReply(prompt: string, workspace: Workspace, employee: Em
     const reviews = tasks.filter(task => task.status === "In Review");
     return {text:`In the last seven days, ${plural(completed.length, "task")} reached Done. Currently ${ongoing.length} are in progress and ${reviews.length} are awaiting review. ${plural(overdue.length, "unfinished assignment")} past due.`, taskIds:[...completed, ...reviews, ...ongoing].slice(0,4).map(task => task.id)};
   }
-  return {text:"I can summarize progress, find overdue tasks or prepare a supplier review for Joey. Select a suggested prompt to try one of these demo actions."};
+  return {text:"I can summarize this week’s progress or find overdue tasks. Select a suggested question to get started."};
 }

@@ -6,11 +6,11 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faXmark, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 
 type MenuProps={
-  label:string;icon:IconDefinition;compact?:boolean;active?:boolean;className?:string;
+  label:string;icon:IconDefinition;compact?:boolean;active?:boolean;className?:string;disabled?:boolean;
   children:(close:()=>void)=>ReactNode;
 };
 
-export function Menu({label,icon,compact,active,className,children}:MenuProps) {
+export function Menu({label,icon,compact,active,className,disabled,children}:MenuProps) {
   const [open,setOpen]=useState(false);
   const button=useRef<HTMLButtonElement>(null);
   const panel=useRef<HTMLDivElement>(null);
@@ -50,14 +50,16 @@ export function Menu({label,icon,compact,active,className,children}:MenuProps) {
   },[open]);
   return <>
     <button type="button" className={"bd-tool "+(active||open?"is-on ":"")+(className??"")} ref={button}
-      title={label} aria-label={label} aria-expanded={open} aria-controls={open?id:undefined} onClick={()=>setOpen(!open)}>
+      title={label} aria-label={label} disabled={disabled} aria-expanded={open} aria-controls={open?id:undefined} onClick={()=>setOpen(!open)}>
       <Icon icon={icon}/>{!compact && label}
     </button>
     {open && createPortal(<div className="bd-menu bd-theme" id={id} ref={panel} role="region" aria-label={label+" options"}>{children(close)}</div>,document.body)}
   </>;
 }
 
-export function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
+export function Modal({title,children,onClose,className="",busy,descriptionId}:{
+  title:ReactNode;children:ReactNode;onClose:()=>void;className?:string;busy?:boolean;descriptionId?:string;
+}) {
   const ref=useRef<HTMLDialogElement>(null);
   const id=useId();
   useLayoutEffect(()=>{
@@ -65,13 +67,13 @@ export function Modal({title,children,onClose}:{title:string;children:ReactNode;
     dialog.showModal();
     return ()=>dialog.close();
   },[]);
-  return <dialog className="bd-modal bd-theme" ref={ref} aria-labelledby={id}
-    onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{
-      if(event.target!==event.currentTarget)return;
+  return <dialog className={"bd-modal bd-theme "+className} ref={ref} aria-labelledby={id} aria-describedby={descriptionId} aria-busy={busy}
+    onCancel={event=>{event.preventDefault();if(!busy)onClose();}} onClick={event=>{
+      if(busy || event.target!==event.currentTarget)return;
       const r=event.currentTarget.getBoundingClientRect();
       if(event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom)onClose();
     }}>
-    <header><h2 id={id}>{title}</h2><button type="button" className="bd-tool" aria-label="Close" onClick={onClose}><Icon icon={faXmark}/></button></header>
+    <header><h2 id={id}>{title}</h2><button type="button" className="bd-tool" aria-label="Close" disabled={busy} onClick={onClose}><Icon icon={faXmark}/></button></header>
     {children}
   </dialog>;
 }

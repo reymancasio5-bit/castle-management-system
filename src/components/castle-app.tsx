@@ -5,13 +5,16 @@ import Image from "next/image";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Castle, Check, RefreshCw, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
-import type { Command, Role } from "@/lib/domain";
+import { CastleError, type BoardName, type Command, type Role } from "@/lib/domain";
+import { AuthScreen } from "./auth";
 import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
 import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
 import { AssistantScreen, DashboardScreen, InboxScreen, ReportsScreen, SettingsScreen } from "./operations";
-import { DiscussionsScreen, ProjectDrawer, TaskDrawer, TeamScreen, WorkScreen } from "./work";
+import { DiscussionsScreen, TeamScreen, WorkScreen } from "./work";
 import { accessibleProjects, visibleTasks } from "./work/work-logic";
+import { UpdatesDrawer } from "./work/updates";
+import { linkedUpdates, updatesHash } from "./work/update-data";
 
 const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings","access"];
 const subscribeToHash = (callback:()=>void) => {
@@ -52,11 +55,23 @@ function WorkspaceApp() {
   },[area]);
   const [dark,setDark]=usePreference("castle-dark");
   const [largeText,setLargeText]=usePreference("castle-large-text");
-  const [detail,setDetail]=useState<{task?:string; project?:string}>({});
+  const [selection,setSelection]=useState<{board:BoardName; rowId:string}>();
   const [toast,setToast]=useState("");
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const client=useQueryClient();
-  const query=useQuery({queryKey:["workspace"],queryFn:()=>castleApi.getWorkspace(),staleTime:Infinity,retry:false});
+  const query=useQuery({
+    queryKey:["workspace"],queryFn:()=>castleApi.getWorkspace(),staleTime:Infinity,retry:false,
+    refetchOnWindowFocus:()=>castleApi.hasLocalAuth() ? "always" : false,
+  });
+  const localAuth=castleApi.hasLocalAuth();
+  const authError=query.error instanceof CastleError && query.error.status===401 ? query.error.code : null;
+  const watchSession=localAuth || authError==="SETUP_REQUIRED" || authError==="SIGN_IN_REQUIRED";
+  useEffect(()=>{
+    if(!watchSession || typeof BroadcastChannel==="undefined")return;
+    const channel=new BroadcastChannel("castle-session");
+    channel.onmessage=()=>window.location.reload();
+    return ()=>channel.close();
+  },[watchSession]);
   useEffect(()=>{
     const refresh=(event:StorageEvent)=>{
       if(event.key==="castle.synthetic-workspace.v2" && castleApi.getMode()==="demo") void client.invalidateQueries({queryKey:["workspace"]});
@@ -67,47 +82,64 @@ function WorkspaceApp() {
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},onSuccess:result=>client.setQueryData(["workspace"],result),onError:(error:Error)=>notify(error.message)});
   useLayoutEffect(()=>{
-    if(!query.data)return;
+    if(!query.isFetched)return;
     document.documentElement.dataset.theme=dark?"dark":"light";
     document.documentElement.classList.toggle("large-text",largeText);
-  },[dark,largeText,query.data]);
+  },[dark,largeText,query.isFetched]);
   useEffect(()=>{
-    const reset=()=>{setDetail({});window.scrollTo(0,0);};
+    const reset=()=>{setSelection(undefined);window.scrollTo(0,0);};
     window.addEventListener("hashchange",reset);
     return ()=>{window.removeEventListener("hashchange",reset);clearTimeout(timer.current);};
   },[]);
   const workspace=query.data;
+  if(authError==="SETUP_REQUIRED")return <AuthScreen type="setup"/>;
+  if(area==="join" && slug && (authError==="SIGN_IN_REQUIRED" || (workspace && localAuth))){
+    return <AuthScreen key={hash} type="join" token={slug} currentUser={authError ? undefined : workspace?.settings.displayName}/>;
+  }
+  if(authError==="SIGN_IN_REQUIRED")return <AuthScreen type="login"/>;
   if (query.isError) return <main className="load-state"><Castle/><h1>Castle could not open the workspace</h1><p role="alert">{query.error.message}</p><button className="action-button" onClick={()=>void query.refetch()}><RefreshCw size={16}/>Retry</button></main>;
   if (!workspace) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const employee=workspace.employees.find(e=>e.id===workspace.viewerId)!;
   const mode=castleApi.getMode();
   const screen=canOpenScreen(requested,employee.role)?requested:"dashboard";
+  const linked=linkedUpdates(hash);
+  const panel=linked ?? selection;
+  const openItem=(board:BoardName,rowId:string)=>{
+    // Keep profiles, the inbox and other non-board views in place behind the panel.
+    if (screen===(board==="tasks" ? "work" : "projects")) window.location.hash=updatesHash(board,rowId);
+    else setSelection({board,rowId});
+  };
+  const closeUpdates=()=>{
+    if (!linked) return setSelection(undefined);
+    window.history.replaceState(null,"","#castle/"+screen);
+    window.dispatchEvent(new Event("hashchange"));
+  };
   const demoRoleSwitch=castleApi.canPreviewRoles();
-  const navigate=(target:Screen)=>{setDetail({});window.location.hash=`castle/${target}`;};
+  const navigate=(target:Screen)=>{setSelection(undefined);window.location.hash=`castle/${target}`;};
   const setRole=async(role:Role)=>{
     if(!demoRoleSwitch)return;
     const target=workspace.employees.find(e=>e.role===role);
     if(!target)return;
     castleApi.setDemoActor(target.id);
-    setDetail({});
+    setSelection(undefined);
     const result=await query.refetch();
     if(result.isSuccess)notify(`Viewing Castle as ${target.name} · ${role}`);
   };
   const Display=workspaceScreens[screen];
   return <CastleContext.Provider value={{
-    workspace,employee,role:employee.role,mode,demoRoleSwitch,setRole,navigate,notify,dark,setDark,largeText,setLargeText,
+    workspace,employee,role:employee.role,mode,localAuth,demoRoleSwitch,setRole,navigate,notify,dark,setDark,largeText,setLargeText,
     openTask:id=>{
       const allowed=visibleTasks(workspace.tasks,workspace.projects,employee.role,employee.id);
-      if (allowed.some(task=>task.id===id)) setDetail(previous=>({...previous,task:id}));
+      if (allowed.some(task=>task.id===id)) openItem("tasks",id);
       else notify("This task is outside your current workspace view.");
     },
     openProject:id=>{
       const allowed=accessibleProjects(workspace.projects,employee.role,employee.id);
-      if (allowed.some(project=>project.id===id)) setDetail({project:id});
+      if (allowed.some(project=>project.id===id)) openItem("projects",id);
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}>{area==="invite" ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" ? " board-shell" : "")} onClickCapture={event=>{
+  }}>{area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" ? " board-shell" : "")} onClickCapture={event=>{
     const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
     if (!button || button.hasAttribute("data-icon-resting")) return;
     button.setAttribute("data-icon-resting","");
@@ -118,9 +150,8 @@ function WorkspaceApp() {
     <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
       <Display key={employee.id} section={section}/>
     </main>
-    {screen!=="assistant" && screen!=="work" && screen!=="projects" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label="How can I help? Open Castle AI Assistant"><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
-    {detail.project && !detail.task && <ProjectDrawer key={detail.project} projectId={detail.project} onClose={()=>setDetail({})}/>}
-    {detail.task && <TaskDrawer key={detail.task} taskId={detail.task} onClose={()=>setDetail(p=>({project:p.project}))}/>}
+    {screen!=="assistant" && screen!=="work" && screen!=="projects" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>
   </div>}</CastleContext.Provider>;
 }

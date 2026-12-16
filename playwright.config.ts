@@ -17,6 +17,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
+    env: { CASTLE_DATA_MODE: "demo" },
     command: "npm run start -- --hostname 127.0.0.1 --port 3100",
     url: baseURL,
     reuseExistingServer: !process.env.CI,

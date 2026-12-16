@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { csvFromRows, nextFriday, insideDateRange, isOverdue, prompts, visibleWork } from "./metrics";
-import { simulateReply } from "./assistant-logic";
+import { simulateReply, workspaceReply } from "./assistant-logic";
 import { createSeed } from "../../lib/seed";
 import { applyCommand } from "../../lib/mock-api";
 
@@ -62,4 +62,12 @@ test("employees cannot use the assistant to assign a colleague’s review", () =
   const workspace = createSeed();
   const employee = workspace.employees.find(person => person.role === "Employee" && person.name !== "Joey")!;
   assert.equal(simulateReply(prompts[2], workspace, employee, employee.role).proposal, undefined);
+});
+
+test("workspace calculations handle empty accounts and never offer demo assignments", () => {
+  assert.match(workspaceReply(prompts[0], []).text, /0 tasks/);
+  assert.deepEqual(workspaceReply(prompts[1], []).taskIds, []);
+  const answer = workspaceReply(prompts[2], createSeed().tasks);
+  assert.equal(answer.proposal, undefined);
+  assert.doesNotMatch(answer.text, /Joey|demo/);
 });
