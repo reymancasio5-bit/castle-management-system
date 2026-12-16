@@ -230,7 +230,6 @@ export function Board({kind}:{kind:BoardKind}) {
       </>}</Menu>
       <div className="bd-right">
         {role!=="Employee" && <button className="bd-tool" onClick={()=>setPanel("rules")}><Icon icon={faRobot}/>Automate{board.rules.length?" / "+board.rules.length:""}</button>}
-        <span className="bd-initials" title={employee.name} style={{background:employee.color}}>{employee.initials}</span>
         {role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
         <button className="bd-tool" title="Copy board link" aria-label="Copy board link" onClick={async()=>{
           try{await navigator.clipboard.writeText(location.href);notify("Board link copied");}catch{notify("Copy the board address from your browser.");}

@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createSeed } from "../src/lib/seed";
+import { selectDemoRole } from "./profile-menu";
 
 async function openBoard(page: Page, role: "Manager" | "Employee") {
-  await page.getByRole("combobox", { name: "Demo role", exact: true }).selectOption(role);
+  await selectDemoRole(page, role);
   await expect(page.getByRole("heading", { name: role === "Manager" ? "Team overview" : "My overview" })).toBeVisible();
   await page.getByRole("button", { name: "Mistake Board", exact: true }).click();
 }
@@ -38,7 +39,7 @@ test("employees see their own mistakes and admins retain all records, profiles a
   await expect(member.getByRole("option")).toHaveCount(1);
   await form.getByRole("button", { name: "Cancel" }).click();
 
-  await page.getByRole("combobox", { name: "Demo role", exact: true }).selectOption("Administrator");
+  await selectDemoRole(page, "Administrator");
   await expect(page.getByRole("heading", { name: "Organization overview" })).toBeVisible();
   await expect(page.locator(".roster-card")).toHaveCount(7);
   await expect(page.getByRole("button", { name: "Invite a user" })).toBeVisible();

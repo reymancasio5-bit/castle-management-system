@@ -1,4 +1,72 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openProfileMenu, profileButton, selectDemoRole } from "./profile-menu";
+
+async function expectTopRightMenu(page: Page, menu: Locator) {
+  const trigger = profileButton(page);
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(menu).toBeInViewport({ ratio: .99 });
+  const avatar = await trigger.boundingBox();
+  const panel = await menu.boundingBox();
+  const viewport = page.viewportSize();
+  if (!avatar || !panel || !viewport) throw new Error("Could not measure the profile menu");
+  expect(avatar.y).toBeLessThan(50);
+  expect(viewport.width - avatar.x - avatar.width).toBeLessThan(55);
+  expect(panel.y).toBeGreaterThanOrEqual(avatar.y + avatar.height - 4);
+  expect(Math.abs(panel.x + panel.width - avatar.x - avatar.width)).toBeLessThan(40);
+}
+
+test("the top-right avatar opens the signed-in profile and links to editing", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#castle/dashboard");
+  const avatar = profileButton(page);
+  await expect(avatar).toContainText("AL");
+  await expect(avatar).toHaveAttribute("aria-expanded", "false");
+  const sidebar = page.locator(".castle-sidebar");
+  await expect(sidebar).not.toContainText("Arfey Li");
+  await expect(sidebar.getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
+  const menu = await openProfileMenu(page);
+  await expectTopRightMenu(page, menu);
+  await expect(menu.locator(".profile-heading")).toContainText("Arfey Li");
+  await expect(menu.getByRole("combobox", { name: "Demo role" })).toHaveValue("Administrator");
+  await expect(menu.getByRole("button", { name: "User access" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("profile-light.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(avatar).toBeFocused();
+  await avatar.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.getByRole("heading", { name: "Organization overview" }).click({ position: { x: 8, y: 10 } });
+  await expect(menu).toBeHidden();
+  await expect(avatar).toHaveAttribute("aria-expanded", "false");
+  await avatar.click();
+  await menu.getByRole("button", { name: "My profile", exact: true }).click();
+  await expect(menu).toBeHidden();
+  const profile = page.getByRole("dialog", { name: "Arfey Li" });
+  await profile.getByRole("button", { name: "Edit profile" }).click();
+  await expect(profile).toBeHidden();
+  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Arfey Li");
+});
+
+test("the board profile menu follows the current theme and opens notification settings", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#castle/work");
+  await expect(page.locator(".bd-item-name").first()).toBeVisible();
+  const menu = await openProfileMenu(page);
+  const picker = menu.getByRole("group", { name: "Quick theme selection" });
+  const surface = () => menu.evaluate(node => getComputedStyle(node).backgroundColor);
+  const light = await surface();
+  await picker.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(surface).not.toBe(light);
+  await expectTopRightMenu(page, menu);
+  await page.screenshot({ path: info.outputPath("profile-dark-board.png"), animations: "disabled" });
+  await menu.getByRole("button", { name: "Notifications", exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/#castle\/settings\/notifications$/);
+  await expect(page.getByRole("heading", { name: "Notification preferences" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("an old portfolio bookmark opens the Castle overview", async ({ page }) => {
   await page.goto("/#portfolio/projects");
@@ -18,11 +86,11 @@ for (const theme of ["Light","Dark"]) {
     await expect(page.locator("html")).toHaveAttribute("data-theme",theme.toLowerCase());
     await sidebar.getByRole("button",{name:"Overview",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Organization overview"})).toBeVisible();
-    await expect(sidebar.getByRole("button",{name:/^(Light|Dark|Sign out)$/})).toHaveCount(0);
+    await expect(sidebar.getByRole("button",{name:/^(Light|Dark|Sign out|Settings)$/})).toHaveCount(0);
     await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
     const layout=()=>sidebar.evaluate(panel=>({
       width:panel.clientWidth, background:getComputedStyle(panel).backgroundColor,
-      parts:Array.from(panel.querySelectorAll(".castle-logo,.profile-heading,.role-switch,nav button,.copyright"),part=>{
+      parts:Array.from(panel.querySelectorAll(".castle-logo,nav button,.copyright"),part=>{
         const {x,y,width,height}=part.getBoundingClientRect();
         return {x,y,width,height,font:getComputedStyle(part).fontSize,icon:part.querySelector("svg")?.getAttribute("class")};
       }),
@@ -71,8 +139,9 @@ test("resizing navigation keeps the workspace aligned across pages and reloads",
   await checkWidth(280);
 });
 
-test("the mobile workspace drawer opens Projects from Overview",async({ page })=>{
+test("mobile navigation opens Projects and the profile menu opens Settings",async({ page },info)=>{
   await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
   await expect(page.getByRole("heading",{name:"Organization overview"})).toBeVisible();
   await expect(page.getByRole("separator",{name:"Resize navigation"})).toBeHidden();
@@ -85,17 +154,31 @@ test("the mobile workspace drawer opens Projects from Overview",async({ page })=
   await page.getByRole("button",{name:"Open navigation"}).click();
   const drawer=page.getByRole("dialog",{name:"Navigation"});
   await expect(drawer.locator(".castle-logo")).toBeVisible();
-  await expect(drawer.getByRole("button",{name:/^(Light|Dark|Sign out)$/})).toHaveCount(0);
-  await expect(drawer.locator(".profile-heading")).toContainText("Arfey Li");
+  await expect(drawer.getByRole("button",{name:/^(Light|Dark|Sign out|Settings)$/})).toHaveCount(0);
+  await expect(drawer).not.toContainText("Arfey Li");
   await expect(drawer.getByRole("button",{name:"Projects",exact:true})).toHaveAttribute("aria-current","page");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  const menu=await openProfileMenu(page);
+  await expectTopRightMenu(page,menu);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath("profile-mobile.png"),animations:"disabled"});
+  await menu.getByRole("button",{name:"Settings",exact:true}).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/#castle\/settings$/);
+  await expect(page.getByRole("heading",{name:"Workspace settings"})).toBeVisible();
 });
 
 test("a restricted employee opens their overview for management URLs",async({page})=>{
   await page.goto("/#castle/team");
-  await page.getByRole("combobox",{name:"Demo role",exact:true}).selectOption("Employee");
-  await expect(page.locator(".profile-heading")).toContainText("Joey");
+  await selectDemoRole(page,"Employee");
   await expect(page.getByRole("heading",{name:"My overview"})).toBeVisible();
   await expect(page.getByRole("button",{name:"User access",exact:true})).toHaveCount(0);
+  const menu=await openProfileMenu(page);
+  await expect(menu.locator(".profile-heading")).toContainText("Joey");
+  await expect(menu.getByRole("button",{name:/^(Team|User access|Organization)$/})).toHaveCount(0);
+  await expect(menu.getByRole("button",{name:"Settings",exact:true})).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.goto("/#castle/reports");
   await expect(page.getByRole("heading",{name:"My overview"})).toBeVisible();
 });

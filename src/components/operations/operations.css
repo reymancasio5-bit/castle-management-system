@@ -206,9 +206,9 @@ html[data-theme=dark] .ops-page .ops-error { color:#ffabc1!important; }
   .ops-chat-log { max-height:55vh; }
 }
 @media (max-width:570px) {
-  .ops-settings-tabs {display:grid;width:100%;grid-template-columns:repeat(6,minmax(0,1fr))}
-  .ops-settings-tabs button {grid-column:span 3;padding-inline:3px}
-  .ops-settings-tabs:has(button:nth-child(5)) button:nth-child(-n+3) {grid-column:span 2}
+  .ops-settings-tabs {display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ops-settings-tabs:has(button:nth-child(4)) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ops-settings-tabs button {padding-inline:3px}
 }
 @media (max-width:450px) {
   .ops-page { gap:14px; }

@@ -14,7 +14,6 @@ export default function RootLayout({children}:{children:ReactNode}) {
     <Script id="castle-appearance" strategy="beforeInteractive">{`
       try {
         document.documentElement.dataset.theme = localStorage.getItem("castle-dark") === "true" ? "dark" : "light";
-        document.documentElement.classList.toggle("large-text", localStorage.getItem("castle-large-text") === "true");
       } catch {}
     `}</Script>
     {children}

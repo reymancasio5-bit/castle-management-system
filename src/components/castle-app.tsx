@@ -54,7 +54,6 @@ function WorkspaceApp() {
     if (area==="portfolio") window.location.replace("#castle/dashboard");
   },[area]);
   const [dark,setDark]=usePreference("castle-dark");
-  const [largeText,setLargeText]=usePreference("castle-large-text");
   const [selection,setSelection]=useState<{board:BoardName; rowId:string}>();
   const [toast,setToast]=useState("");
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -84,8 +83,7 @@ function WorkspaceApp() {
   useLayoutEffect(()=>{
     if(!query.isFetched)return;
     document.documentElement.dataset.theme=dark?"dark":"light";
-    document.documentElement.classList.toggle("large-text",largeText);
-  },[dark,largeText,query.isFetched]);
+  },[dark,query.isFetched]);
   useEffect(()=>{
     const reset=()=>{setSelection(undefined);window.scrollTo(0,0);};
     window.addEventListener("hashchange",reset);
@@ -127,7 +125,7 @@ function WorkspaceApp() {
   };
   const Display=workspaceScreens[screen];
   return <CastleContext.Provider value={{
-    workspace,employee,role:employee.role,mode,localAuth,demoRoleSwitch,setRole,navigate,notify,dark,setDark,largeText,setLargeText,
+    workspace,employee,role:employee.role,mode,localAuth,demoRoleSwitch,setRole,navigate,notify,dark,setDark,
     openTask:id=>{
       const allowed=visibleTasks(workspace.tasks,workspace.projects,employee.role,employee.id);
       if (allowed.some(task=>task.id===id)) openItem("tasks",id);

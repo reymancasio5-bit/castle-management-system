@@ -4,19 +4,14 @@ import { LiquidSwitch } from "../ui/liquid-switch";
 import { useState } from "react";
 import { ArrowUpRight, Bell, CheckCheck, Mail, MailOpen } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
-import { prettyDate, plural, visibleWork } from "./metrics";
+import { prettyDate, plural, visibleNotifications } from "./metrics";
 import { Empty, PageHeading } from "./presentation";
 
 export function InboxScreen() {
   const { workspace, employee, mutate, openTask, openProject } = useCastle();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [saving, setSaving] = useState(false);
-  const { tasks, projects } = visibleWork(workspace, employee, employee.role);
-  const taskIds = new Set(tasks.map(t => t.id));
-  const projectIds = new Set(projects.map(p => p.id));
-  const messages = workspace.notifications.filter(item => item.recipientId === employee.id &&
-    (item.taskId ? taskIds.has(item.taskId) : !item.projectId || projectIds.has(item.projectId))
-  ).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const messages = visibleNotifications(workspace, employee).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   const unread = messages.filter(item => !item.read);
   const visible = filter === "unread" ? unread : messages;
   async function markRead(notificationId?: string) {

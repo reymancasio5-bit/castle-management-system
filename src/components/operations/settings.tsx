@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { LiquidSwitch } from "../ui/liquid-switch";
-import { Appearance, ThemePicker } from "../appearance";
-import { BellRing, Building2, Cable, Check, GitFork, LogOut, PanelsTopLeft, UserRound } from "lucide-react";
+import { ThemePicker } from "../appearance";
+import { SignOutButton } from "../sign-out-button";
+import { BellRing, Building2, Cable, Check, GitFork, PanelsTopLeft, UserRound } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useCastle } from "@/components/castle-context";
-import { changeSession } from "@/lib/api";
 import { PageHeading, SectionTitle } from "./presentation";
 
 const profileSchema = z.object({displayName:z.string().trim().min(1,"Enter your name.").max(180),email:z.string().trim().email("Enter a valid email address.")});
@@ -63,33 +62,20 @@ function Integrations() {
 }
 
 function SettingsActions() {
-  const { localAuth, notify } = useCastle();
-  const [signingOut, setSigningOut] = useState(false);
-  async function signOut() {
-    setSigningOut(true);
-    try {
-      await changeSession({ type: "logout" });
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not sign out. Please try again.");
-      setSigningOut(false);
-    }
-  }
   return <div className="ops-actions">
     <ThemePicker/>
-    {localAuth && <button type="button" className="ops-btn" disabled={signingOut} onClick={signOut}>
-      <LogOut size={16} aria-hidden/>{signingOut ? "Signing out…" : "Sign out"}
-    </button>}
+    <SignOutButton className="ops-btn"/>
   </div>;
 }
 
 export function SettingsScreen({section}:{section?:string}) {
   const {role}=useCastle();
-  const tabs=["Profile","Appearance","Notifications",...(role==="Administrator" ? ["Organization"] : []),"Integrations"];
+  const tabs=["Profile","Notifications",...(role==="Administrator" ? ["Organization"] : []),"Integrations"];
   const tab=tabs.find(item=>item.toLowerCase()===section)??"Profile";
   function setTab(item:string){
     window.location.assign(item==="Profile"?"#castle/settings":"#castle/settings/"+item.toLowerCase());
   }
   return <div className="ops-page"><PageHeading label="Settings" title="Workspace settings" action={<SettingsActions/>}>Manage your profile, preferences and workspace connections.</PageHeading>
     <LiquidSwitch className="ops-segment ops-settings-tabs" aria-label="Settings sections">{tabs.map(item=><button key={item} aria-pressed={item===tab} onClick={()=>setTab(item)}>{item}</button>)}</LiquidSwitch>
-    {tab==="Profile" ? <Profile/> : tab==="Appearance" ? <Appearance/> : tab==="Notifications" ? <Preferences/> : tab==="Organization" && role==="Administrator" ? <Organization/> : <Integrations/>}</div>;
+    {tab==="Profile" ? <Profile/> : tab==="Notifications" ? <Preferences/> : tab==="Organization" && role==="Administrator" ? <Organization/> : <Integrations/>}</div>;
 }

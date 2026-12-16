@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chromium } from "@playwright/test";
 import { errorEnvelope } from "../src/lib/domain";
+import { openProfileMenu } from "./profile-menu";
 
 let step = "checking CASTLE_TEST_URL and CASTLE_SETUP_CODE";
 
@@ -48,7 +49,6 @@ async function verify() {
     await page.getByRole("button", { name: "Create administrator" }).click();
     await page.getByRole("heading", { name: "Organization overview" }).waitFor();
     await page.getByText("No projects assigned yet.", { exact: true }).waitFor();
-    assert.equal(await page.getByLabel("Demo role").count(), 0);
     console.log("Administrator setup and empty overview passed.");
 
     step = "creating the first project";
@@ -63,10 +63,13 @@ async function verify() {
     await projectButton.waitFor();
     console.log("Project creation and reload passed.");
 
-    step = "checking Settings actions and signing out";
-    const actions = /^(Sign out|Light|Dark)$/;
+    step = "checking the account menu and Settings actions";
+    const actions = /^(Settings|Sign out|Light|Dark)$/;
     assert.equal(await page.locator(".castle-sidebar").getByRole("button", { name: actions }).count(), 0);
-    await page.getByRole("navigation").getByRole("button", { name: "Settings", exact: true }).click();
+    const menu = await openProfileMenu(page);
+    assert.equal(await menu.getByLabel("Demo role").count(), 0);
+    await menu.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+    await menu.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByRole("main");
     await settings.getByRole("button", { name: "Sign out", exact: true }).waitFor();
     await settings.getByRole("button", { name: "Dark", exact: true }).click();
@@ -78,7 +81,9 @@ async function verify() {
     await page.keyboard.press("Escape");
     await drawer.waitFor({ state: "hidden" });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await settings.getByRole("button", { name: "Sign out", exact: true }).click();
+    step = "signing out from the mobile profile menu";
+    const mobileMenu = await openProfileMenu(page);
+    await mobileMenu.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByRole("heading", { name: "Sign in to Castle" }).waitFor();
     await page.close();
 

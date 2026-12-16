@@ -62,13 +62,13 @@
   --bd-rating: #ffcc35;
 }
 .app-shell.board-shell {background:var(--back)}
-.app-shell.board-shell .main-content {padding:19px 22px 0 32px;min-width:0}
+.app-shell.board-shell .main-content {--board-top:14px;padding:var(--board-top) 22px 0 32px;min-width:0}
 .bd-theme {
   color:var(--bd-text); font-size:14px;line-height:1.4;
   --ink:var(--bd-text);--muted:var(--bd-soft);--line:var(--bd-edge);--panel:var(--bd-cell);
   --active:var(--bd-hover);--green:var(--bd-green); --accent:var(--bd-accent);
 }
-.bd-root {display:flex;flex-direction:column;height:calc(100dvh - 19px);min-width:0}
+.bd-root {display:flex;flex-direction:column;height:calc(100dvh - var(--header-h) - var(--board-top));min-width:0}
 .bd-root>:not(.bd-scroll,.bd-heading,.bd-bar,.bd-tabs,.bd-bulk) {min-height:0;overflow:auto}
 .bd-theme button:disabled {opacity:.52}
 .bd-theme :focus-visible {outline:2px solid var(--bd-focus);outline-offset:-2px}
@@ -263,10 +263,8 @@ body .bd-group .bd-cover select {opacity:0;position:absolute;inset:0}
   .bd-modal[open],.bd-menu,.bd-group,.bd-bulk {animation:screen-arrive .24s var(--flow)}
   .bd-group :is(th,td),.bd-tabs button,.bd-chip {transition:background-color .2s,box-shadow .24s,filter .2s}
 }
-.large-text .bd-root,.large-text .bd-group table,.large-text .bd-bar {font-size:16px}
 @media(max-width:1100px){
-  .app-shell.board-shell .main-content {padding:13px 14px 0;min-height:0}
-  .bd-root {height:calc(100dvh - 69px)}
+  .app-shell.board-shell .main-content {--board-top:13px;padding:var(--board-top) 14px 0;min-height:0}
 }
 @media(max-width:640px){
   .bd-bulk {
@@ -282,7 +280,7 @@ body .bd-group .bd-cover select {opacity:0;position:absolute;inset:0}
   .bd-archive-confirm h2 {font-size:18px;gap:9px}
   .bd-heading h1 {font-size:21px}
   .bd-right {font-size:12px;gap:2px}
-  .bd-right .bd-initials,.bd-right .bd-invite {display:none}
+  .bd-right .bd-invite {display:none}
   .bd-tabs {margin:5px 0 9px}
   .bd-tabs>button {font-size:13px;padding-inline:8px}
   .bd-bar {margin-bottom:6px;gap:1px}
@@ -294,7 +292,7 @@ body .bd-group .bd-cover select {opacity:0;position:absolute;inset:0}
   .bd-condition {flex-wrap:wrap}
   .bd-condition :is(select,input) {max-width:45%}
   .bd-scroll {min-height:220px}
-  .bd-root {height:calc(100dvh - 69px);min-height:520px}
+  .bd-root {min-height:520px}
 }
 .bd-quick {position:sticky;left:44px;max-width:min(940px,calc(100vw - var(--sidebar-w) - 115px));padding:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left}
 .bd-quick :is(input,select) {padding:5px 8px;border:1px solid var(--bd-border);border-radius:4px;background:var(--bd-field);max-width:100%;min-height:32px}

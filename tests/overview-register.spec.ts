@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { createSeed } from "../src/lib/seed";
+import { selectDemoRole } from "./profile-menu";
 
 test("larger registers paginate, navigate past weeks and clear filters", async ({ page }) => {
   const workspace = createSeed();
@@ -27,8 +28,7 @@ test("larger registers paginate, navigate past weeks and clear filters", async (
 
 test("filters narrow assignments without hiding profiles and task changes reach all views", async ({ page }) => {
   await page.goto("/#castle/dashboard");
-  const role = page.getByRole("combobox", { name: "Demo role", exact: true });
-  await role.selectOption("Manager");
+  await selectDemoRole(page, "Manager");
   const operations = page.getByRole("region", { name: "Property operations" });
   const chart = operations.getByRole("region", { name: "Daily task throughput" });
   const table = operations.getByRole("table");
@@ -54,7 +54,7 @@ test("filters narrow assignments without hiding profiles and task changes reach 
   await drawer.getByRole("button", { name: "Close updates" }).click();
   await expect(table).toContainText("In Progress");
   await expect(page.locator(".roster-card").filter({ hasText: "Joey" })).toContainText("In Progress");
-  await role.selectOption("Employee");
+  await selectDemoRole(page, "Employee");
   await expect(page.getByRole("heading", { name: "My overview" })).toBeVisible();
   await expect(table.locator("tbody tr")).toHaveCount(1);
   await expect(table).toContainText("Statement Task");
@@ -67,7 +67,7 @@ test("filters narrow assignments without hiding profiles and task changes reach 
 
 test("completed work is recorded in the register and stays out of the active queue", async ({ page }) => {
   await page.goto("/#castle/dashboard");
-  await page.getByRole("combobox", { name: "Demo role", exact: true }).selectOption("Manager");
+  await selectDemoRole(page, "Manager");
   await page.getByRole("button", { name: "Add task", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Create a task" });
   await form.getByLabel("Title").fill("Audit statement totals");

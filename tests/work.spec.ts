@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { selectDemoRole } from "./profile-menu";
 
 const taskTitle = "Review the supplier agreement";
 
@@ -10,7 +11,7 @@ async function showTask(page: Page) {
 
 test("an employee creates, filters and submits a task and a manager reviews the submission", async ({ page }) => {
   await page.goto("/#castle/work");
-  await page.getByRole("combobox", { name: "Demo role", exact: true }).selectOption({ label: "Employee" });
+  await selectDemoRole(page, "Employee");
   const work = page.getByRole("heading", { name: "My work", exact: true });
   await expect(work).toBeVisible();
   await page.getByRole("button", { name: "New task" }).click();
@@ -43,7 +44,7 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await detail.getByRole("button", { name: "Close updates" }).click();
   await expect(page.getByLabel("Status of " + taskTitle, { exact: true })).toHaveValue("In Review");
 
-  await page.getByRole("combobox", { name: "Demo role", exact: true }).selectOption({ label: "Manager" });
+  await selectDemoRole(page, "Manager");
   detail = await showTask(page);
   await detail.getByRole("button", { name: "More item options" }).click();
   await detail.getByRole("button", { name: "Review work", exact: true }).click();

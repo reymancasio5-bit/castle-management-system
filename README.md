@@ -36,11 +36,11 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Inbox and discussions | Open work from notifications, post updates, reply, mention teammates, attach files and see who liked an update. |
 | Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
-| Settings | Choose Light or Dark in Appearance, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
+| Settings | Choose Light or Dark, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
 
 Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/assistant` and `/#castle/reports`. Browser back and forward navigate between screens.
 
-Open [Settings](http://127.0.0.1:3000/#castle/settings) to switch between Light and Dark or to sign out. The Appearance tab includes side-by-side theme previews and the Larger text option. Theme and text size are saved independently in this browser and sync across tabs.
+Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
 
 ## Updates and discussions
 

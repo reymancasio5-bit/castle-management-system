@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSettings } from "./profile-menu";
 
 const taskProgress = '[aria-label="Task progress"], [aria-current="step"], .cw-status';
 
 async function switchToDarkMode(page: Page, board: "Tasks" | "Projects") {
   const navigation = page.getByRole("navigation",{name:"Castle workspace"});
-  await navigation.getByRole("button",{name:"Settings",exact:true}).click();
+  await openSettings(page);
   const picker = page.getByRole("main").getByRole("group",{name:"Quick theme selection"});
   await picker.getByRole("button",{name:"Dark",exact:true}).click();
   await navigation.getByRole("button",{name:board,exact:true}).click();

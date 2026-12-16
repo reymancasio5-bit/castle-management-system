@@ -12,7 +12,7 @@
   padding-top: 24px;
   border-top: 1px solid var(--op-line);
   font-variant-numeric: tabular-nums;
-  scroll-margin-top: 20px;
+  scroll-margin-top: calc(var(--header-h) + 10px);
   outline: none;
 }
 :global(html[data-theme=dark]) .register { --warn: #ffacb9; }
@@ -183,7 +183,6 @@
   .filters > span { display: none; }
   .tableCard .sectionTitle, .tableCard tr { padding: 14px; }
 }
-@media (max-width: 1100px) { .register { scroll-margin-top: 65px; } }
 @media (prefers-reduced-motion: no-preference) {
   .tasks, .quality { animation: registerIn 270ms var(--flow); }
   .track span { transition: width 360ms var(--flow); }

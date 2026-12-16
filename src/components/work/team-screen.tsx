@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, Mail, Search } from "lucide-react";
+import { ArrowUpRight, Mail, Pencil, Search } from "lucide-react";
 import type { Employee } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
 import { TaskForm } from "./task-form";
@@ -9,7 +9,7 @@ import { Avatar, Drawer, Empty, FilterSelect, PageHeading, TaskRows } from "./el
 import { accessibleProjects, isOverdue, visibleTasks } from "./work-logic";
 
 export function PersonPanel({ person, onClose }: { person: Employee; onClose: () => void }) {
-  const { workspace, role, employee } = useCastle();
+  const { workspace, role, employee, navigate } = useCastle();
   const tasks = visibleTasks(workspace.tasks, workspace.projects, role, employee.id).filter(t => t.assigneeId === person.id);
   const open = tasks.filter(t => t.status !== "Done");
   const [creating, setCreating] = useState(false);
@@ -20,13 +20,14 @@ export function PersonPanel({ person, onClose }: { person: Employee; onClose: ()
     <div className="cw-profile-intro"><Avatar person={person}/><div>
       <strong>{person.title}</strong><small>{person.team}</small>
       <small className="cw-inline"><Mail size={13}/>{person.email}</small>
+      {employee.id === person.id && <button className="cw-btn cw-small" onClick={() => {onClose(); navigate("settings");}}><Pencil size={13}/>Edit profile</button>}
     </div></div>
     <div className="cw-metrics">
       <div><strong>{open.length}</strong><small>Open</small></div>
       <div><strong>{completed.length}</strong><small>Completed</small></div>
       <div><strong>{open.filter(t => isOverdue(t)).length}</strong><small>Overdue</small></div>
     </div>
-    <p className="cw-muted">{open.reduce((sum,t) => sum + t.effort, 0)}h estimated ? {memberships.map(p => p.name).join(", ") || "No shared projects"}</p>
+    <p className="cw-muted">{open.reduce((sum,t) => sum + t.effort, 0)}h estimated · {memberships.map(p => p.name).join(", ") || "No shared projects"}</p>
     <section className="cw-section">
       <div className="cw-between"><h3>Current tasks</h3>
         {!!projects.length && <button className="cw-btn cw-primary cw-small" onClick={() => setCreating(true)}>Assign task</button>}

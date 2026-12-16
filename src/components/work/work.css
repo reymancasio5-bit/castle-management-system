@@ -135,6 +135,7 @@
 .cw-person-card .cw-avatar, .cw-profile-intro .cw-avatar { width: 39px; height: 39px; font-size: 13px; }
 .cw-profile-intro { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .cw-profile-intro small { display: block; }
+.cw-profile-intro .cw-btn { margin-top: 8px; }
 html[data-theme=dark] .cw-ui {
   --cw-ink: var(--ink);
   --cw-muted: var(--muted);

@@ -41,6 +41,15 @@ export function visibleWork(workspace: Workspace, employee: Employee, role: Empl
   };
 }
 
+export function visibleNotifications(workspace: Workspace, employee: Employee) {
+  const { tasks, projects } = visibleWork(workspace, employee, employee.role);
+  const taskIds = new Set(tasks.map(t => t.id));
+  const projectIds = new Set(projects.map(p => p.id));
+  return workspace.notifications.filter(item => item.recipientId === employee.id &&
+    (item.taskId ? taskIds.has(item.taskId) : !item.projectId || projectIds.has(item.projectId))
+  );
+}
+
 export function csvFromRows(rows: string[][]) {
   return rows.map(row => row.map(value => {
     const safe = /^[=+@\-\t\r\n]/.test(value) ? "'" + value : value;

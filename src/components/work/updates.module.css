@@ -30,7 +30,6 @@
   --highlight: #579fff;
   --danger: #ffabb4;
 }
-:global(html.large-text) .feed { font-size: 16px; }
 .feed.drawer {
   position: fixed;
   width: min(572px,100%);

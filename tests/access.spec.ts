@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openProfileMenu, profileButton } from "./profile-menu";
 
 for (const role of ["Employee", "Manager"]) {
   test(`admin invites a ${role} and the recipient gets the assigned workspace`, async ({ page, context }) => {
@@ -14,12 +15,17 @@ for (const role of ["Employee", "Manager"]) {
     await page.getByRole("link", { name: "Open demo invitation" }).click();
     const member = await opened;
     await member.getByRole("button", { name: "Accept invitation" }).click();
-    await expect(member.locator(".profile-heading")).toContainText("Alex Rivera");
+    await expect(profileButton(member)).toHaveAttribute("title", /Alex Rivera/);
     await expect(page.locator(".invite-row")).toContainText("Accepted");
     await member.reload();
-    await expect(member.locator(".profile-heading")).toContainText("Alex Rivera");
+    const menu = await openProfileMenu(member);
+    await expect(menu.locator(".profile-heading")).toContainText("Alex Rivera");
+    await expect(menu.getByLabel("Demo role")).toHaveCount(0);
+    await expect(menu.getByRole("button", { name: "User access", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("button", { name: "Team", exact: true })).toHaveCount(role === "Manager" ? 1 : 0);
+    await member.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
     await expect(member.getByRole("button", {name:"Reports",exact:true})).toHaveCount(role === "Manager" ? 1 : 0);
-    await expect(member.getByLabel("Demo role")).toHaveCount(0);
     await member.goto("/#castle/access");
     await expect(member.getByRole("heading", {name: role === "Manager" ? "Team overview" : "My overview"})).toBeVisible();
     await member.getByRole("button", {name:"Projects",exact:true}).click();

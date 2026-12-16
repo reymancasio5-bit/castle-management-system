@@ -2,16 +2,15 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Accessibility, BadgeCheck, Bell, ChartNoAxesColumn, FolderOpen, LayoutDashboard, ListChecks, Menu, MessagesSquare, UserRound, Settings, Sparkles, UserPlus, Users } from "lucide-react";
-import { TextSize } from "./appearance";
-import { roles } from "@/lib/domain";
+import { Bell, ChartNoAxesColumn, FolderOpen, LayoutDashboard, ListChecks, MessagesSquare, Sparkles, UserPlus, Users } from "lucide-react";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { WorkspaceHeader } from "./workspace-header";
 
 const workGroups = [
   [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen}],
   [{id:"team",label:"Team",Icon:Users},{id:"inbox",label:"Inbox",Icon:Bell},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
-  [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn},{id:"settings",label:"Settings",Icon:Settings}],
+  [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
 ] as const;
 
 const widthKey = "castle-sidebar-width";
@@ -118,23 +117,15 @@ function SidebarNavigation({children}: {children: ReactNode}) {
 }
 
 export function Sidebar({page}:{page:Screen}) {
-  const {employee,role,setRole,mode,localAuth,demoRoleSwitch,navigate}=useCastle();
+  const {role,localAuth,navigate}=useCastle();
   const [mobile,setMobile]=useState(false);
-  const [access,setAccess]=useState(false);
   function go(pageId:Screen) {
     setMobile(false);
     navigate(pageId);
   }
   const navContent=<>
-    <div className="side-profile">
+    <div className="side-brand">
       <Image className="castle-logo" src="/images/castle-logo.webp" alt="Castle 城堡短租" width={768} height={394} priority/>
-      <div className="profile-heading">{employee.name} {!localAuth && <BadgeCheck className="verified" fill="#1474ff" strokeWidth={1.8} aria-label="Verified"/>}</div>
-      <p>{employee.title}</p>
-      {(demoRoleSwitch || employee.title !== role) && <div className="role-switch">
-        {demoRoleSwitch ? <label>Demo role <select value={role} onChange={e=>setRole(e.target.value as typeof role)}>
-          {roles.map(r=><option key={r}>{r}</option>)}
-        </select></label> : <span>{role}</span>}
-      </div>}
     </div>
     <SidebarNavigation>
       {workGroups.map((group,i)=><div className="nav-group" key={i}>
@@ -145,16 +136,13 @@ export function Sidebar({page}:{page:Screen}) {
       </div>)}
     </SidebarNavigation>
     <div className="sidebar-bottom">
-      <div className="copyright"><button className="access-button" title="Accessibility options" aria-label="Accessibility options" onClick={()=>{setMobile(false);setAccess(true);}}><UserRound strokeWidth={1.6}/></button><span>© {new Date().getFullYear()}<br/>Castle. All rights reserved.</span></div>
+      <div className="copyright">© {new Date().getFullYear()} Castle. All rights reserved.</div>
     </div>
   </>;
   return <>
-    <div className="mobile-bar"><button onClick={()=>setMobile(true)} aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={mobile}><Menu/></button><span>Castle workspace</span>{mode==="demo"&&<small>Demo</small>}</div>
+    <WorkspaceHeader navigationOpen={mobile} openNavigation={()=>setMobile(true)}/>
     <aside id="workspace-navigation" className="sidebar castle-sidebar">{navContent}</aside>
     <SidebarResizer/>
     <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar" overlayClassName="mobile-nav-shade"><DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>{navContent}</DialogContent></Dialog>
-    <Dialog open={access} onOpenChange={setAccess}><DialogContent><Accessibility className="section-icon"/><DialogTitle>Accessibility options</DialogTitle><DialogDescription>Choose how this workspace appears on your device.</DialogDescription>
-      <TextSize/>
-    </DialogContent></Dialog>
   </>;
 }
