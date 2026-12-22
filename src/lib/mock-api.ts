@@ -1,5 +1,7 @@
 import { CastleError, commandSchema, workspaceSchema, type CastleApi, type Command, type Workspace } from "./domain";
 import { acceptVerifiedInvitation, applyChange, setViewer } from "./workspace-commands";
+import { browserFiles } from "./browser-files";
+import { unlinkedFiles } from "./file-links";
 
 export function applyCommand(previous: Workspace, value: Command, actorId = previous.viewerId): Workspace {
   const command = commandSchema.parse(value);
@@ -37,11 +39,20 @@ export class MockCastleApi implements CastleApi {
     return next;
   }
   async execute(command: Command): Promise<Workspace> {
-    const update = () => {
-      const next = applyCommand(this.readLatest(), command, this.actorId);
+    const update = async () => {
+      const previous = this.readLatest();
+      const next = applyCommand(previous, command, this.actorId);
       this.storage?.setItem(storageKey, JSON.stringify(next));
       this.state = next;
       this.actorId = next.viewerId;
+      // Remove orphaned bytes only after the browser has saved the deletion.
+      // Storage cleanup is best-effort and cannot undo an already saved edit.
+      if (command.type === "deleteTasks" && typeof indexedDB !== "undefined") {
+        const removed = unlinkedFiles(previous, next);
+        if (removed.length) {
+          await browserFiles("readwrite", store => removed.map(key => store.delete(key))[0]).catch(() => {});
+        }
+      }
       return structuredClone(next);
     };
     return typeof window !== "undefined" && navigator.locks

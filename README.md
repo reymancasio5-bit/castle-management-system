@@ -31,6 +31,7 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Dashboard | Switch demo roles to see the relevant projects, deadlines, review queue, effort chart and activity. Follow the summary links to the underlying tasks. |
 | My Work | Manage assignments, update stages, expand task checklists, or open the editor and review submissions. |
 | Projects | Create projects, assign owners, edit members and dates, and expand a row to work with its tasks. |
+| Listing onboarding | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Open a profile to inspect assigned work, estimated effort and overdue tasks. |
 | Inbox and discussions | Open work from notifications, post updates, reply, mention teammates, attach files and see who liked an update. |
@@ -41,6 +42,28 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/assistant` and `/#castle/reports`. Browser back and forward navigate between screens.
 
 Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
+
+## Listing onboarding
+
+Administrators can always see the entire pipeline. To grant access, open **User access → Manage teams**, find the member, choose **Listing Onboarding Team** and select **Save**. You can also choose the team when inviting someone. This changes the member's team and preserves their role and project permissions. Team members share all onboarding records, including contact details and history.
+
+1. Open **Listing onboarding → New listing**. Enter a name and full address. Include the unit number for properties in the same building. Castle checks for duplicate active addresses.
+2. Add the primary contact, property details, channels, assignee, next step, follow-up date and target launch as you learn them. Log calls, emails, meetings and notes on the record. Logging an interaction only updates the history.
+3. Use **Follow-ups due** for work due today or earlier in your local calendar. Use **Blocked** to review outstanding issues. Search by property or contact and filter by assignee or stage.
+4. Drag cards in **Pipeline** or change the stage inside a listing. The stages are **Intake → Collecting details → Listing setup → Review → Live**. Before marking a listing **Live**, assign a teammate, clear any blocker and complete all seven launch checks. Castle tracks the launch internally. Publishing to booking channels is a separate step.
+5. Archive a listing to keep its contact and activity history available under **Archived**. Restore it there to resume editing.
+
+To remove access, assign the person to another team or choose **Unassigned** and save. The server checks membership on each request. Use the **Unassigned** filter to find listings that need a new assignee. Administrator access remains available regardless of team.
+
+### Attach files to a listing
+
+In **New listing** or **Edit listing**, choose files or drop them into **Attachments**. Review the selection and save the listing to upload everything together. Removing a pending file leaves the original file on your device.
+
+On a saved listing, open **Files** to upload immediately, download individual files or confirm permanent removal. You can add up to 20 files totaling 4 MiB per upload. Use another upload for the next batch. The team can see who uploaded each file and when. The **Activity** tab records additions and removals. Archived listings keep their downloads available.
+
+All administrators and onboarding team members can access these attachments. Use the shared CRM only for files intended for that group. The demo keeps sample listings under `castle.demo-listings.v1` and files in this browser's IndexedDB. PostgreSQL stores real files separately from board documents.
+
+Run `npm run db:migrate` against the intended PostgreSQL database before deploying this feature. Production starts with an empty pipeline.
 
 ## Updates and discussions
 
@@ -61,6 +84,7 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - Use **+** beside the view tabs to save a named view with filters, grouping and sorting. Named views, table layout and templates stay in the current browser for each user.
 - **Automate** lets managers and administrators define status changes that trigger a priority, deadline or assignee update. Reassignment requires a status change by a manager or administrator.
 - The menu beside the board title provides CSV export, import and archived items. Imports add new rows after preview and confirmation. Archive and import require management access. Archiving a project also hides its tasks until restored.
+- Administrators and managers can select active tasks in their projects and choose **Delete** on the selection toolbar or a task's row menu. Confirming permanently removes the selected tasks, their updates, unshared attachments and related notifications. Project discussions and files still referenced elsewhere remain available. Choose **Archive** for a reversible change.
 - Formula cells support arithmetic, references such as {Hours} * {Rate}, SUM, AVERAGE, MIN, MAX and ROUND. Connect boards and Mirror can show linked data from the other board. Mirror reflects changes at the source.
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
 
@@ -99,6 +123,38 @@ npm run test:browser
 The PostgreSQL suite uses the production build and creates disposable schemas in a local database. It needs permission to create schemas. It runs HTTP and browser checks, removing each test schema afterward. The demo browser suite uses port 3100. Both use installed Microsoft Edge on Windows when available. On other systems install Chromium with `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to select an installed browser channel.
 
 ## Deploy to Vercel
+
+### Connect the Castle site to this Windows PC for a testing session
+
+Open PowerShell in this checkout. Check that the PostgreSQL Windows service is running, then start the tunnel.
+
+```powershell
+Get-Service postgresql-x64-19
+npm.cmd run db:vercel
+```
+
+Wait for **Verified Castle sign-in against PostgreSQL**. Open [the Castle site](https://castle-management-system.vercel.app) and sign in with your existing Castle account. Keep this PC awake, connected to the internet and running the command. The site uses the same database as the local app. Changes made there affect real records. You do not need to start the local Next.js website.
+
+**To stop**, press Ctrl+C in that terminal, or run `npm.cmd run db:stop` from another terminal in the same directory. This also stops a session started in the background. The Vercel site stays deployed, but database operations will fail until you reconnect. **To reconnect**, run `npm.cmd run db:vercel` again. Each run publishes the current application files from this folder to the linked **production** site, including local edits. Review those files first. It does not push to GitHub.
+
+#### What the command does
+
+1. Reads the dedicated login from `.env.local`, checks that the database is local and already has a Castle account, and tries a read-only query.
+2. Starts a WebSocket bridge on an ephemeral loopback port, then opens a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) to that bridge. It rejects unauthenticated connections. Vercel's Node.js `pg` client and the bridge authenticate each other with fresh TLS certificates inside the WebSocket. The bridge forwards only to the configured PostgreSQL port on `127.0.0.1`. No router port forwarding or new firewall rule is needed.
+3. Checks both a rejected anonymous WebSocket and a successful PostgreSQL query through Cloudflare. A temporary DNS failure (`ENOTFOUND`) can take several minutes to clear. The command retries for up to 25 minutes. Restarting while DNS is pending starts the wait over with a new address.
+4. Sets two [Vercel production secrets](https://vercel.com/docs/environment-variables) via standard input. `CASTLE_DATA_MODE` selects `postgres`. `CASTLE_POSTGRES_TUNNEL` contains the hostname, token, client credentials, trusted bridge certificate and the dedicated database login including its password. Never print or share this value. The server's private key stays in memory on this PC. The setup code and local environment file are excluded from deployment.
+5. Redeploys so Vercel uses the new address. A signed-out request to [the workspace API](https://castle-management-system.vercel.app/api/workspace) should return HTTP 401 with `SIGN_IN_REQUIRED` after querying the accounts table. A demo response means the deployment is still serving demonstration data.
+
+Each Quick Tunnel is temporary. Restart before the seven-day certificates expire, or after a reboot or tunnel failure. Stopping ends access through this tunnel. It leaves the Vercel secrets in place. To retire the setup, stop it, remove the two variables in Vercel's production environment and redeploy to restore demo mode. Previous deployments retain their own environment values. Rotate the PostgreSQL login and update `.env.local` if you also need to revoke that password. A push to the linked Git branch deploys that branch's code, so keep the tunnel integration in any code you publish while using this setup.
+
+#### Checks and recovery
+
+- `npm.cmd run db:tunnel -- --local` checks the local bridge and database only. `npm.cmd run db:tunnel` also tests a fresh Quick Tunnel and closes it. Neither modifies Vercel. `npm.cmd run test:tunnel` tests the access controls with a disposable local echo server.
+- This PC uses Node.js 24, Git for Windows with OpenSSL 3, and the verified `%LOCALAPPDATA%\Castle\Tools\cloudflared-2026.12.1.exe`. Keep those installed. The older `npm run tunnel` shares a locally running website and serves a different purpose.
+- If Vercel asks for authentication again, run `npx.cmd --yes vercel@69.7.0 login` and approve the code in your browser. If the project link is missing, run `npx.cmd --yes vercel@69.7.0 link --scope castle-5832 --project castle-management-system` and preserve your existing `.env.local`. Retry the reconnect command.
+- Quick Tunnels are for testing. Large attachments can also hit the [Vercel Function request limit](https://vercel.com/docs/functions/limitations#request-body-size). Use a stable, managed database or named tunnel for an always-on workspace.
+
+### Other Vercel installations
 
 1. Push the source and `package-lock.json` to your Git provider and import the repository into Vercel.
 2. Select the **Next.js** framework preset, the repository root, and Node.js 22 or newer.

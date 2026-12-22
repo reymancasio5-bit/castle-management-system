@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
-import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faTrash, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
 import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
@@ -16,6 +16,7 @@ import { Filters } from "./filters";
 import { ColumnSettings,ItemForm,Rules } from "./forms";
 import { ImportCsv } from "./import-csv";
 import { selectRows } from "./query";
+import { RowConfirmation, type RowAction } from "./row-confirmation";
 import { BoardTable } from "./table";
 import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type SavedView,type ViewMode,type ViewSettings } from "./types";
 import { Menu,Modal,NamePrompt } from "./ui";
@@ -29,30 +30,6 @@ function readPreferences(key:string):Preferences {
     if(prefs?.main && Array.isArray(prefs.views))return prefs;
   }catch { /* Private browsing may restrict local storage. */ }
   return {views:[],main:emptySettings};
-}
-
-function ArchiveConfirmation({kind,ids,name,onClose,onArchived}:{
-  kind:BoardKind;ids:string[];name?:string;onClose:()=>void;onArchived:()=>void;
-}) {
-  const {run,pending,error}=useWorkMutation();
-  const descriptionId=useId();
-  const noun=ids.length===1 ? (kind==="tasks"?"task":"project") : kind;
-  async function archive() {
-    if(await run({type:"archiveRows",board:kind,ids,archived:true},"Archived")) onArchived();
-  }
-  return <Modal className="bd-archive-confirm" busy={pending} descriptionId={descriptionId} onClose={onClose}
-    title={<><span className="bd-archive-icon"><Icon icon={faBoxArchive}/></span>Archive {ids.length} {noun}?</>}>
-    <div id={descriptionId}>
-      <p>{name ? <strong>“{name}”</strong> : "The selected "+noun}
-        {kind==="projects" ? (ids.length===1 ? " and its tasks" : " and their tasks") : ""} will be hidden from active boards.</p>
-      <p>Restore {ids.length===1?"it":"them"} from <strong>Board menu → Archived {kind}</strong>.</p>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <footer>
-      <button type="button" autoFocus disabled={pending} onClick={onClose}>Cancel</button>
-      <button type="button" className="bd-primary" disabled={pending} onClick={archive}>{pending?"Archiving…":"Archive"}</button>
-    </footer>
-  </Modal>;
 }
 
 export function Board({kind}:{kind:BoardKind}) {
@@ -71,7 +48,7 @@ export function Board({kind}:{kind:BoardKind}) {
   const [after,setAfter]=useState<string>();
   const [formula,setFormula]=useState<BoardColumn>();
   const [selection,select]=useState<string[]>([]);
-  const [archiveIds,setArchiveIds]=useState<string[]>();
+  const [confirmation,setConfirmation]=useState<RowAction>();
   const key="castle.views.v1."+mode+"."+employee.id+"."+kind;
   const [prefs,setPrefs]=useState(()=>readPreferences(key));
   const [viewIndex,switchTo]=useState(-1);
@@ -136,7 +113,8 @@ export function Board({kind}:{kind:BoardKind}) {
     return value;
   }
   const filtered=selectRows(all,settings,fields,display);
-  const selected=filtered.filter(r=>selection.includes(r.id)).map(r=>r.id);
+  const selectionIds=new Set(selection);
+  const selected=filtered.filter(r=>selectionIds.has(r.id)).map(r=>r.id);
   const create=(values:Record<string,string>={})=>{
     const next={priority:settings.priority,person:settings.person,project:settings.project,status:settings.status,...values};
     if(role==="Employee" && ["Done","In Review"].includes(next.status))next.status="To Do";
@@ -184,9 +162,13 @@ export function Board({kind}:{kind:BoardKind}) {
       notify(additions.map(c=>c.name).join(" + ")+" added to "+title);
     }
   }
-  async function bulk(action:"duplicate"|"archive",ids:string[]){
+  async function bulk(action:"duplicate"|"archive"|"delete",ids:string[]){
     if(action==="archive"){
-      setArchiveIds(ids);
+      setConfirmation({action,kind,ids});
+      return;
+    }
+    if(action==="delete"){
+      if(tasks && role!=="Employee")setConfirmation({action,kind:"tasks",ids});
       return;
     }
     if(await run({type:"duplicateRows",board:kind,ids},"Duplicated"))select([]);
@@ -299,6 +281,8 @@ export function Board({kind}:{kind:BoardKind}) {
           </label>}
           <button onClick={()=>{dismiss();setPanel("moveGroup");}}><Icon icon={faPlus}/>Move to new group</button>
         </div>}</Menu>
+        {tasks && role!=="Employee" && <button className="bd-delete" disabled={pending} aria-haspopup="dialog"
+          onClick={()=>void bulk("delete",selected)}><Icon icon={faTrash}/>Delete</button>}
       </div>
       <button onClick={()=>select([])} aria-label="Clear selection" title="Clear selection"><Icon icon={faXmark}/></button>
     </div>}
@@ -322,9 +306,8 @@ export function Board({kind}:{kind:BoardKind}) {
         close();
       }
     }}/>}
-    {archiveIds && <ArchiveConfirmation kind={kind} ids={archiveIds}
-      name={archiveIds.length===1?all.find(row=>row.id===archiveIds[0])?.name:undefined}
-      onClose={()=>setArchiveIds(undefined)} onArchived={()=>{setArchiveIds(undefined);select([]);}}/>}
+    {confirmation && <RowConfirmation target={confirmation} rows={all}
+      onClose={()=>setConfirmation(undefined)} onSaved={()=>{setConfirmation(undefined);select([]);}}/>}
     {panel==="archive" && <Modal title={"Archived "+kind} onClose={close}>
       {!archived.length && <p>No archived {kind}.</p>}
       {archived.map(row=><div className="bd-between" key={row.id}>{row.name}<button className="bd-tool" disabled={pending} onClick={()=>void run({type:"archiveRows",board:kind,ids:[row.id],archived:false},"Restored")}>Restore</button></div>)}

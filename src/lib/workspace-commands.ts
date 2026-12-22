@@ -5,6 +5,8 @@ import {
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeColumnType } from "./change-column-type";
+import { removeTasks } from "./delete-tasks";
+import { defaultMemberTeam } from "./teams";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
@@ -46,7 +48,7 @@ export function acceptVerifiedInvitation(previous: Workspace, invitationId: stri
   }
   const person: Employee = {
     id: crypto.randomUUID(), name: invite.name, email: invite.email, role: invite.role, title: invite.role,
-    team: state.settings.teamName, initials: initials(invite.name), color: "#dce9dd",
+    team: invite.team ?? defaultMemberTeam(state.settings.teamName), initials: initials(invite.name), color: "#dce9dd",
   };
   if (invite.projectId) {
     const project = required(state.projects.find(p => p.id === invite.projectId), "Project");
@@ -150,7 +152,11 @@ export function applyChange(
     if (changes.length) log(`Automation updated ${changes.join(", ")} on “${task?.title ?? project.name}”.`, project.id, task);
   };
 
-  if (command.type === "inviteUser") {
+  if (command.type === "setMemberTeam") {
+    permit(actor.role === "Administrator");
+    const member = required(state.employees.find(person => person.id === command.employeeId), "Workspace member");
+    member.team = command.team;
+  } else if (command.type === "inviteUser") {
     permit(actor.role === "Administrator");
     const input = command.input;
     if (input.projectId) projectFor(input.projectId);
@@ -158,7 +164,8 @@ export function applyChange(
         state.invitations.some(i => i.email === input.email && i.status === "Pending")) {
       throw new CastleError("This email already has access or a pending invitation.", "DUPLICATE_EMAIL", 409);
     }
-    state.invitations.unshift({ ...input, id: uid(), createdAt: now, status: "Pending" });
+    const team = input.team ?? defaultMemberTeam(state.settings.teamName);
+    state.invitations.unshift({ ...input, team, id: uid(), createdAt: now, status: "Pending" });
   } else if (command.type === "revokeInvitation") {
     permit(actor.role === "Administrator");
     pendingInvitation(state, command.invitationId).status = "Revoked";
@@ -284,6 +291,21 @@ export function applyChange(
           }
         }
       }
+    }
+  } else if (command.type === "deleteTasks") {
+    permit(actor.role !== "Employee");
+    const tasks = new Map(state.tasks.map(task => [task.id, task]));
+    const counts = new Map<string, number>();
+    for (const id of command.ids) {
+      const task = required(tasks.get(id), "Task");
+      if (!counts.has(task.projectId)) permit(projectAccess(actor, projectFor(task.projectId)));
+      if (task.archived) throw new CastleError("Restore this task before deleting it.", "ARCHIVED", 409);
+      counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
+    }
+    removeTasks(state, new Set(command.ids));
+    // Project activity is visible to more people than an individual task.
+    for (const [projectId, count] of counts) {
+      log("Deleted " + count + (count === 1 ? " task." : " tasks."), projectId);
     }
   } else if (command.type === "createTask") {
     validateAssignment(command.input);

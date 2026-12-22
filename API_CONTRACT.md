@@ -76,6 +76,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 
 | type | Command fields | Expected action |
 | --- | --- | --- |
+| setMemberTeam | employeeId, team | Administrators can assign an existing member to a team or choose Unassigned. Preserve their role and project memberships. |
 | createProject | input: ProjectInput, groupId?, cells? | Validate membership and create the project, owner notification and activity entry. |
 | updateProject | projectId, input: Partial<ProjectInput> | Apply only supplied fields. Retain membership for owners and anyone assigned to a task. |
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the project and assignee. Create the task, subtasks, assignment notification and activity entry. |
@@ -90,6 +91,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | moveBoardRows | board, ids: string[], groupId?, beforeId? | Insert rows before the specified row or append. An empty groupId clears membership and omitting it preserves membership. |
 | archiveRows | board, ids: string[], archived: boolean | Archive or restore the selection. Keep its history and custom cells. Archiving a project also hides its tasks until the project is restored. |
 | duplicateRows | board, ids: string[] | Copy rows, manual groups and custom cells with fresh IDs and a To Do status. Task copies restart their checklists. Project copies start with empty task lists. |
+| deleteTasks | ids: string[] | Permanently delete a nonempty list of distinct active task IDs. Require an administrator or a manager with access to every affected project. Reject the whole batch if any task is missing, archived or inaccessible. Remove task-specific updates, notifications, activity, board references and unshared files. Record a deletion count per project. |
 | toggleSubtask | taskId, subtaskId | Toggle the subtask completion state. |
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
 | submitTask | taskId, note, attachment?: string | Add a submission, transition to In Review and alert the reviewer. |
@@ -104,6 +106,39 @@ Send the discriminator in a string field named `type`. The body also contains th
 | updateSettings | input: Partial<Settings> | Change personal profile and preferences. Organization settings are restricted to administrators. |
 
 Server commands must run transactionally, including validation, state transitions, activity and notifications. The UI does not automatically retry mutations. Reconcile a timed-out mutation by reloading the workspace before resubmitting it. New integrations should add idempotency keys before enabling mutation retries.
+
+## Listing onboarding
+
+The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migration `003_listing_onboarding.sql`. Demo mode uses browser storage.
+
+The server checks the current employee on every request. Administrators and members of **Listing Onboarding Team** share all records. The assignee tracks responsibility. Assignment to a property or project alone grants no access. A team change takes effect on the next request even for an existing session.
+
+| type | Request fields | Result |
+| --- | --- | --- |
+| list | view, filter, today, page, sort, search, assigneeId, stage | Eligible people, global counts, matched counts by stage and a page of results. Table pages start at 1 and contain up to 20 records. Pipeline returns up to 8 per stage. |
+| detail | id, before? | Listing, up to 20 newest events and a more flag. Pass the oldest returned event ID as before for the next page. |
+| create | input | New listing and creation event. Require a name and full address. |
+| update | id, version, input | Replace editable fields and increment the version. Require all launch checks, a current assignee and no blocker for Live. |
+| archive | id, version, archived | Archive or restore the listing and increment the version. Archived records are read-only until restored. |
+| log | id, kind, text | Append a Note, Call, Email or Meeting without overwriting fields or changing the edit version. |
+
+Use the strict request and response schemas in `src/lib/onboarding.ts`. Dates use YYYY-MM-DD and an empty string represents an unset date. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
+
+Writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
+
+### Listing attachments
+
+Apply `004_listing_files.sql` before deploying. The first detail page and successful writes include a `files` array with each attachment's `id`, `name`, byte `size`, `actorId`, `actorName` and `createdAt`. Older activity pages return an empty files array. Keep file metadata and bytes out of workspace snapshots and listing searches.
+
+Use the same session and onboarding membership checks on every request to `/api/onboarding/files`. Both write methods require the same origin and `X-Castle-Request: workspace` header as other onboarding writes.
+
+| Method | Request | Result |
+| --- | --- | --- |
+| POST | Multipart form with one JSON string field `command` and repeated file parts named `files`. Use the existing create or update command, or `{"type":"attach","id":"listing-id"}`. | Commit listing changes, 1 to 20 nonempty files totaling at most 4 MiB and history together. Return the updated detail. |
+| GET | Supply `id` and `fileId` in the query string. | Return the matching file as a private, uncached download, including for archived listings. |
+| DELETE | Send JSON with `id` and `fileId`. | Permanently remove one file from the specified active listing, record the removal and return the updated detail. |
+
+File-only changes update the activity timestamp and preserve the listing edit version. Archived listings reject all file changes. The server generates identifiers and uploader metadata. An attachment ID from a different listing cannot be used to retrieve or remove a file.
 
 ## Mistake Board
 
@@ -144,6 +179,6 @@ With no configuration the read route creates synthetic employees, projects and d
 
 ## Workspace invitations
 
-The workspace response supports an `invitations` array. Each entry includes `id`, `name`, `email`, `role` (Employee or Manager), optional `projectId`, `createdAt`, and `status` (Pending, Accepted, or Revoked). Older responses default to an empty array. The frontend sends `inviteUser` with an `input` object and sends `revokeInvitation` or `acceptInvitation` with an `invitationId` through the existing command interface.
+The workspace response supports an `invitations` array. Each entry includes `id`, `name`, `email`, `role` (Employee or Manager), optional `projectId` and `team`, `createdAt`, and `status` (Pending, Accepted, or Revoked). Older responses default to an empty array. An administrator can supply the team when inviting a member. Invitations without a team cannot inherit onboarding access from the organization name. The frontend sends `inviteUser` with an `input` object and sends `revokeInvitation` or `acceptInvitation` with an `invitationId` through the existing command interface.
 
 The local demo simulates the recipient in the same browser. The built-in backend uses the link exchange documented above. An external provider implementing email delivery must authenticate the administrator, validate a single-use expiring token and recipient identity, create the membership and session atomically, and enforce access on every request.

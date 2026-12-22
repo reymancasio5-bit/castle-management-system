@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { columnTypes } from "./column-kinds";
+import { canonicalTeam } from "./teams";
 
 export const roles = ["Administrator", "Manager", "Employee"] as const;
 export const priorities = ["Low", "Medium", "High"] as const;
@@ -16,9 +17,10 @@ const body = z.string().trim().min(1, "Enter a message").max(8000);
 const timestamp = z.string().datetime({ offset: true });
 const date = z.string().date("Choose a valid date");
 const filename = z.string().trim().min(1).max(255);
+const memberTeam = title.transform(canonicalTeam);
 const invitationInput = z.object({
   name: title, email: z.string().trim().email().toLowerCase(),
-  role: z.enum(["Manager", "Employee"]), projectId: id.optional(),
+  role: z.enum(["Manager", "Employee"]), projectId: id.optional(), team: memberTeam.optional(),
 });
 const invitationSchema = invitationInput.extend({
   id, createdAt: timestamp, status: z.enum(["Pending", "Accepted", "Revoked"]),
@@ -179,6 +181,7 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 const demoIdentity = { demoActorId: id.optional() };
 const updateTarget = { board: boardName, rowId: boardKey, ...demoIdentity };
 export const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("setMemberTeam"), employeeId: id, team: memberTeam }).strict(),
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
   z.object({ type: z.literal("acceptInvitation"), invitationId: id }).strict(),
@@ -193,6 +196,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("moveBoardRows"), board: boardName, ids: rowIds.min(1), groupId: z.union([boardKey, z.literal("")]).optional(), beforeId: boardKey.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("archiveRows"), board: boardName, ids: rowIds.min(1), archived: z.boolean(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("duplicateRows"), board: boardName, ids: rowIds.min(1), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("deleteTasks"), ids: rowIds.min(1), ...demoIdentity }).strict(),
   z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("toggleSubtask"), taskId: id, subtaskId: id, ...demoIdentity }).strict(),

@@ -7,34 +7,13 @@ import { CastleError, commandSchema, type Command, type Workspace } from "../dom
 import { boundedBody, headers, requireMutation } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
 import { readAttachments } from "../workspace-lists";
+import { links, unlinkedFiles } from "../file-links";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { sessionViewer } from "./auth";
 
 const uploadLimit = 10 * 1024 * 1024;
 type Update = Extract<Command, { type: "postUpdate" }>;
 type Upload = { key: string; name: string; file: File };
-
-function links(state: Workspace) {
-  const keys = new Set<string>();
-  for (const board of Object.values(state.boards)) {
-    // Saved Files variants must survive cleanup. Scoped responses only contain
-    // cells for active columns, so inactive files still cannot be downloaded.
-    const columns = [...board.columns,...Object.values(board.variants ?? {}).flat()];
-    const ids = new Set(columns.filter(c => c.type === "files").map(c => c.id));
-    for (const row of Object.values(board.cells)) {
-      for (const [id, value] of Object.entries(row)) {
-        if (ids.has(id)) for (const file of readAttachments(value)) keys.add(file.key);
-      }
-    }
-  }
-  for (const item of [...state.tasks, ...state.threads]) {
-    for (const file of item.attachments) if (file.downloadable) keys.add(file.id);
-    for (const comment of item.comments) {
-      for (const file of comment.attachments ?? []) if (file.downloadable) keys.add(file.id);
-    }
-  }
-  return keys;
-}
 
 // The ordinary JSON endpoint can unlink existing files. Only the upload
 // endpoint may introduce new keys, even if a caller knows a private file ID.
@@ -58,9 +37,7 @@ export function validateFileCommand(state: Workspace, command: Command) {
 }
 
 export async function removeUnlinkedFiles(db: PoolClient, previous: Workspace, next: Workspace) {
-  // Compare full states to retain files referenced by copies or archived rows.
-  const kept = links(next);
-  const removed = [...links(previous)].filter(key => !kept.has(key));
+  const removed = unlinkedFiles(previous, next);
   if (removed.length) await db.query("DELETE FROM board_files WHERE id = ANY($1::uuid[])", [removed]);
 }
 
@@ -147,10 +124,14 @@ export async function downloadFile(request: NextRequest, cookie: string) {
     const result = await db.query("SELECT filename, contents FROM board_files WHERE id = $1", [key]);
     const file = result.rows[0];
     if (!file) throw missing;
-    const name = encodeURIComponent(file.filename).replaceAll("'", "%27");
-    return new Response(file.contents, { headers: {
-      ...headers, "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''" + name,
-      "Content-Security-Policy": "sandbox", "Cross-Origin-Resource-Policy": "same-origin",
-    } });
+    return attachmentResponse(file.filename, file.contents);
   });
+}
+
+export function attachmentResponse(filename: string, contents: BodyInit) {
+  const name = encodeURIComponent(filename).replace(/['()*]/g, char => "%" + char.charCodeAt(0).toString(16));
+  return new Response(contents, { headers: {
+    ...headers, "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''" + name,
+    "Content-Security-Policy": "sandbox", "Cross-Origin-Resource-Policy": "same-origin",
+  } });
 }

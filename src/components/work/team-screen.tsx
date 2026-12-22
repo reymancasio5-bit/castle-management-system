@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowUpRight, Mail, Pencil, Search } from "lucide-react";
 import type { Employee } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
+import { MemberTeamEditor } from "../operations/access";
 import { TaskForm } from "./task-form";
 import { Avatar, Drawer, Empty, FilterSelect, PageHeading, TaskRows } from "./elements";
 import { accessibleProjects, isOverdue, visibleTasks } from "./work-logic";
@@ -28,6 +29,10 @@ export function PersonPanel({ person, onClose }: { person: Employee; onClose: ()
       <div><strong>{open.filter(t => isOverdue(t)).length}</strong><small>Overdue</small></div>
     </div>
     <p className="cw-muted">{open.reduce((sum,t) => sum + t.effort, 0)}h estimated · {memberships.map(p => p.name).join(", ") || "No shared projects"}</p>
+    {role === "Administrator" && <section className="cw-section">
+      <h3>Team assignment</h3>
+      <MemberTeamEditor key={person.team} person={person} />
+    </section>}
     <section className="cw-section">
       <div className="cw-between"><h3>Current tasks</h3>
         {!!projects.length && <button className="cw-btn cw-primary cw-small" onClick={() => setCreating(true)}>Assign task</button>}
@@ -46,10 +51,11 @@ export function TeamScreen() {
   const assigned = visibleTasks(workspace.tasks, workspace.projects, role, employee.id);
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
-  const [selected, setSelected] = useState<Employee | null>(null);
+  const [selectedId, setSelected] = useState("");
+  const selected = workspace.employees.find(person => person.id === selectedId);
   const teams = [...new Set(workspace.employees.map(person => person.team))].sort();
   const filtered = workspace.employees.filter(person => (!team || person.team === team) && (person.name + " " + person.title).toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="cw-ui cw-screen"><PageHeading label="People" title="Team directory" description="Find teammates and see the work on their desks."/><div className="cw-surface"><div className="cw-bar"><h2>People <span className="cw-count">{workspace.employees.length}</span></h2></div><div className="cw-search-line"><label className="cw-search"><Search size={17}/><input aria-label="Search employees" placeholder="Search by name or title…" value={search} onChange={e => setSearch(e.target.value)}/></label><FilterSelect label="Team" all="All teams" value={team} onChange={setTeam} options={teams}/></div>
-    {filtered.length ? <div className="cw-people-grid">{filtered.map(person => { const tasks = assigned.filter(t => t.assigneeId === person.id && t.status !== "Done"); return <button key={person.id} className="cw-person-card" onClick={() => setSelected(person)}><span className="cw-between"><Avatar person={person}/><ArrowUpRight size={16}/></span><strong>{person.name}</strong><span>{person.title}</span><small>{person.team}</small><span className="cw-person-stats">{tasks.length} visible open · {tasks.reduce((sum,t) => sum + t.effort, 0)}h estimated</span></button>; })}</div> : <Empty title="No matching teammates" message="Try another name, title, or team."/>}
-  </div>{selected && <PersonPanel person={selected} onClose={() => setSelected(null)}/>}</section>;
+    {filtered.length ? <div className="cw-people-grid">{filtered.map(person => { const tasks = assigned.filter(t => t.assigneeId === person.id && t.status !== "Done"); return <button key={person.id} className="cw-person-card" onClick={() => setSelected(person.id)}><span className="cw-between"><Avatar person={person}/><ArrowUpRight size={16}/></span><strong>{person.name}</strong><span>{person.title}</span><small>{person.team}</small><span className="cw-person-stats">{tasks.length} visible open · {tasks.reduce((sum,t) => sum + t.effort, 0)}h estimated</span></button>; })}</div> : <Empty title="No matching teammates" message="Try another name, title, or team."/>}
+  </div>{selected && <PersonPanel person={selected} onClose={() => setSelected("")}/>}</section>;
 }

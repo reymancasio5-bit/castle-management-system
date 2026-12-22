@@ -2,29 +2,13 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCastle } from "@/components/castle-context";
-import { CastleError, commandSchema, errorEnvelope, workspaceEnvelope, type Attachment, type BoardName, type Command } from "./domain";
+import { browserFiles } from "./browser-files";
+import { CastleError, commandSchema, workspaceEnvelope, type Attachment, type BoardName, type Command } from "./domain";
+import { downloadBlob, requestFile } from "./file-transfer";
 
 type Update = Extract<Command, { type: "postUpdate" }>;
 type Target = Update | { type: "board"; board: BoardName; rowId: string; columnId: string };
 type SaveLocal = (files: Attachment[]) => void | Promise<void>;
-
-// Keep the original board database so existing browser-only attachments still open.
-async function browserFiles<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("castle-board-files", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("files");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction("files", mode);
-      const request = operation(tx.objectStore("files"));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally { db.close(); }
-}
 
 async function saveBrowserFiles(files: File[], saveLocal: SaveLocal) {
   const createdAt = new Date().toISOString();
@@ -44,19 +28,6 @@ async function saveBrowserFiles(files: File[], saveLocal: SaveLocal) {
     await browserFiles("readwrite", store => added.map(item => store.delete(item.id))[0]).catch(() => {});
     throw error;
   }
-}
-
-async function requestFile(url: string, body?: FormData) {
-  const response = await fetch(url, {
-    method: body ? "POST" : "GET", body, credentials: "same-origin", cache: "no-store", redirect: "error",
-    headers: { "X-Castle-Request": "workspace" },
-  });
-  if (!response.ok) {
-    const result = errorEnvelope.safeParse(await response.json().catch(() => null));
-    if (response.status === 401) window.location.reload();
-    throw new CastleError(result.data?.error.message ?? "Castle could not complete the file request.");
-  }
-  return response;
 }
 
 async function saveServerFiles({ target, files }: { target: Target; files: File[] }) {
@@ -113,11 +84,7 @@ export function useFileTransfer() {
         ? await (await requestFile("/api/board-files?key=" + encodeURIComponent(id))).blob()
         : await browserFiles("readonly", store => store.get(id));
       if (!(file instanceof Blob)) throw new CastleError("This file isn’t available in this browser.");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(file);
-      link.download = name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      downloadBlob(file, name);
     } catch (err) {
       if (err instanceof CastleError) throw err;
       throw new CastleError("Could not open this file.");

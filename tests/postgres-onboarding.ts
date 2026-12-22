@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import type { Command, Workspace } from "../src/lib/domain";
+import { detailSchema, emptyListing, resultsSchema, type ListingQuery, type ListingRequest } from "../src/lib/onboarding";
+import { ONBOARDING_TEAM } from "../src/lib/teams";
+
+type Upload = Extract<ListingRequest, { type: "create" | "update" }> | { type: "attach"; id: string };
+function fileRequests(origin: string) {
+  const url = origin + "/api/onboarding/files";
+  const headers = (cookie: string) => ({ origin, cookie, "X-Castle-Request": "workspace" });
+  return {
+    upload(cookie: string, command: Upload, files: File[], overrides = {}) {
+      const body = new FormData();
+      body.set("command", JSON.stringify(command));
+      for (const file of files) body.append("files", file);
+      return fetch(url, { method: "POST", body, headers: { ...headers(cookie), ...overrides }, redirect: "error" });
+    },
+    remove(cookie: string, id: string, fileId: string, overrides = {}) {
+      return fetch(url, {
+        method: "DELETE", body: JSON.stringify({ id, fileId }), redirect: "error",
+        headers: { ...headers(cookie), "Content-Type": "application/json", ...overrides },
+      });
+    },
+    download(cookie: string, id: string, fileId: string) {
+      return fetch(url + "?" + new URLSearchParams({ id, fileId }), {
+        headers: { cookie }, redirect: "error", cache: "no-store",
+      });
+    },
+  };
+}
+
+async function fileResult(response: Response) {
+  assert.equal(response.status, 200, `Listing file change returned HTTP ${response.status}`);
+  assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
+  return detailSchema.parse(await response.json());
+}
+
+async function invalidUpload(response: Response) {
+  assert([400, 413, 422].includes(response.status), `Expected invalid upload rejection, got HTTP ${response.status}`);
+  await response.body?.cancel();
+}
+
+async function checkBytes(response: Response, file: File) {
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
+  assert.match(response.headers.get("content-type") ?? "", /^application\/octet-stream/i);
+  assert.match(response.headers.get("content-disposition") ?? "", /^attachment\b/i);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array(await file.arrayBuffer()));
+}
+
+// Called only after the disposable integration server has passed the setup and session checks.
+export async function verifyOnboarding({ origin, admin, member, ownerId, visible, workspace, rejected }: {
+  origin: string; admin: string; member: string; ownerId: string; visible: Workspace;
+  workspace: (cookie: string, command?: Command) => Promise<Workspace>;
+  rejected: (response: Response, status: number, code?: string) => Promise<void>;
+}) {
+  const employee = visible.employees.find(person => person.id === visible.viewerId)!;
+  const assign = (team: string) => ({ type: "setMemberTeam", employeeId: employee.id, team } as const);
+  const query: ListingQuery = {
+    type: "list", view: "table", filter: "all", today: "2030-04-10", page: 1,
+    sort: "recent", search: "", assigneeId: "", stage: "",
+  };
+  const post = (cookie: string, body: ListingRequest | ReturnType<typeof assign>, headers = {}) =>
+    fetch(origin + (body.type === "setMemberTeam" ? "/api/commands" : "/api/onboarding"), {
+      method: "POST", redirect: "error", body: JSON.stringify(body),
+      headers: { origin, cookie, "Content-Type": "application/json", "X-Castle-Request": "workspace", ...headers },
+    });
+  async function ok(cookie: string, body: ListingRequest) {
+    const response = await post(cookie, body);
+    assert.equal(response.status, 200, `Onboarding ${body.type} returned HTTP ${response.status}`);
+    assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
+    return response.json();
+  }
+  const list = async (cookie: string, overrides: Partial<ListingQuery> = {}) =>
+    resultsSchema.parse(await ok(cookie, { ...query, ...overrides }));
+  const detail = async (cookie: string, body: Exclude<ListingRequest, ListingQuery>) =>
+    detailSchema.parse(await ok(cookie, body));
+
+  await rejected(await post("", query), 401, "SIGN_IN_REQUIRED");
+  await rejected(await post(admin, query, { origin: "https://other.example" }), 403, "CSRF_REJECTED");
+  await rejected(await post(admin, query, { "X-Castle-Request": "" }), 403, "CSRF_REJECTED");
+  await rejected(await post(member, assign(ONBOARDING_TEAM)), 403, "FORBIDDEN");
+  await rejected(await post(member, query), 403, "FORBIDDEN");
+  const initial = await list(admin);
+  assert.deepEqual(initial.people.map(person => person.id), [ownerId]);
+  assert.equal(initial.counts.all, 0);
+
+  const input = {
+    ...emptyListing(employee.id), name: "Garden suite", address: "41 Maple Lane, Unit 2",
+    contactEmail: "property-owner@example.org", followUp: query.today,
+  };
+  const create = { type: "create", input } as const;
+  await rejected(await post(admin, create), 400, "INVALID_ASSIGNEE");
+  await rejected(await post(member, create), 403, "FORBIDDEN");
+  const { upload, remove, download } = fileRequests(origin);
+  const photo = new File([new Uint8Array([0, 10, 13, 97, 128, 255])], "Garden evidence.bin");
+  const note = new File(["Private onboarding document contents"], "Owner agreement.txt");
+  const empty = new File([], "empty.txt");
+  await rejected(await upload(member, create, [photo]), 403, "FORBIDDEN");
+  let id: string, fileId: string;
+  const granted = await workspace(admin, assign(ONBOARDING_TEAM));
+  try {
+    assert.equal(granted.employees.find(person => person.id === employee.id)?.role, "Employee");
+    assert.deepEqual((await list(member)).people.map(person => person.id), [ownerId, employee.id]);
+    const created = await detail(member, create);
+    id = created.listing.id;
+    assert.equal(created.events[0].actorId, employee.id);
+    assert.equal(created.listing.version, 1);
+    await rejected(await post(admin, { type: "create", input: { ...input, address: "41  MAPLE Lane, Unit 2" } }),
+      409, "DUPLICATE_ADDRESS");
+    const update = { type: "update", id, version: 1, input: {
+      ...input, stage: "Review", blocker: "Owner approval", checklist: ["agreement"],
+    } } satisfies ListingRequest;
+    const updated = await detail(admin, update);
+    assert.equal(updated.listing.version, 2);
+    await rejected(await post(member, update), 409, "STALE_LISTING");
+    const logged = await detail(member, { type: "log", id, kind: "Call", text: "Owner confirmed availability." });
+    assert.equal(logged.events[0].actorId, employee.id);
+    const saved = await detail(admin, { type: "detail", id });
+    assert.deepEqual(saved.events.map(event => event.kind), ["Call", "Activity", "Activity"]);
+    assert.deepEqual(saved.listing.checklist, ["agreement"]);
+    const filtered = await list(member, {
+      view: "pipeline", filter: "due", stage: "Review", assigneeId: employee.id, search: "PROPERTY-OWNER", sort: "followUp",
+    });
+    assert.equal(filtered.counts.blocked, 1);
+    assert.equal(filtered.byStage.Review, 1);
+    assert.deepEqual(filtered.listings.map(item => item.id), [id]);
+    assert.equal((await list(member, { assigneeId: ownerId })).listings.length, 0);
+    assert.equal((await list(member, { search: "not a match" })).listings.length, 0);
+
+    const attach = { type: "attach", id } as const;
+    await rejected(await upload(member, attach, [photo], { origin: "https://other.example" }), 403, "CSRF_REJECTED");
+    await invalidUpload(await upload(member, attach, []));
+    await invalidUpload(await upload(member, attach, Array.from({ length: 21 }, () => photo)));
+    await invalidUpload(await upload(member, attach, [new File([new Uint8Array(4 * 1024 * 1024)], "large.bin"), photo]));
+    const attached = await fileResult(await upload(member, attach, [photo, note]));
+    assert.equal(attached.listing.version, saved.listing.version);
+    assert.equal(attached.files.length, 2);
+    const evidence = attached.files.find(file => file.name === photo.name)!;
+    fileId = evidence.id;
+    assert.equal(evidence.size, photo.size);
+    assert.equal(evidence.actorId, employee.id);
+    assert.equal(evidence.actorName, employee.name);
+    assert.equal(attached.events[0].kind, "Activity");
+    assert.equal(attached.events[0].actorId, employee.id);
+    assert.notEqual(attached.events[0].id, saved.events[0].id);
+    await checkBytes(await download(admin, id, fileId), photo);
+    await rejected(await download("", id, fileId), 401);
+    await rejected(await fetch(origin + "/api/board-files?key=" + fileId,
+      { headers: { cookie: admin }, redirect: "error" }), 404, "NOT_FOUND");
+    await rejected(await remove(admin, id, fileId, { "X-Castle-Request": "" }), 403, "CSRF_REJECTED");
+    const noteId = attached.files.find(file => file.name === note.name)!.id;
+    const removed = await fileResult(await remove(admin, id, noteId));
+    assert.equal(removed.listing.version, saved.listing.version);
+    assert.deepEqual(removed.files, [evidence]);
+    assert.equal(removed.events[0].kind, "Activity");
+    assert.equal(removed.events[0].actorId, ownerId);
+    assert.notEqual(removed.events[0].id, attached.events[0].id);
+    await rejected(await download(member, id, noteId), 404, "NOT_FOUND");
+
+    const archived = await detail(admin, { type: "archive", id, archived: true, version: saved.listing.version });
+    assert.equal((await list(member)).listings.length, 0);
+    assert.equal((await list(admin, { filter: "archived" })).listings[0].id, id);
+    await rejected(await post(member, { type: "log", id, kind: "Note", text: "Closed" }), 409, "ARCHIVED");
+    await checkBytes(await download(member, id, fileId), photo);
+    await rejected(await upload(member, attach, [note]), 409, "ARCHIVED");
+    await rejected(await remove(admin, id, fileId), 409, "ARCHIVED");
+    const restored = await detail(admin, { type: "archive", id, archived: false, version: archived.listing.version });
+    assert.equal(restored.listing.archived, false);
+    assert.deepEqual(restored.files, [evidence]);
+
+    // An invalid part must leave neither a new listing nor a partial edit.
+    const other = { ...input, assigneeId: ownerId, address: "41 Maple Lane, Unit 3", name: "Upper suite" };
+    const withFiles = { type: "create", input: other } as const;
+    await invalidUpload(await upload(admin, withFiles, [note, empty]));
+    assert.equal((await list(admin, { search: other.name })).listings.length, 0);
+    const second = await fileResult(await upload(admin, withFiles, [note]));
+    const otherId = second.listing.id;
+    assert.equal(second.files.length, 1);
+    await checkBytes(await download(member, otherId, second.files[0].id), note);
+    await rejected(await download(admin, otherId, fileId), 404, "NOT_FOUND");
+    await rejected(await remove(member, otherId, fileId), 404, "NOT_FOUND");
+    const edit = { type: "update", id: otherId, version: second.listing.version, input: { ...other, bedrooms: 2 } } as const;
+    await invalidUpload(await upload(member, edit, [photo, empty]));
+    const readOther = () => detail(admin, { type: "detail", id: otherId });
+    assert.deepEqual(await readOther(), second);
+    const edited = await fileResult(await upload(member, edit, [photo]));
+    assert.equal(edited.listing.bedrooms, 2);
+    assert.equal(edited.listing.version, second.listing.version + 1);
+    assert.equal(edited.files.length, 2);
+    assert(edited.files.some(file => file.id === second.files[0].id));
+    await checkBytes(await download(admin, otherId, edited.files.find(file => file.name === photo.name)!.id), photo);
+    await rejected(await upload(member, edit, [note]), 409, "STALE_LISTING");
+    assert.deepEqual(await readOther(), edited);
+    const plain = await detail(admin, { ...edit, version: edited.listing.version, input: { ...other, bedrooms: 3 } });
+    assert.deepEqual(plain.files, edited.files);
+    await checkBytes(await download(member, otherId, second.files[0].id), note);
+    const summary = JSON.stringify(await ok(member, query));
+    assert(![fileId, photo.name, note.name, await note.text()].some(value => summary.includes(value)),
+      "File details leaked into the listings page");
+  } finally {
+    await workspace(admin, assign(employee.team));
+  }
+
+  await rejected(await post(member, query), 403, "FORBIDDEN");
+  await rejected(await post(member, { type: "detail", id }), 403, "FORBIDDEN");
+  await rejected(await post(member, { type: "log", id, kind: "Note", text: "No access" }), 403, "FORBIDDEN");
+  await rejected(await download(member, id, fileId), 403, "FORBIDDEN");
+  await rejected(await upload(member, { type: "attach", id }, [note]), 403, "FORBIDDEN");
+  await rejected(await remove(member, id, fileId), 403, "FORBIDDEN");
+  await checkBytes(await download(admin, id, fileId), photo);
+  assert.equal((await list(admin, { assigneeId: "unassigned" })).listings[0].id, id);
+  for (const cookie of [admin, member]) {
+    const response = await fetch(origin + "/api/workspace", { headers: { cookie }, redirect: "error" });
+    assert.equal(response.status, 200);
+    const raw = await response.text();
+    assert(![id, fileId, photo.name, note.name, await note.text(), input.contactEmail, input.address,
+      "Owner confirmed availability."].some(text => raw.includes(text)),
+      "Listing data leaked into the ordinary workspace response");
+  }
+  console.log("Listing onboarding access, filters, history, version checks, files, archiving and revocation passed.");
+}

@@ -23,7 +23,7 @@ async function check(db, test) {
   url.searchParams.set("options", "-csearch_path=" + schema);
   const port = await freePort();
   const env = {
-    ...process.env, CASTLE_DATA_MODE: "postgres", DATABASE_URL: url.href,
+    ...process.env, CASTLE_DATA_MODE: "postgres", DATABASE_URL: url.href, CASTLE_POSTGRES_TUNNEL: "",
     CASTLE_SETUP_CODE: randomBytes(24).toString("hex"),
     CASTLE_TEST_URL: "http://127.0.0.1:" + port,
   };

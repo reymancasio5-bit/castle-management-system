@@ -7,7 +7,7 @@ import { authenticate, sessionSeconds, sessionViewer } from "./auth";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { downloadFile, removeUnlinkedFiles, uploadFiles, validateFileCommand } from "./files";
 
-function sessionCookie(request: NextRequest) {
+export function sessionCookie(request: NextRequest) {
   const secure = request.nextUrl.protocol === "https:";
   const host = request.headers.get("host") ?? request.nextUrl.host;
   if (!secure && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) {
@@ -17,7 +17,7 @@ function sessionCookie(request: NextRequest) {
   return { secure, name, value: request.cookies.get(name)?.value ?? "" };
 }
 
-function databaseFailure(error: unknown) {
+export function databaseFailure(error: unknown) {
   if (error instanceof Error && !(error instanceof CastleError)) {
     const code = "code" in error ? error.code : undefined;
     if (code === "22P05" || code === "22P02" || code === "22021") {
@@ -46,8 +46,8 @@ export async function postgresWorkspace(request: NextRequest) {
       if (!command) return scopedWorkspace(state, viewerId);
       const next = applyWorkspaceCommand(state, viewerId, command);
       validateFileCommand(state, command);
-      const saved = await saveWorkspace(db, state, next);
-      if (command.type === "setBoardCell" || command.type === "setBoardColumns") {
+      const saved = await saveWorkspace(db, state, next, command.type === "deleteTasks" ? command.ids : []);
+      if (command.type === "setBoardCell" || command.type === "setBoardColumns" || command.type === "deleteTasks") {
         await removeUnlinkedFiles(db, state, saved);
       }
       if (command.type === "revokeInvitation") {

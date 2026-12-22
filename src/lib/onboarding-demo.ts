@@ -1,0 +1,197 @@
+import { z } from "zod";
+import { CastleError } from "./domain";
+import { castleApi } from "./api";
+import { browserFiles } from "./browser-files";
+import {
+  attachRequest, fileEvent, fileReference, listingFile, listingFileSchema, validateListingFiles,
+  type FileMutation, type ListingFile,
+} from "./listing-files";
+import {
+  changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema,
+  filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, pageSize, stages, teamMemberSchema,
+  type Listing, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
+} from "./onboarding";
+import { canAccessOnboarding } from "./teams";
+
+type Storage = { listings: Listing[]; history: Record<string, ListingEvent[]>; files: Record<string, ListingFile[]> };
+export const storageKey = "castle.demo-listings.v1";
+let fallback: Storage | undefined;
+
+function sample(people: TeamMember[]): Storage {
+  const now = Date.now();
+  const when = (days: number) => new Date(now + days * 86400000).toISOString();
+  const history: Storage["history"] = {};
+  const listings = [
+    ["Willow House", "18 Willow Lane, Toronto", "Maya Chen", 1, 1, "Request updated exterior photos"],
+    ["Lakeside Loft", "45 Pier Street, Hamilton", "Daniel Park", 0, 2, "Schedule the owner introduction"],
+    ["Cedar Ridge Cabin", "62 Birch Road, Muskoka", "Sam Brooks", 2, 0, "Confirm weekend rates"],
+    ["The Harbour Suite", "17 Bay Walk, Toronto", "Ava Martin", 3, 1, "Verify the booking calendar"],
+    ["Parkside Terrace", "82 Garden Way, Ottawa", "Lee Gray", 4, 2, ""],
+    ["Maple Mews", "8 Maple Crescent, Ottawa", "Grace Lewis", 2, 1, "Finish the photo gallery"],
+    ["Queen West Studio", "29 Oak Avenue, Toronto", "Tom Bell", 0, 0, "Arrange a property visit"],
+  ] as const;
+  return { history, files: {}, listings: listings.map(([name, address, contactName, stage, member, nextStep], index) => {
+    const id = "sample-" + index;
+    const person = people[member % people.length];
+    const createdAt = when(-index - 5);
+    history[id] = [{ id: "sample-event-" + index, actorId: person.id, actorName: person.name,
+      kind: "Activity", text: "Created sample listing", createdAt }];
+    return {
+      ...emptyListing(person.id), id, name, address, contactName, nextStep, stage: stages[stage],
+      contactEmail: contactName.toLowerCase().replace(" ", ".") + "@example.com", bedrooms: 2, guests: 4, bathrooms: 1,
+      propertyType: index === 0 ? "House" : index === 2 ? "Cabin" : "Apartment",
+      checklist: checklist.slice(0, [0, 2, 4, 6, 7][stage]).map(item => item.id),
+      targetDate: when(stage === 4 ? -2 : 14 - stage * 3 + index).slice(0,10),
+      followUp: stage === 4 ? "" : when([0,2,-1,1,0,3,4][index]).slice(0,10),
+      blocker: index === 2 ? "Waiting on owner approval for peak season rates" : "",
+      channels: index % 2 ? ["Airbnb"] : ["Airbnb","Vrbo"], version: 1, archived: false, createdAt, updatedAt: when(-index),
+    };
+  }) };
+}
+
+function read(people: TeamMember[]): Storage {
+  let saved;
+  try { saved = localStorage.getItem(storageKey); } catch { /* Sandboxed demo. */ }
+  if (!saved) return structuredClone(fallback ??= sample(people));
+  try {
+    const value = JSON.parse(saved) as Storage;
+    return { listings: listingSchema.array().parse(value.listings),
+      files: Object.fromEntries(Object.entries(value.files ?? {}).map(([key, files]) => [key, listingFileSchema.array().parse(files)])),
+      history: Object.fromEntries(Object.entries(value.history).map(([key, events]) => [key, eventSchema.array().parse(events)])) };
+  } catch { throw new CastleError("Could not read saved demo listings.", "DEMO_STORAGE_ERROR"); }
+}
+
+export function demoResults(listings: Listing[], people: TeamMember[], query: ListingQuery): Results {
+  const counts = Object.fromEntries(filters.map(key => [key, 0])) as Results["counts"];
+  const byStage: Results["byStage"] = {};
+  const visible = listings.filter(item => {
+    const live = item.stage === "Live";
+    const match = {
+      all: !item.archived, active: !item.archived && !live, due: !item.archived && followUpDue(item, query.today),
+      blocked: !item.archived && !!item.blocker, live: !item.archived && live, archived: item.archived,
+    };
+    for (const key of filters) if (match[key]) counts[key]++;
+    if (!match[query.filter] || (query.stage && item.stage !== query.stage)) return false;
+    if (query.assigneeId === "unassigned" ? people.some(p => p.id === item.assigneeId)
+      : query.assigneeId && item.assigneeId !== query.assigneeId) return false;
+    if (![item.name, item.address, item.contactName, item.contactPhone, item.contactEmail, item.nextStep]
+      .join(" ").toLowerCase().includes(query.search.toLowerCase())) return false;
+    byStage[item.stage] = (byStage[item.stage] ?? 0) + 1;
+    return true;
+  });
+  const dateKey = query.sort === "launch" ? "targetDate" : "followUp";
+  visible.sort((a,b) => (query.sort === "recent" ? b.updatedAt.localeCompare(a.updatedAt)
+    : query.sort === "name" ? a.name.localeCompare(b.name)
+    : (a[dateKey] || "9999").localeCompare(b[dateKey] || "9999")) || a.id.localeCompare(b.id));
+  const offset = (query.page - 1) * pageSize;
+  return { counts, byStage, people, listings: query.view === "pipeline"
+    ? stages.flatMap(stage => visible.filter(item => item.stage === stage).slice(0, laneSize))
+    : visible.slice(offset, offset + pageSize) };
+}
+
+function addressKey(address: string) { return address.trim().toLowerCase().replace(/\s+/g, " "); }
+
+async function withListings<T>(operation: (state: Storage, actor: TeamMember, people: TeamMember[]) => Promise<T>) {
+  const run = async () => {
+    const workspace = await castleApi.getWorkspace();
+    const people = workspace.employees.filter(canAccessOnboarding).map(p => teamMemberSchema.parse(p));
+    const actor = people.find(person => person.id === workspace.viewerId);
+    if (!actor) throw new CastleError("Onboarding access required.", "FORBIDDEN", 403);
+    return operation(read(people), actor, people);
+  };
+  return navigator.locks ? navigator.locks.request(storageKey, run) : run();
+}
+
+// Compound IndexedDB keys cannot overlap the board's string keys.
+const fileKey = (id: string, fileId: string) => [storageKey, id, fileId];
+const missingFile = () => new CastleError("This listing file is unavailable.", "NOT_FOUND", 404);
+const demoCommand = z.union([listingRequest, attachRequest, fileReference.extend({ type: z.literal("removeFile") })]);
+
+export async function demoListingDownload(id: string, fileId: string): Promise<Blob> {
+  return withListings(async state => {
+    if (!fileReference.safeParse({ id, fileId }).success || !state.listings.some(item => item.id === id) ||
+        !state.files[id]?.some(file => file.id === fileId)) throw missingFile();
+    const blob: unknown = await browserFiles("readonly", store => store.get(fileKey(id, fileId))).catch(() => {
+      throw new CastleError("Could not open this file in this browser.", "DEMO_STORAGE_ERROR");
+    });
+    if (!(blob instanceof Blob)) throw missingFile();
+    return blob;
+  });
+}
+
+async function save(state: Storage, id: string, files: File[], added: ListingFile[], removed?: ListingFile) {
+  const discard = (items: ListingFile[]) => browserFiles("readwrite", store =>
+    items.map(item => store.delete(fileKey(id, item.id)))[0]).catch(() => {});
+  // Save all new bytes in one transaction before publishing any references.
+  if (added.length) {
+    try {
+      await browserFiles("readwrite", store =>
+        added.map((item, index) => store.add(files[index], fileKey(id, item.id)))[0]);
+    } catch { throw new CastleError("Could not save these files. Check browser storage.", "DEMO_STORAGE_ERROR"); }
+  }
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); }
+  catch (error) {
+    if (added.length) await discard(added);
+    // Only edits without file changes can fall back to the in-memory preview.
+    if (added.length || removed || !(error instanceof DOMException && error.name === "SecurityError")) {
+      throw new CastleError("Could not save this demo listing. Check browser storage.", "DEMO_STORAGE_ERROR");
+    }
+  }
+  fallback = state;
+  // An unsuccessful edit must leave the old file intact.
+  if (removed) await discard([removed]);
+}
+
+export async function demoRequest(value: ListingRequest | FileMutation, files: File[] = []) {
+  return withListings(async (state, actor, people) => {
+    const parsed = demoCommand.safeParse(value);
+    if (!parsed.success) throw new CastleError("Invalid listing request.", "INVALID_INPUT");
+    const command = parsed.data;
+    if (!Array.isArray(files) || files.some(file => !(file instanceof File)) ||
+        (files.length && !["create", "update", "attach"].includes(command.type))) {
+      throw new CastleError("Select files to upload from this device.", "INVALID_UPLOAD");
+    }
+    if (command.type === "attach" || files.length) validateListingFiles(files);
+    if (command.type === "list") return demoResults(state.listings, people, command);
+    const previous = "id" in command ? state.listings.find(item => item.id === command.id) : undefined;
+    if (command.type === "detail") {
+      if (!previous) throw missingListing();
+      const events = state.history[previous.id];
+      const offset = command.before ? events.findIndex(event => event.id === command.before) + 1 || events.length : 0;
+      return { listing: previous, files: command.before ? [] : state.files[previous.id] ?? [],
+        events: events.slice(offset, offset + eventPageSize), more: events.length > offset + eventPageSize };
+    }
+    let listing: Listing;
+    const changes: ListingEvent[] = [];
+    if (command.type === "attach" || command.type === "removeFile") {
+      if (!previous) throw missingListing();
+      if (previous.archived) throw new CastleError("Restore this listing before changing files.", "ARCHIVED", 409);
+      listing = { ...previous };
+    } else {
+      const change = changeListing(command, previous, actor, people);
+      listing = change.listing;
+      changes.push(change.event);
+    }
+    if (!listing.archived && state.listings.some(item => item.id !== listing.id && !item.archived &&
+        addressKey(item.address) === addressKey(listing.address))) throw duplicateAddress();
+
+    const current = state.files[listing.id] ?? [];
+    const added = files.map(file => listingFile(file, actor));
+    let removed: ListingFile | undefined;
+    if (command.type === "removeFile") {
+      removed = current.find(item => item.id === command.fileId);
+      if (!removed) throw missingFile();
+      state.files[listing.id] = current.filter(item => item.id !== command.fileId);
+      changes.unshift(fileEvent("removeFile", [removed], actor));
+    } else if (added.length) {
+      state.files[listing.id] = [...added].reverse().concat(current);
+      changes.unshift(fileEvent("attach", added, actor));
+    }
+    if (command.type === "attach" || command.type === "removeFile") listing.updatedAt = changes[0].createdAt;
+    state.listings = [listing, ...state.listings.filter(item => item.id !== listing.id)];
+    const events = state.history[listing.id] ??= [];
+    events.unshift(...changes);
+    await save(state, listing.id, files, added, removed);
+    return { listing, files: state.files[listing.id] ?? [], events: events.slice(0,eventPageSize), more: events.length > eventPageSize };
+  });
+}

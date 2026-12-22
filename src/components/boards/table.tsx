@@ -57,7 +57,7 @@ interface TableProps {
   subtask:(projectId:string)=>void;
   addColumn:(after?:string)=>void;
   saveColumns:(columns:BoardColumn[])=>void;
-  bulk:(action:"duplicate"|"archive",ids:string[])=>void;
+  bulk:(action:"duplicate"|"archive"|"delete",ids:string[])=>void;
   addGroup:()=>void;
 }
 
@@ -65,6 +65,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
   const {workspace,role,notify}=useCastle();
   const {run}=useWorkMutation();
   const board=workspace.boards[kind],columns=board.columns;
+  const selectedIds=new Set(selected);
   const projectCounts = new Map<string, number>();
   if (kind === "projects") for (const thread of workspace.threads) {
     projectCounts.set(thread.projectId, (projectCounts.get(thread.projectId) ?? 0) + 1);
@@ -192,7 +193,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
         const field=columns.find(c=>c.id===groupBy);
         const color=group?.color||(field && ["priority","label","status"].includes(field.type)?labelColor(field,title):accents[groupIndex%accents.length]);
         const collapsedKey=groupBy+"-"+key;
-        const checked=items.length>0&&items.every(r=>selected.includes(r.id));
+        const checked=items.length>0&&items.every(r=>selectedIds.has(r.id));
         const allowAdd=canCreate && (manual || groupBy==="none" || editableGroup) && !(role==="Employee" && ["Done","In Review"].includes(key));
         const defaults=groupBy==="none"?{}:{[groupBy]:key};
         return <section className="bd-group" key={collapsedKey} style={{"--group":color,width:totalWidth} as CSSProperties}>
@@ -217,7 +218,14 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             <colgroup><col style={{width:38}}/>{visible.map(c=><col key={c.id} style={{width:width(c)}}/>)}<col style={{width:48}}/></colgroup>
             <thead><tr>
               <th className="bd-marker"><input type="checkbox" aria-label={"Select "+title} disabled={!items.length || !items[0]?.editable} checked={checked}
-                onChange={()=>select(checked?selected.filter(id=>!items.some(r=>r.id===id)):[...new Set([...selected,...items.map(r=>r.id)])])}/></th>
+                onChange={()=>{
+                  const next=new Set(selectedIds);
+                  for(const row of items) {
+                    if(checked)next.delete(row.id);
+                    else if(row.editable)next.add(row.id);
+                  }
+                  select([...next]);
+                }}/></th>
               {visible.map(header)}
               <th><button className="bd-tool" title="Add column" aria-label="Add column" onClick={()=>addColumn()}><Icon icon={faPlus}/></button></th>
             </tr></thead>
@@ -225,8 +233,8 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
               const count=row.task?.subtasks.length??related.filter(t=>t.values.project===row.id).length;
               const updates = row.task ? row.task.comments.filter(comment => !comment.parentId).length : projectCounts.get(row.id) ?? 0;
               return <Fragment key={row.id}>
-                <tr data-row={row.id} className={selected.includes(row.id)?"bd-selected":""} onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key,row.id)}>
-                  <td className="bd-marker"><input type="checkbox" aria-label={"Select "+row.name} checked={selected.includes(row.id)} disabled={!row.editable} onChange={()=>select(toggle(selected,row.id))}/></td>
+                <tr data-row={row.id} className={selectedIds.has(row.id)?"bd-selected":""} onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key,row.id)}>
+                  <td className="bd-marker"><input type="checkbox" aria-label={"Select "+row.name} checked={selectedIds.has(row.id)} disabled={!row.editable} onChange={()=>select(toggle(selected,row.id))}/></td>
                   {visible.map((c,i)=><td key={c.id} data-column={c.id} style={sticky(c,i)}>
                     {c.id==="name"?<div className="bd-namecell">
                       <span className="bd-grip" draggable={row.editable} onDragStart={e=>e.dataTransfer.setData("castle-row",row.id)}><Icon icon={faGripVertical}/></span>
@@ -241,6 +249,8 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                           {row.project && <button onClick={()=>{close();editProject(row);}}>Edit project</button>}
                           <button onClick={()=>{close();bulk("duplicate",[row.id]);}}>Duplicate</button>
                           {role!=="Employee" && <button onClick={()=>{close();bulk("archive",[row.id]);}}>Archive</button>}
+                          {kind==="tasks" && role!=="Employee" && <button className="bd-delete" aria-haspopup="dialog"
+                            onClick={()=>{close();bulk("delete",[row.id]);}}><Icon icon={faTrash}/>Delete</button>}
                         </>}
                       </>}</Menu>
                     </div>:<Cell row={row} column={c} rows={all} related={related} columns={columns} edit={edit} editProject={()=>editProject(row)}/>}

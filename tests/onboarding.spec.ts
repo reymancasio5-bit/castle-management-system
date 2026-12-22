@@ -1,0 +1,157 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const route = "/#castle/onboarding";
+const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
+const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
+const firstStep = "Confirm owner agreement and contact details";
+
+test("intake validates required fields and duplicate addresses without losing a draft", async ({ page }) => {
+  await page.goto(route);
+  await button(page, "New listing").click();
+  const form = dialog(page, "New listing");
+  const create = button(form, "Create listing");
+  const name = form.getByLabel("Listing name", { exact: true });
+  const address = form.getByLabel("Property address", { exact: true });
+  await create.click();
+  await expect(name).toBeFocused();
+  await name.fill("Linden House");
+  await create.click();
+  await expect(address).toBeFocused();
+  await address.fill("18 Willow Lane, Toronto");
+  await create.click();
+  await expect(form.getByRole("alert")).toContainText("An active listing already uses this address");
+  await button(form, "Cancel").click();
+  await button(dialog(page, "Discard changes?"), "Keep editing").click();
+  await expect(name).toHaveValue("Linden House");
+  await address.fill("39 Linden Lane, Toronto");
+  await create.click();
+  const detail = dialog(page, "Linden House");
+  await expect(detail).toContainText("39 Linden Lane, Toronto");
+  await expect(detail.getByLabel("Stage", { exact: true })).toHaveValue("Intake");
+  await button(detail, "Close dialog").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, "Open Linden House")).toBeVisible();
+});
+
+test("the pipeline, checklist, owner contact and activity history reflect saved changes", async ({ page }, info) => {
+  await page.goto(route);
+  await button(page, "Pipeline").click();
+  const pipeline = page.getByRole("region", { name: "Listing pipeline" });
+  await button(pipeline, "Open Lakeside Loft").click();
+  const detail = dialog(page, "Lakeside Loft");
+  const stage = detail.getByLabel("Stage", { exact: true });
+  await stage.selectOption("Live");
+  await expect(detail.getByRole("alert")).toContainText("Complete the launch checklist");
+  await expect(stage).toHaveValue("Intake");
+  await stage.selectOption("Collecting details");
+  await expect(stage).toHaveValue("Collecting details");
+  const check = detail.getByRole("checkbox", { name: firstStep });
+  await check.click();
+  await expect(check).toBeChecked();
+  await expect(detail.getByRole("progressbar")).toHaveAttribute("value", "1");
+  await button(detail, "Edit listing").click();
+  const edit = dialog(page, "Edit listing");
+  await edit.getByLabel("Contact name", { exact: true }).fill("Jordan Reed");
+  await edit.getByLabel("Email", { exact: true }).fill("jordan@example.com");
+  await edit.getByLabel("Phone", { exact: true }).fill("+1 416 555 0116");
+  await edit.getByLabel("Follow-up date").fill("2030-05-09");
+  await edit.getByLabel("Target launch").fill("2030-05-16");
+  await edit.getByLabel("Listing URL").fill("https://example.com/loft");
+  await edit.getByLabel("Next step").fill("Review the gallery with the owner");
+  await edit.getByLabel("Blocker").fill("Waiting for photos");
+  await button(edit, "Save changes").click();
+  await expect(detail).toContainText("Waiting for photos");
+  await expect(detail.getByRole("link", { name: "jordan@example.com" })).toHaveAttribute("href", "mailto:jordan@example.com");
+  await expect(detail.getByRole("link", { name: "+1 416 555 0116" })).toHaveAttribute("href", "tel:+14165550116");
+  await expect(detail.getByRole("link", { name: "Open listing" })).toHaveAttribute("href", "https://example.com/loft");
+  await page.screenshot({ path: info.outputPath("onboarding-detail.png"), animations: "disabled" });
+
+  await button(detail, "Activity").click();
+  const composer = detail.getByLabel("Activity details");
+  await expect(button(detail, "Add note")).toBeDisabled();
+  await composer.fill("Photographer booked for Friday");
+  await button(detail, "Add note").click();
+  await expect(composer).toHaveValue("");
+  await button(detail, "Call").click();
+  await composer.fill("Owner confirmed access");
+  await button(detail, "Log call").click();
+  const entries = detail.getByRole("listitem");
+  await expect(entries.first()).toContainText("Owner confirmed access");
+  await expect(entries.nth(1)).toContainText("Photographer booked for Friday");
+  await button(detail, "Close dialog").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await button(page, "Listings").click();
+  await page.getByLabel("Search listings", { exact: true }).fill("jordan@example.com");
+  await expect(button(page, "Open Willow House")).toHaveCount(0);
+  await button(page, "Open Lakeside Loft").click();
+  await expect(stage).toHaveValue("Collecting details");
+  await expect(check).toBeChecked();
+  await expect(detail).toContainText("Review the gallery with the owner");
+  await button(detail, "Activity").click();
+  await expect(entries.first()).toContainText("Owner confirmed access");
+  await expect(entries.nth(1)).toContainText("Photographer booked for Friday");
+});
+
+test("archive is reversible, read-only and preserves listing history", async ({ page }) => {
+  await page.goto(route);
+  const open = button(page, "Open Willow House");
+  const detail = dialog(page, "Willow House");
+  await open.click();
+  await button(detail, "Archive listing").click();
+  await button(dialog(page, "Archive listing?"), "Cancel").click();
+  await button(detail, "Archive listing").click();
+  await button(dialog(page, "Archive listing?"), "Confirm archive").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toHaveCount(0);
+  await button(page, "Archived").click();
+  await open.click();
+  await expect(button(detail, "Edit listing")).toHaveCount(0);
+  await expect(detail.getByLabel("Stage", { exact: true })).toBeDisabled();
+  await expect(detail.getByRole("checkbox", { name: firstStep })).toBeDisabled();
+  await button(detail, "Restore listing").click();
+  await button(dialog(page, "Restore listing?"), "Confirm restore").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await open.click();
+  await expect(button(detail, "Edit listing")).toBeVisible();
+  await button(detail, "Activity").click();
+  await expect(detail).toContainText("Restored the listing");
+  await expect(detail).toContainText("Archived the listing");
+});
+
+test("mobile dark mode keeps both listing views and the editor usable", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("castle-dark", "true"));
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto(route);
+  await expect(button(page, "Open Willow House")).toBeVisible();
+  for (const view of ["Pipeline", "Listings"]) {
+    await button(page, view).click();
+    await expect(button(page, "Open Willow House")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.screenshot({ path: info.outputPath("onboarding-mobile.png"), animations: "disabled" });
+  await button(page, "New listing").click();
+  const form = dialog(page, "New listing");
+  await form.getByLabel("Listing name", { exact: true }).fill("Rose Cottage");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(button(form, "Create listing")).toBeInViewport({ ratio: 1 });
+    await expect(form.getByLabel("Listing name", { exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await form.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  await page.screenshot({ path: info.outputPath("onboarding-intake-mobile.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await button(dialog(page, "Discard changes?"), "Discard changes").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button(page, "Open Rose Cottage")).toHaveCount(0);
+  const last = button(page, "Open Queen West Studio");
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  await expect(dialog(page, "Queen West Studio")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(last).toBeInViewport();
+});

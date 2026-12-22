@@ -1,0 +1,122 @@
+import { useState } from "react";
+import { AlarmClock, ArrowRight, ChevronLeft, ChevronRight, CircleAlert, UserRound } from "lucide-react";
+import { checklist, followUpDue, pageSize, stages, type Listing, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
+import { formatDay } from "../work/work-logic";
+import s from "./screen.module.css";
+
+type ViewProps = {
+  data: Results; open: (id: string) => void; today: string;
+};
+
+const stageColors: Record<Stage,string> = {
+  Intake: s.intake, "Collecting details": s.collecting, "Listing setup": s.setup, Review: s.review, Live: s.live,
+};
+function Assignee({ person }: {person?: TeamMember}) {
+  return <span className={s.assignee}>
+    {person ? <b style={{ backgroundColor: person.color }} aria-hidden>{person.initials}</b> : <UserRound size={15}/>}
+    <span>{person?.name ?? "Unassigned"}</span>
+  </span>;
+}
+function Progress({ item }: {item: Listing}) {
+  return <span className={s.progress} title={item.checklist.length + " of " + checklist.length + " complete"}>
+    <progress max={checklist.length} value={item.checklist.length} aria-label="Launch checklist"/>
+    {item.checklist.length}/{checklist.length}
+  </span>;
+}
+function FollowUp({ item, today }: {item: Listing; today: string}) {
+  if (item.stage === "Live") return <span className={s.muted}>—</span>;
+  const due = !item.archived && followUpDue(item, today);
+  return <span className={s.lines} title={item.nextStep}>
+    <span className={due ? s.due : ""}>{due && <AlarmClock size={13}/>}
+      {item.followUp ? (item.followUp === today ? "Today" : formatDay(item.followUp)) : "—"}</span>
+    {item.nextStep && <small>{item.nextStep}</small>}
+  </span>;
+}
+
+export function ListingTable({ data, open, today, page, changePage, total }: ViewProps & {
+  page: number; total: number; changePage: (page: number) => void;
+}) {
+  const people = new Map(data.people.map(p => [p.id, p]));
+  const start = (page - 1) * pageSize;
+  return <div className={s.surface}>
+    <table className={s.table} aria-label="Onboarding listings">
+      <thead><tr>
+        <th>Listing</th><th>Stage</th><th>Assigned to</th><th>Checklist</th>
+        <th>Follow-up</th><th>Target launch</th><th className={s.contact}>Primary contact</th><th aria-label="Open"/>
+      </tr></thead>
+      <tbody>{data.listings.map(item => <tr key={item.id} onClick={() => open(item.id)}>
+        <td><button className={s.lines} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
+          aria-label={"Open " + item.name} title={item.name + " · " + item.address}>
+          <strong>{item.name}</strong><small>{item.address}</small>
+        </button></td>
+        <td><div className={s.stageCell}>
+          <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
+          {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
+        </div></td>
+        <td><Assignee person={people.get(item.assigneeId)}/></td>
+        <td><Progress item={item}/></td>
+        <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>
+        <td><span className={s.mobileLabel}>Target launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
+        <td className={s.contact}><span className={s.lines}>
+          <span title={item.contactName}>{item.contactName || "—"}</span>
+          <small title={item.contactEmail || item.contactPhone}>{item.contactEmail || item.contactPhone}</small>
+        </span></td>
+        <td><ChevronRight size={16} aria-hidden/></td>
+      </tr>)}</tbody>
+    </table>
+    <footer className={s.pagination}>
+      <span aria-live="polite">{start + 1}–{Math.min(total, start + pageSize)} of {total} {total === 1 ? "listing" : "listings"}</span>
+      {total > pageSize && <div>
+        <button aria-label="Previous page" disabled={page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft size={16}/></button>
+        {page} / {Math.ceil(total / pageSize)}
+        <button aria-label="Next page" disabled={start + pageSize >= total} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
+      </div>}
+    </footer>
+  </div>;
+}
+
+export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
+  move: (item: Listing, stage: Stage) => Promise<void>; showAll: (stage: Stage) => void;
+}) {
+  const [dragging, setDragging] = useState<Listing>();
+  const [target, setTarget] = useState<Stage>();
+  const [moving, setMoving] = useState<string>();
+  const [error, setError] = useState("");
+  const people = new Map(data.people.map(p => [p.id, p]));
+  async function drop(stage: Stage) {
+    setTarget(undefined);
+    setDragging(undefined);
+    if (!dragging || dragging.stage === stage) return;
+    setMoving(dragging.id);
+    try { await move(dragging, stage); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not move listing."); }
+    finally { setMoving(undefined); }
+  }
+  return <>
+    {error && <div className={s.error} role="alert">{error} <button onClick={() => setError("")}>Dismiss</button></div>}
+    <div className={s.pipeline} role="region" aria-label="Listing pipeline" tabIndex={0}>
+      {stages.map(stage => {
+        const items = data.listings.filter(item => item.stage === stage);
+        const count = data.byStage[stage] ?? 0;
+        return <section key={stage} className={s.lane + " " + stageColors[stage]} data-target={stage === target}
+          onDragOver={e => { if (dragging) { e.preventDefault(); setTarget(stage); } }}
+          onDrop={e => { e.preventDefault(); void drop(stage); }}>
+          <h2>{stage}<span>{count}</span></h2>
+          {items.map(item => <button key={item.id} className={s.card} aria-label={"Open " + item.name}
+            disabled={moving === item.id} draggable={!item.archived && !moving}
+            onDragStart={e => { setError(""); setDragging(item); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); }}
+            onDragEnd={() => { setDragging(undefined); setTarget(undefined); }} onClick={() => open(item.id)}>
+            <strong>{item.name}</strong>
+            <span className={s.address}>{item.address}</span>
+            {item.blocker && <span className={s.blocker}><CircleAlert size={13}/><span>{item.blocker}</span></span>}
+            <Progress item={item}/>
+            {item.stage !== "Live" && (item.followUp || item.nextStep) && <FollowUp item={item} today={today}/>}
+            <Assignee person={people.get(item.assigneeId)}/>
+          </button>)}
+          {!count && <p>No listings</p>}
+          {count > items.length && <button className={s.showAll} onClick={() => showAll(stage)}>View all {count} <ArrowRight size={14}/></button>}
+        </section>;
+      })}
+    </div>
+  </>;
+}

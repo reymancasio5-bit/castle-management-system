@@ -1,0 +1,90 @@
+.invite { grid-template-columns: minmax(0, 1fr); }
+.invite label, .invite select { min-width: 0; max-width: 100%; }
+.invite .hint {
+  color: var(--op-muted);
+  font-size: .84rem;
+  line-height: 1.5;
+  margin-top: -.65rem;
+}
+
+.assignments {
+  container-type: inline-size;
+  scroll-margin-top: calc(var(--header-h) + 20px);
+}
+.filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 16px;
+}
+.filters select { max-width: min(100%, 18rem); }
+.filters small { margin-left: auto; }
+.search {
+  position: relative;
+  flex: 1 1 18rem;
+  max-width: 26rem;
+  min-width: 0;
+}
+.search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--op-muted);
+  pointer-events: none;
+}
+.search input[type=search] { width: 100%; padding-left: 34px; font-size: .88rem; }
+
+.members { list-style: none; padding: 0; }
+.members > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--op-line);
+  padding: 16px 0;
+}
+.members > li:last-child { padding-bottom: 0; }
+.identity { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; font-size: .92rem; }
+.identity > span { width: 36px; height: 36px; }
+.identity small:last-child { display: block; margin-top: 2px; }
+.badge {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--op-green) 9%, var(--op-paper));
+  color: var(--op-green);
+  font-size: .74rem;
+  font-weight: 600;
+  padding: 5px 9px;
+}
+
+.editor { display: grid; gap: 7px; min-width: 0; }
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.controls select {
+  background: var(--op-paper, var(--cw-paper));
+  border: 1px solid var(--op-line, var(--cw-line));
+  min-height: 39px;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: .88rem;
+  text-overflow: ellipsis;
+}
+.editor small.error { color: #a12c27; }
+:global(html[data-theme="dark"]) .editor small.error { color: #ffabc1; }
+
+@container (min-width: 44rem) {
+  .members > li {
+    grid-template-columns: minmax(0, 1fr) 9.5rem minmax(18rem, 37%);
+    gap: 14px;
+  }
+  .editor { grid-column: 3; }
+}

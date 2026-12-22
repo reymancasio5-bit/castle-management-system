@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
 import { readAttachments } from "../src/lib/workspace-lists";
+import { verifyOnboarding } from "./postgres-onboarding";
 
 async function verify() {
   const address = process.env.CASTLE_TEST_URL;
@@ -102,6 +103,8 @@ async function verify() {
   await workspace(admin, { type: "revokeInvitation", invitationId: revokeId });
   await rejected(await post("auth", { ...join, email: other.email, token: revokedToken }));
   console.log("Single-use invitations, revocation, membership and role checks passed.");
+
+  await verifyOnboarding({ origin: url.origin, admin, member, ownerId, visible, workspace, rejected });
 
   const task: TaskInput = {
     title: "Check results", description: "", projectId, assigneeId: visible.viewerId,
@@ -315,6 +318,39 @@ async function verify() {
   await rejected(await post("commands", { ...privatePost, ...taskFeed, parentId: hidden.id }, admin), 404);
   await rejected(await post("commands", { ...privatePost, ...taskFeed, demoFiles: [hiddenFile] }, member), 400);
   console.log("Project and task updates, replies, likes, read receipts and scoped attachment downloads passed.");
+
+  const lead = { role: "Manager", name: "Task Lead", email: "task-lead@castle.example", projectId } as const;
+  const leadInvite = (await workspace(admin, { type: "inviteUser", input: lead }))
+    .invitations.find(item => item.email === lead.email);
+  assert(leadInvite);
+  const managerSession = await session(await post("auth", {
+    type: "join", email: lead.email, token: await invitationLink(admin, leadInvite.id), password: randomBytes(24).toString("hex"),
+  }));
+  const outsideProject = (await workspace(admin)).projects.find(item => item.name === "Private");
+  assert(outsideProject);
+  const outside = (await workspace(admin, {
+    type: "createTask", input: { ...privateTask, title: "Restricted task", projectId: outsideProject.id },
+  })).tasks.find(item => item.title === "Restricted task");
+  assert(outside);
+  const copied = await workspace(admin, { type: "duplicateRows", board: "tasks", ids: [privateId] });
+  const copyId = copied.tasks.find(item => item.title === privateTask.title + " (copy)")?.id;
+  assert(copyId);
+  const remove = (...ids: string[]) => ({ type: "deleteTasks" as const, ids });
+  await rejected(await post("commands", remove(taskId), member), 403);
+  await rejected(await post("commands", remove(privateId, outside.id), managerSession), 403);
+  await rejected(await post("commands", remove(privateId, "missing"), admin), 404);
+  assert.deepEqual(await workspace(admin), copied, "A failed task deletion changed the database");
+  await workspace(managerSession, remove(privateId));
+  const remaining = await workspace(admin);
+  assert(!remaining.tasks.some(item => item.id === privateId));
+  assert(!remaining.notifications.some(item => item.taskId === privateId));
+  assert(!remaining.activity.some(item => item.taskId === privateId));
+  assert.equal((await download(admin, hiddenFile.id)).status, 404);
+  assert.equal((await download(admin, privateFile.key)).status, 200, "A shared file was removed early");
+  await workspace(admin, remove(copyId, outside.id));
+  assert.equal((await download(admin, privateFile.key)).status, 404);
+  assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
+  console.log("Atomic task deletion, project access, shared files and update cleanup passed.");
 
   for (const cookie of [member, admin]) {
     assert.equal((await post("auth", { type: "logout" }, cookie)).status, 200);

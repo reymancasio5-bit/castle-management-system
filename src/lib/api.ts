@@ -3,6 +3,7 @@ import {
   type CastleApi, type Command, type DataMode, type Workspace,
 } from "./domain";
 import { MockCastleApi } from "./mock-api";
+import type { ListingRequest } from "./onboarding";
 
 type AuthRequest =
   | { type: "setup"; name: string; code: string; email: string; password: string }
@@ -10,9 +11,9 @@ type AuthRequest =
   | { type: "join"; token: string; email: string; password: string }
   | { type: "logout" };
 
-type RequestBody = Command | AuthRequest | { type: "invitationLink"; invitationId: string };
+type RequestBody = Command | AuthRequest | ListingRequest | { type: "invitationLink"; invitationId: string };
 
-async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth", body?: RequestBody) {
+export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding", body?: RequestBody) {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -26,7 +27,7 @@ async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = errorEnvelope.safeParse(data);
-    const needsSession = path === "/api/commands" || body?.type === "invitationLink";
+    const needsSession = path === "/api/commands" || path === "/api/onboarding" || body?.type === "invitationLink";
     if (needsSession && response.status === 401 && failure.data?.error.code === "SIGN_IN_REQUIRED" && typeof window !== "undefined") {
       window.location.reload();
     }

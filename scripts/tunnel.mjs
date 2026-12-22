@@ -1,13 +1,10 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import { cloudflared } from "./cloudflared.mjs";
 
 const local = "http://127.0.0.1:3000";
-const client = join(process.env.LOCALAPPDATA ?? "", "Castle", "Tools", "cloudflared-2026.12.1.exe");
-const checksum = "a2d069c637a199e208a83fc38247ae7cccd128d90d2335ed74f31224cb83db3b";
 const buildIdPath = new URL("../.next/BUILD_ID", import.meta.url);
 
 async function checkCastle(origin, buildId) {
@@ -25,9 +22,7 @@ async function checkCastle(origin, buildId) {
 async function main() {
   const buildId = (await readFile(buildIdPath, "utf8")).trim();
   if (!buildId) throw new Error("Build Castle before starting the tunnel.");
-  if (createHash("sha256").update(await readFile(client)).digest("hex") !== checksum) {
-    throw new Error("The Cloudflare download does not match the verified Windows release.");
-  }
+  const client = await cloudflared();
   await checkCastle(local, buildId);
   console.log("Verified the Cloudflare client, local production build and sign-in requirement.");
   if (process.argv.includes("--check")) return;

@@ -2,15 +2,19 @@ import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { Pool, type PoolClient } from "pg";
 import { CastleError, workspaceSchema, type Workspace } from "../domain";
+import { tunnelPoolConfig } from "./postgres-tunnel";
 
 // Keep a single pool across Next.js dev reloads. Do not connect during builds.
 const runtime = globalThis as typeof globalThis & { castlePool?: Pool };
 export function database() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new CastleError("Configure DATABASE_URL for Castle.", "SETUP_ERROR", 503);
   if (!runtime.castlePool) {
+    const tunnel = process.env.CASTLE_POSTGRES_TUNNEL;
+    const connectionString = process.env.DATABASE_URL;
+    if (!tunnel && !connectionString) throw new CastleError("Configure DATABASE_URL for Castle.", "SETUP_ERROR", 503);
     runtime.castlePool = new Pool({
-      connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000,
+      ...(tunnel ? tunnelPoolConfig(tunnel) : {
+        connectionString, max: 8, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000,
+      }),
       statement_timeout: 15000, idle_in_transaction_session_timeout: 15000,
     });
     runtime.castlePool.on("error", () => console.error("Castle lost an idle PostgreSQL connection."));
@@ -21,15 +25,21 @@ export function database() {
 export async function transaction<T>(operation: (db: PoolClient) => Promise<T>) {
   const db = await database().connect();
   let discard = false;
+  // pg removes its idle error listener while a client is checked out.
+  const disconnected = () => { discard = true; };
+  db.on("error", disconnected);
   try {
     await db.query("BEGIN");
     const result = await operation(db);
     await db.query("COMMIT");
     return result;
   } catch (error) {
-    try { await db.query("ROLLBACK"); } catch { discard = true; }
+    if (!discard) {
+      try { await db.query("ROLLBACK"); } catch { discard = true; }
+    }
     throw error;
   } finally {
+    db.off("error", disconnected);
     db.release(discard);
   }
 }
@@ -70,8 +80,9 @@ export async function loadWorkspace(db: PoolClient): Promise<Workspace> {
   return result.data;
 }
 
-export async function saveWorkspace(db: PoolClient, previous: Workspace | null, next: Workspace) {
+export async function saveWorkspace(db: PoolClient, previous: Workspace | null, next: Workspace, deletedTaskIds: string[] = []) {
   const state = workspaceSchema.parse(next);
+  const deleted = new Set(deletedTaskIds);
   if (!previous || previous.settings.organization !== state.settings.organization ||
       previous.settings.teamName !== state.settings.teamName || !isDeepStrictEqual(previous.boards, state.boards)) {
     await db.query("UPDATE workspace SET organization = $1, team_name = $2, boards = $3",
@@ -79,7 +90,7 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
 
   for (const table of collections) {
-    const existing = new Map<string, unknown>();
+    const existing = new Map<string, { id: string; taskId?: string }>();
     for (const item of previous?.[table] ?? []) existing.set(item.id, item);
     const changed = state[table].filter(item => {
       const old = existing.get(item.id);
@@ -92,12 +103,19 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
       await db.query(`INSERT INTO ${table} (data) SELECT value FROM jsonb_array_elements($1::jsonb)
         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`, [JSON.stringify(changed)]);
     }
-    if (existing.size) {
-      // Only mistake deletion is a supported command. A filtered projection
-      // accidentally passed here must never remove hidden records.
-      if (table !== "mistakes") throw new Error("Unexpected record deletion");
-      await db.query("DELETE FROM mistakes WHERE id = ANY($1::text[])", [[...existing.keys()]]);
+    if (table === "tasks") {
+      // Never infer task deletion from a filtered response. Only the exact
+      // IDs in the authorized command can be removed, after their dependants.
+      if (existing.size !== deleted.size || [...existing.keys()].some(id => !deleted.has(id))) {
+        throw new Error("Unexpected task deletion");
+      }
+    } else if (existing.size) {
+      const dependants = (table === "notifications" || table === "activity") &&
+        [...existing.values()].every(item => item.taskId && deleted.has(item.taskId));
+      if (table !== "mistakes" && !dependants) throw new Error("Unexpected record deletion");
+      await db.query(`DELETE FROM ${table} WHERE id = ANY($1::text[])`, [[...existing.keys()]]);
     }
   }
+  if (deleted.size) await db.query("DELETE FROM tasks WHERE id = ANY($1::text[])", [deletedTaskIds]);
   return state;
 }

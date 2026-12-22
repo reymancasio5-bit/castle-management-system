@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Castle, Check, RefreshCw, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
@@ -16,7 +17,10 @@ import { accessibleProjects, visibleTasks } from "./work/work-logic";
 import { UpdatesDrawer } from "./work/updates";
 import { linkedUpdates, updatesHash } from "./work/update-data";
 
-const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings","access"];
+const OnboardingScreen = dynamic(() => import("./onboarding/screen"), {
+  loading: () => <p role="status">Loading listing onboarding…</p>,
+});
+const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings","access","onboarding"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
   return ()=>window.removeEventListener("hashchange",callback);
@@ -44,7 +48,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen};
+const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
@@ -85,7 +89,11 @@ function WorkspaceApp() {
     document.documentElement.dataset.theme=dark?"dark":"light";
   },[dark,query.isFetched]);
   useEffect(()=>{
-    const reset=()=>{setSelection(undefined);window.scrollTo(0,0);};
+    const reset=(event: HashChangeEvent)=>{
+      setSelection(undefined);
+      if (event.oldURL && [event.oldURL, event.newURL].every(url => new URL(url).hash.startsWith("#castle/onboarding"))) return;
+      window.scrollTo(0,0);
+    };
     window.addEventListener("hashchange",reset);
     return ()=>{window.removeEventListener("hashchange",reset);clearTimeout(timer.current);};
   },[]);
@@ -99,7 +107,7 @@ function WorkspaceApp() {
   if (!workspace) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const employee=workspace.employees.find(e=>e.id===workspace.viewerId)!;
   const mode=castleApi.getMode();
-  const screen=canOpenScreen(requested,employee.role)?requested:"dashboard";
+  const screen=canOpenScreen(requested,employee.role,employee.team) && (requested!=="onboarding" || localAuth || mode==="demo")?requested:"dashboard";
   const linked=linkedUpdates(hash);
   const panel=linked ?? selection;
   const openItem=(board:BoardName,rowId:string)=>{
@@ -137,7 +145,7 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}>{area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" ? " board-shell" : "")} onClickCapture={event=>{
+  }}>{area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" || screen==="onboarding" ? " board-shell" : "")} onClickCapture={event=>{
     const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
     if (!button || button.hasAttribute("data-icon-resting")) return;
     button.setAttribute("data-icon-resting","");
@@ -148,7 +156,7 @@ function WorkspaceApp() {
     <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
       <Display key={employee.id} section={section}/>
     </main>
-    {screen!=="assistant" && screen!=="work" && screen!=="projects" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {screen!=="assistant" && screen!=="work" && screen!=="projects" && screen!=="onboarding" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>
   </div>}</CastleContext.Provider>;
