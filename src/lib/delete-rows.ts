@@ -3,7 +3,7 @@ import { packList, readList } from "./workspace-lists";
 
 // Use the entire task collection, including archived tasks and filtered rows.
 export function projectTaskIds(tasks: Task[], projectIds: ReadonlySet<string>) {
-  return tasks.filter(task => projectIds.has(task.projectId)).map(task => task.id);
+  return tasks.filter(task => task.projectId !== null && projectIds.has(task.projectId)).map(task => task.id);
 }
 
 export function sameTaskSelection(current: ReadonlySet<string>, confirmed: readonly string[]) {

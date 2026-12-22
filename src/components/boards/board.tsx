@@ -9,7 +9,7 @@ import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
 import { useWorkMutation } from "../work/mutations";
 import { TaskForm } from "../work/task-form";
-import { taskStatuses, taskPriorities } from "../work/work-logic";
+import { noProjectLabel, taskStatuses, taskPriorities } from "../work/work-logic";
 import { AlternateViews } from "./alternate-views";
 import { ColumnCenter,columnTitle,columnOptions } from "./column-center";
 import { displayCustom } from "./column-values";
@@ -19,6 +19,7 @@ import { ImportCsv } from "./import-csv";
 import { selectRows } from "./query";
 import { RowConfirmation, type RowAction } from "./row-confirmation";
 import { BoardTable } from "./table";
+import { noProjectFilter, projectChoices } from "./task-project";
 import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type SavedView,type ViewMode,type ViewSettings } from "./types";
 import { Menu,Modal,NamePrompt } from "./ui";
 import "./board.css";
@@ -41,7 +42,7 @@ export function Board({kind}:{kind:BoardKind}) {
   const tasks=kind==="tasks", item=tasks?"task":"project", title=tasks?(role==="Employee"?"My work":"Tasks"):"Projects";
   const allRows=boardRows(workspace,employee);
   const all=allRows[kind],related=tasks?allRows.projects:allRows.tasks;
-  const canCreate=tasks?!!related.length:role!=="Employee";
+  const canCreate=tasks || role!=="Employee";
   const open=tasks?openTask:openProject;
   const [panel,setPanel]=useState<Panel>();
   const [defaults,setDefaults]=useState<Record<string,string>>({});
@@ -66,7 +67,7 @@ export function Board({kind}:{kind:BoardKind}) {
     }
   }
   const activeId=(id:string)=>activeIds.get(id) ?? id;
-  const settings = activeIds.size ? {
+  const mappedSettings = activeIds.size ? {
     ...storedSettings,
     hidden:storedSettings.hidden.map(activeId),
     pinned:storedSettings.pinned.map(activeId),
@@ -74,6 +75,8 @@ export function Board({kind}:{kind:BoardKind}) {
     rules:storedSettings.rules.map(rule=>({...rule,key:activeId(rule.key)})),
     sort:storedSettings.sort.map(rule=>({...rule,key:activeId(rule.key)})),
   } : storedSettings;
+  const settings = tasks && mappedSettings.project && mappedSettings.project!==noProjectFilter &&
+    !related.some(p=>p.id===mappedSettings.project) ? {...mappedSettings,project:""} : mappedSettings;
   const current=prefs.views[viewIndex];
   const view=current?.mode??alternate;
   const close=()=>setPanel(undefined);
@@ -110,7 +113,7 @@ export function Board({kind}:{kind:BoardKind}) {
     if(!col.builtin)return displayCustom({row,value,column:col,rows:all,related,columns,viewerId:employee.id,people:workspace.employees});
     if(id==="person")return workspace.employees.find(p=>p.id===value)?.name??"";
     if(id==="members")return workspace.employees.filter(p=>row.project?.memberIds.includes(p.id)).map(p=>p.name).join(", ");
-    if(id==="project")return related.find(r=>r.id===value)?.name??"";
+    if(id==="project")return value ? related.find(r=>r.id===value)?.name??"" : noProjectLabel;
     return value;
   }
   const filtered=selectRows(all,settings,fields,display);
@@ -132,7 +135,14 @@ export function Board({kind}:{kind:BoardKind}) {
     }
     const shared={status:{status:value as Status},priority:{priority:value as Priority}};
     if(tasks){
-      const map:Record<string,Partial<TaskInput>>={...shared,name:{title:value},person:{assigneeId:value},date:{dueDate:value},project:{projectId:value},effort:{effort:Number(value)}};
+      if(field==="project"){
+        const {locked,canDetach}=projectChoices(all.find(row=>row.id===id)?.task,role,employee.id);
+        if(locked || (!value && !canDetach)){
+          notify("A manager or administrator needs to make this project change.");
+          return;
+        }
+      }
+      const map:Record<string,Partial<TaskInput>>={...shared,name:{title:value},person:{assigneeId:value},date:{dueDate:value},project:{projectId:value||null},effort:{effort:Number(value)}};
       if(map[field])await run({type:"updateTask",taskId:id,input:map[field]});
     }else{
       const map:Record<string,Partial<ProjectInput>>={...shared,name:{name:value},person:{ownerId:value},date:{targetDate:value}};
@@ -185,7 +195,11 @@ export function Board({kind}:{kind:BoardKind}) {
   }
   function download(){
     const rows=selected.length?filtered.filter(r=>selected.includes(r.id)):filtered;
-    const csv=csvFromRows([visible.map(c=>c.name),...rows.map(row=>visible.map(c=>display(row,c.id)))]);
+    const csv=csvFromRows([visible.map(c=>c.name),...rows.map(row=>visible.map(c=>{
+      const value=display(row,c.id);
+      // Disambiguate an actual project named like the standalone CSV marker.
+      return c.id==="project" && row.task?.projectId && value.toLowerCase()===noProjectLabel.toLowerCase() ? row.task.projectId : value;
+    }))]);
     const link=document.createElement("a");
     link.href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
     link.download=kind+".csv";
@@ -300,7 +314,7 @@ export function Board({kind}:{kind:BoardKind}) {
     {(panel==="new"||panel==="edit") && <ItemForm kind={kind} defaults={panel==="edit"?{}:defaults} project={panel==="edit"?project:undefined} onClose={close}/>}
     {panel==="subtask" && <TaskForm projectId={defaults.project} onClose={close}/>}
     {panel==="rules" && <Rules kind={kind} onClose={close}/>}
-    {panel==="import" && <ImportCsv kind={kind} onClose={close}/>}
+    {panel==="import" && <ImportCsv kind={kind} projectFilter={settings.project} onClose={close}/>}
     {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save as new view":"Rename view"} label="View name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
     {(panel==="group"||panel==="moveGroup") && <NamePrompt title={panel==="moveGroup"?"Move to new group":"New group"} label="Group name" submit={panel==="moveGroup"?"Create and move":"Add group"} onClose={close} onSave={async name=>{
       const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};

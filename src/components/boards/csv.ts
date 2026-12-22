@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { commandSchema, priorities, statuses, type BoardColumn, type Command, type Workspace } from "@/lib/domain";
-import { accessibleProjects, localDay } from "../work/work-logic";
+import { accessibleProjects, localDay, noProjectLabel } from "../work/work-logic";
 import type { BoardKind } from "./types";
 import { packList, safeLink } from "./column-values";
 
@@ -123,13 +123,18 @@ function customValue(column: BoardColumn, text: string, person: (name: string) =
   throw new Error("Check the value for “" + column.name + "”.");
 }
 
-export function prepareImport(kind: BoardKind, rows: string[][], mapping: string[], workspace: Workspace, projectId: string) {
+export function prepareImport(kind: BoardKind, rows: string[][], mapping: string[], workspace: Workspace, projectId: string | null) {
   const viewer = workspace.employees.find(e => e.id === workspace.viewerId);
   if (!viewer || viewer.role === "Employee") throw new Error("A manager or administrator can import rows.");
   if (!mapping.includes("name")) throw new Error("Choose the column with the " + kind.slice(0,-1) + " name.");
   const used = mapping.filter(Boolean);
   if (new Set(used).size !== used.length) throw new Error("Choose a different board column for each heading.");
   const projects = accessibleProjects(workspace.projects,viewer.role,viewer.id);
+  const project = (value: string | undefined) => {
+    if (value && lower(value) === lower(noProjectLabel)) return null;
+    const selected = value || projectId;
+    return selected ? resolve("Project",selected,projects) : null;
+  };
   const person = (s: string) => resolve("Person",s,workspace.employees);
   const custom = importFields(kind,workspace.boards[kind].columns).filter(c => !c.builtin);
   return rows.map((row,index): ImportCommand => {
@@ -149,7 +154,7 @@ export function prepareImport(kind: BoardKind, rows: string[][], mapping: string
         ? {type:"createTask", cells, input:{
           ...common, title:values.name, assigneeId:who, dueDate:date,
           effort:Number((values.effort || "1").replace(/\s*h(?:ours?)?$/i,"")),
-          projectId:resolve("Project",values.project || projectId,projects),
+          projectId:project(values.project),
         }}
         : {type:"createProject", cells, input:{
           ...common, name:values.name, ownerId:who, targetDate:date, color:"#8d68f5",

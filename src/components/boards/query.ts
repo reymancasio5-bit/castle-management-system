@@ -1,5 +1,6 @@
 import { localDay } from "../work/work-logic";
 import type { BoardRow, DisplayValue, ViewSettings, Filter } from "./types";
+import { noProjectFilter } from "./task-project";
 
 export const operators = ["contains","does not contain","is","is not","is empty","is not empty","greater than","less than"];
 
@@ -29,13 +30,13 @@ export function selectRows(rows:BoardRow[],s:ViewSettings,keys:string[],display:
   const filtered=rows.filter(row=>{
     const v=row.values;
     if(s.person && v.person!==s.person && !row.project?.memberIds.includes(s.person))return false;
-    if(s.project && v.project!==s.project)return false;
+    if(s.project && (v.project || noProjectFilter)!==s.project)return false;
     if(s.priority && v.priority!==s.priority || s.status && v.status!==s.status)return false;
     if(s.deadline==="Overdue" && (v.status==="Done" || v.date>=today))return false;
     if(s.deadline==="Due today" && v.date!==today)return false;
     if(s.deadline==="Next 7 days" && (v.date<today || v.date>localDay(end)))return false;
     if(search && ![...keys,"description"].some(key=>display(row,key).toLowerCase().includes(search)) && !row.task?.subtasks.some(sub=>sub.title.toLowerCase().includes(search)))return false;
-    const test=(r:Filter)=>matches(r, display(row,r.key));
+    const test=(r:Filter)=>matches(r, r.key==="project" && r.op.endsWith("empty") ? v.project : display(row,r.key));
     return !rules.length || (s.any ? rules.some(test) : rules.every(test));
   });
   return filtered.sort((a,b)=>{

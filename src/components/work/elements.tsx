@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ArrowUpRight, Check, Circle, Search, X } from "lucide-react";
 import type { Employee, Task } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
-import { formatDay, isOverdue } from "./work-logic";
+import { formatDay, isOverdue, projectLabels } from "./work-logic";
 import "./work.css";
 
 export function Drawer({ title, label, onClose, children, compact = false, className = "", renderHeader }: {
@@ -90,8 +90,9 @@ export function Avatar({ person }: { person: Employee | undefined }) {
 export function TaskRows({ tasks }: { tasks: Task[] }) {
   const { workspace, openTask } = useCastle();
   if (!tasks.length) return <Empty title="No tasks to show"/>;
+  const projects = projectLabels(workspace.projects);
   return <div className="cw-task-rows">{tasks.map(task => <button key={task.id} type="button" className="cw-task-row" onClick={() => openTask(task.id)}>
-    <span className="cw-task-text"><strong>{task.title}</strong><small>{workspace.projects.find(p => p.id === task.projectId)?.name}</small></span><span className="cw-row-meta"><Status value={task.status}/><span className={isOverdue(task) ? "cw-overdue" : ""}>{task.status === "Done" && task.completedAt ? "Completed " + formatDay(task.completedAt) : "Due " + formatDay(task.dueDate)}</span></span><ArrowUpRight size={16}/>
+    <span className="cw-task-text"><strong>{task.title}</strong><small>{projects.get(task.projectId)}</small></span><span className="cw-row-meta"><Status value={task.status}/><span className={isOverdue(task) ? "cw-overdue" : ""}>{task.status === "Done" && task.completedAt ? "Completed " + formatDay(task.completedAt) : "Due " + formatDay(task.dueDate)}</span></span><ArrowUpRight size={16}/>
   </button>)}</div>;
 }
 

@@ -1,4 +1,5 @@
 import type { Employee, Role, Task, TaskInput, Workspace } from "@/lib/domain";
+import { noProjectLabel } from "../work/work-logic";
 import { dayOffset, isOverdue, nextFriday, plural, prettyDate, visibleWork } from "./metrics";
 
 export type Proposal = { input: TaskInput; assigneeName: string; projectName: string; subtasks: string[] };
@@ -12,12 +13,11 @@ export function simulateReply(prompt: string, workspace: Workspace, employee: Em
     if (!assignee) return {text:"I couldn’t find an employee named Joey in this workspace."};
     if (role === "Employee" && assignee.id !== employee.id) return {text:"Employee accounts can create assignments for themselves. Ask a manager to assign this review to Joey."};
     const project = projects.find(item => item.memberIds.includes(assignee.id) || item.ownerId === assignee.id);
-    if (!project) return {text:"Joey has no shared project available for this assignment."};
     return {
-      text: "Review this proposed assignment before adding it to the project.",
+      text: project ? "Review this proposed assignment before adding it to the project." : "Review this standalone assignment before sending it to Joey.",
       proposal: {
-        assigneeName: assignee.name, projectName: project.name,
-        input: { title:"Supplier review", description:"Review the supplier’s delivery, quality and outstanding issues, then share a recommendation.", projectId:project.id, assigneeId:assignee.id, priority:"Medium", dueDate:nextFriday(), effort:2, status:"To Do" },
+        assigneeName: assignee.name, projectName: project?.name ?? noProjectLabel,
+        input: { title:"Supplier review", description:"Review the supplier’s delivery, quality and outstanding issues, then share a recommendation.", projectId:project?.id ?? null, assigneeId:assignee.id, priority:"Medium", dueDate:nextFriday(), effort:2, status:"To Do" },
         subtasks: ["Gather supplier records", "Review delivery and quality", "Share the recommendation"],
       },
     };

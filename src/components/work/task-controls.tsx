@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Ban, Check, CheckCheck, Edit3, FileText, ListChecks, Play, RotateCcw, Send, X } from "lucide-react";
 import { useCastle } from "../castle-context";
 import type { Task } from "@/lib/domain";
+import { standaloneTaskAccess } from "@/lib/task-access";
 import { Avatar } from "./elements";
 import { useWorkMutation } from "./mutations";
-import { canReview, canSubmit, formatDay, isOverdue } from "./work-logic";
+import { canReview, canSubmit, formatDay, isOverdue, noProjectLabel } from "./work-logic";
 import s from "./updates.module.css";
 
 export type TaskSection = "Task details" | "Submissions";
@@ -14,8 +15,9 @@ export type TaskSection = "Task details" | "Submissions";
 function useTaskAccess(task: Task) {
   const { workspace, role, employee } = useCastle();
   const project = workspace.projects.find(p => p.id === task.projectId);
-  const manages = role === "Administrator" ||
-    (role === "Manager" && (project?.ownerId === employee.id || project?.memberIds.includes(employee.id)));
+  const manages = role !== "Employee" && (task.projectId === null
+    ? standaloneTaskAccess(task, role, employee.id)
+    : role === "Administrator" || project?.ownerId === employee.id || project?.memberIds.includes(employee.id));
   return {
     project,
     manages,
@@ -76,7 +78,7 @@ export function TaskInfo({task, section, onClose}: {
     </div>
     {section==="Task details" ? <>
       <dl className="cw-facts">
-        <div><dt>Project</dt><dd>{project?.name}</dd></div>
+        <div><dt>Project</dt><dd>{project?.name ?? noProjectLabel}</dd></div>
         <div><dt>Assignee</dt><dd className="cw-person"><Avatar person={owner}/>{owner?.name}</dd></div>
         <div><dt>Due date</dt><dd className={isOverdue(task) ? "cw-overdue" : ""}>{formatDay(task.dueDate)}</dd></div>
         <div><dt>Priority</dt><dd>{task.priority}</dd></div>

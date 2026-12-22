@@ -1,4 +1,5 @@
 import type { Activity, Attachment, BoardName, Comment, Employee, Task, Workspace } from "@/lib/domain";
+import { standaloneTaskAccess } from "@/lib/task-access";
 import { readAttachments } from "@/lib/workspace-lists";
 import { accessibleProjects, visibleTasks } from "./work-logic";
 
@@ -27,14 +28,19 @@ export function updateFeed(workspace: Workspace, viewer: Employee, board: BoardN
   const tasks = visibleTasks(workspace.tasks, workspace.projects, viewer.role, viewer.id);
   const task = board === "tasks" ? tasks.find(t => t.id === rowId) : undefined;
   if (board === "tasks" && !task) return;
-  const project = accessibleProjects(workspace.projects, viewer.role, viewer.id).find(p => p.id === (task?.projectId ?? rowId));
-  if (!project) return;
-  const members = workspace.employees.filter(p =>
-    (project.ownerId === p.id || project.memberIds.includes(p.id) || p.role === "Administrator") &&
-    (!task || p.role !== "Employee" || p.id === task.assigneeId));
-  const owner = members.find(p => p.id === (task?.assigneeId ?? project.ownerId));
+  const projects = accessibleProjects(workspace.projects, viewer.role, viewer.id);
+  const project = projects.find(p => p.id === (task ? task.projectId : rowId));
+  const title = task?.title ?? project?.name;
+  if (!title || (!project && task?.projectId !== null)) return;
+  const members = workspace.employees.filter(p => task?.projectId === null
+    ? standaloneTaskAccess(task, p.role, p.id)
+    : project && (project.ownerId === p.id || project.memberIds.includes(p.id) || p.role === "Administrator") &&
+      (!task || p.role !== "Employee" || p.id === task.assigneeId));
+  const owner = members.find(p => p.id === (task?.assigneeId ?? project?.ownerId));
   const taskIds = new Set(tasks.map(t => t.id));
-  const activity = task ? task.activity : workspace.activity.filter(e => e.projectId === rowId && (!e.taskId || taskIds.has(e.taskId)));
+  const projectIds = new Set(projects.map(p => p.id));
+  const activity = task ? task.activity.filter(e => !e.projectId || projectIds.has(e.projectId))
+    : workspace.activity.filter(e => e.projectId === rowId && (!e.taskId || taskIds.has(e.taskId)));
   let updates: Update[];
   if (task) {
     const replies = new Map<string, Comment[]>();
@@ -63,6 +69,6 @@ export function updateFeed(workspace: Workspace, viewer: Employee, board: BoardN
       files.push({ id:entry.key, name:entry.name, size:column.name, createdAt:"", downloadable:true, source:"Board" });
     }
   }
-  return { board, rowId, title: task?.title ?? project.name, owner, members, updates, files, activity, task };
+  return { board, rowId, title, owner, members, updates, files, activity, task };
 }
 

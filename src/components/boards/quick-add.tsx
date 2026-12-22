@@ -5,12 +5,13 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
-import { accessibleProjects, localDay } from "../work/work-logic";
+import { accessibleProjects, localDay, noProjectLabel } from "../work/work-logic";
 import type { Priority, Status } from "@/lib/domain";
 import type { BoardKind, ViewSettings } from "./types";
+import { defaultProjectId, noProjectFilter } from "./task-project";
 
 export function QuickAdd({kind,defaults,settings,onDetails}:{
-  kind:BoardKind;defaults:Record<string,string>;settings:ViewSettings;onDetails:()=>void;
+  kind:BoardKind;defaults:Record<string,string>;settings:ViewSettings;onDetails:(fields:Record<string,string>)=>void;
 }){
   const {workspace,role,employee}=useCastle();
   const [open,setOpen]=useState(false);
@@ -35,7 +36,7 @@ export function QuickAdd({kind,defaults,settings,onDetails}:{
     const ownerId=String(data.get("person")??employee.id);
     const date=String(data.get("date"));
     const ok=await run(tasks?{type:"createTask",groupId,input:{...common,title:name.trim(),assigneeId:ownerId,
-      dueDate:date,effort:1,projectId:String(data.get("project"))}}:{type:"createProject",groupId,input:{...common,
+      dueDate:date,effort:1,projectId:String(data.get("project")??"")||null}}:{type:"createProject",groupId,input:{...common,
       name:name.trim(),ownerId,memberIds:[ownerId],targetDate:date,color:"#926ddc"}},tasks?"Task added":"Project added");
     if(ok)close();
   }}>
@@ -43,12 +44,18 @@ export function QuickAdd({kind,defaults,settings,onDetails}:{
     {role!=="Employee" && <select name="person" defaultValue={person} aria-label={tasks?"Quick assignee":"Quick owner"}>
       {workspace.employees.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
     </select>}
-    {tasks && <select name="project" aria-label="Quick project" defaultValue={defaults.project||settings.project||projects[0]?.id}>
+    {tasks && <select name="project" aria-label="Quick project" defaultValue={defaultProjectId(projects,defaults.project||settings.project)??""}>
+      <option value="">{noProjectLabel}</option>
       {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
     </select>}
     <input name="date" type="date" aria-label="Deadline" defaultValue={defaults.date||localDay()} required/>
     <button className="bd-primary" disabled={!name.trim()||pending}>Add</button>
-    {!name && <button type="button" className="bd-tool" onClick={()=>{close();onDetails();}} title="Full form" aria-label="Full form"><Icon icon={faArrowUpRightFromSquare}/></button>}
+    {!name && <button type="button" className="bd-tool" onClick={e=>{
+      const data=new FormData(e.currentTarget.form!);
+      onDetails({...defaults,person:String(data.get("person")??person),date:String(data.get("date")),
+        ...(tasks?{project:String(data.get("project")||noProjectFilter)}:{})});
+      close();
+    }} title="Full form" aria-label="Full form"><Icon icon={faArrowUpRightFromSquare}/></button>}
     <button type="button" className="bd-tool" aria-label="Cancel quick add" onClick={close}><Icon icon={faXmark}/></button>
     {error && <span role="alert">{error}</span>}
   </form>;

@@ -93,7 +93,7 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
 
   for (const table of collections) {
-    const existing = new Map<string, { id: string; taskId?: string; projectId?: string }>();
+    const existing = new Map<string, { id: string; taskId?: string; projectId?: string | null }>();
     for (const item of previous?.[table] ?? []) existing.set(item.id, item);
     const changed = state[table].filter(item => {
       const old = existing.get(item.id);

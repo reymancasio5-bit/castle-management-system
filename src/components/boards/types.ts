@@ -1,4 +1,5 @@
 import type { BoardColumn, BoardData, Employee, Project, Task, Workspace } from "@/lib/domain";
+import { taskAccess } from "@/lib/task-access";
 import { accessibleProjects, visibleTasks } from "../work/work-logic";
 
 export type { BoardColumn, BoardData };
@@ -44,6 +45,7 @@ function arrange(rows: BoardRow[], board: BoardData) {
 export function boardRows(workspace:Workspace, employee:Employee, archived=false) {
   const { role, id } = employee;
   const projects=accessibleProjects(workspace.projects,role,id);
+  const activeProjects=new Set(projects.map(project=>project.id));
   const tasks=visibleTasks(workspace.tasks,workspace.projects,role,id);
   const projectRows = (archived ? workspace.projects.filter(p=>p.archived && (role==="Administrator" || p.ownerId===id || p.memberIds.includes(id))) : projects)
     .map((p):BoardRow=>{
@@ -54,12 +56,12 @@ export function boardRows(workspace:Workspace, employee:Employee, archived=false
           date:p.targetDate,status:p.status ?? "To Do",priority:p.priority ?? "Medium",description:p.description,
           effort:String(items.reduce((sum,t)=>sum+t.effort,0)),progress:String(items.length?Math.round(done*100/items.length):0)}};
     });
-  const taskRows = (archived ? workspace.tasks.filter(t=>t.archived && projects.some(p=>p.id===t.projectId) && (role!=="Employee" || t.assigneeId===id)) : tasks)
+  const taskRows = (archived ? workspace.tasks.filter(t=>t.archived && taskAccess(t,role,id,activeProjects)) : tasks)
     .map((t):BoardRow=>{
       const count=t.subtasks.length;
       const progress=t.status==="Done"?100:count?Math.round(t.subtasks.filter(s=>s.done).length*100/count):t.status==="In Review"?80:t.status==="In Progress"?40:0;
       return {id:t.id,task:t,name:t.title,editable:role!=="Employee" || t.assigneeId===id,createdAt:t.createdAt,updatedAt:t.updatedAt,
-        values:{...workspace.boards.tasks.cells[t.id],name:t.title,person:t.assigneeId,date:t.dueDate,project:t.projectId,
+        values:{...workspace.boards.tasks.cells[t.id],name:t.title,person:t.assigneeId,date:t.dueDate,project:t.projectId ?? "",
           status:t.status,priority:t.priority,description:t.description,effort:String(t.effort),progress:String(progress)}};
     });
   return { tasks:arrange(taskRows,workspace.boards.tasks), projects:arrange(projectRows,workspace.boards.projects) };

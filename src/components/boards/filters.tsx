@@ -3,10 +3,11 @@
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowDownWideShort, faEyeSlash, faFilter, faLayerGroup, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
-import { accessibleProjects,deadlineFilters,taskPriorities,taskStatuses } from "../work/work-logic";
+import { accessibleProjects,deadlineFilters,noProjectLabel,taskPriorities,taskStatuses } from "../work/work-logic";
 import { Menu } from "./ui";
 import { operators } from "./query";
 import type { BoardColumn, BoardKind, ViewSettings } from "./types";
+import { noProjectFilter } from "./task-project";
 
 type Props={kind:BoardKind;columns:BoardColumn[];settings:ViewSettings;change:(patch:Partial<ViewSettings>)=>void};
 export function Filters({kind,columns,settings:s,change}:Props) {
@@ -27,7 +28,11 @@ export function Filters({kind,columns,settings:s,change}:Props) {
         <label>Status<select value={s.status} onChange={e=>change({status:e.target.value})}><option value="">All statuses</option>{taskStatuses.map(x=><option key={x}>{x}</option>)}</select></label>
         <label>Priority<select value={s.priority} onChange={e=>change({priority:e.target.value})}><option value="">All priorities</option>{taskPriorities.map(x=><option key={x}>{x}</option>)}</select></label>
         <label>Deadline<select value={s.deadline} onChange={e=>change({deadline:e.target.value})}><option value="">Any deadline</option>{deadlineFilters.map(x=><option key={x}>{x}</option>)}</select></label>
-        {kind==="tasks" && <label>Project<select value={s.project} onChange={e=>change({project:e.target.value})}><option value="">All projects</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        {kind==="tasks" && <label>Project<select value={s.project} onChange={e=>change({project:e.target.value})}>
+          <option value="">All projects</option>
+          <option value={noProjectFilter}>{noProjectLabel}</option>
+          {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>}
       </div>
       {s.rules.length>1 && <select aria-label="Combine conditions" value={s.any?"any":"all"} onChange={e=>change({any:e.target.value==="any"})}><option value="all">All conditions</option><option value="any">Any condition</option></select>}
       {s.rules.map((rule,i)=>{

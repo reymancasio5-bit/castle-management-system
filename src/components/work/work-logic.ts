@@ -1,4 +1,5 @@
 import type { Task, Project, Employee } from "@/lib/domain";
+import { taskAccess } from "@/lib/task-access";
 
 export const taskStatuses = ["To Do", "In Progress", "Blocked", "In Review", "Done"] as const;
 export const taskPriorities = ["High", "Medium", "Low"] as const;
@@ -34,12 +35,17 @@ export function accessibleProjects(projects: Project[], role: Role, personId: st
   return projects.filter(project => project.ownerId === personId || project.memberIds.includes(personId));
 }
 
+export const noProjectLabel = "No project";
+
+export function projectLabels(projects: Project[]) {
+  const labels = new Map<string | null, string>([[null, noProjectLabel]]);
+  for (const project of projects) labels.set(project.id, project.name);
+  return labels;
+}
+
 export function visibleTasks(tasks: Task[], projects: Project[], role: Role, personId: string) {
-  const archived = new Set(projects.filter(p => p.archived).map(p => p.id));
-  tasks = tasks.filter(t => !t.archived && !archived.has(t.projectId));
-  if (role === "Employee") return tasks.filter(task => task.assigneeId === personId);
   const projectIds = new Set(accessibleProjects(projects, role, personId).map(project => project.id));
-  return tasks.filter(task => projectIds.has(task.projectId));
+  return tasks.filter(task => !task.archived && taskAccess(task, role, personId, projectIds));
 }
 
 export function filterTasks(tasks: Task[], filters: Filters, sort: typeof sortChoices[number], today = localDay()) {

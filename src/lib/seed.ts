@@ -47,7 +47,7 @@ export function createSeed(now = new Date()): Workspace {
     activity:tasks.flatMap(task => task.activity),
     notifications:tasks.flatMap(task => [task.assigneeId, "e1"].map(recipientId => ({
       id:task.id + recipientId, recipientId, kind:"Assignment" as const, title:"Task assigned",
-      body:task.activity[0].text, read:false, createdAt, taskId:task.id, projectId:task.projectId,
+      body:task.activity[0].text, read:false, createdAt, taskId:task.id, projectId:task.projectId ?? undefined,
     }))),
     settings:{displayName:employees[0].name, email:employees[0].email, organization:"Castle", teamName:operations, emailNotifications:true, desktopNotifications:false},
   };

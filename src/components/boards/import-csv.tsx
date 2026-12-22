@@ -2,19 +2,20 @@
 
 import { useMemo, useState } from "react";
 import { useCastle } from "../castle-context";
-import { accessibleProjects } from "../work/work-logic";
+import { accessibleProjects, noProjectLabel } from "../work/work-logic";
 import { Modal } from "./ui";
 import type { BoardKind } from "./types";
+import { defaultProjectId } from "./task-project";
 import { importFields, mapHeaders, parseCsv, prepareImport, type CsvFile } from "./csv";
 import styles from "./import-csv.module.css";
 
-export function ImportCsv({kind,onClose}:{kind:BoardKind;onClose:()=>void}) {
+export function ImportCsv({kind,projectFilter,onClose}:{kind:BoardKind;projectFilter?:string;onClose:()=>void}) {
   const { workspace, employee, mutate, notify } = useCastle();
   // Keep preview data stable as each confirmed row returns an updated workspace.
   const [source] = useState(workspace);
   const projects = accessibleProjects(source.projects, employee.role, employee.id);
   const fields = importFields(kind,source.boards[kind].columns);
-  const [project,setProject] = useState(projects[0]?.id ?? "");
+  const [project,setProject] = useState(() => defaultProjectId(projects,projectFilter) ?? "");
   const [file,setFile] = useState<CsvFile>();
   const [mapping,setMapping] = useState<string[]>([]);
   const [error,setError] = useState("");
@@ -87,9 +88,11 @@ export function ImportCsv({kind,onClose}:{kind:BoardKind;onClose:()=>void}) {
         </details>
         {kind === "tasks" && <label>Default project
           <select disabled={busy || !!done} value={project} onChange={event => setProject(event.target.value)}>
+            <option value="">{noProjectLabel}</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>}
+        {kind === "tasks" && <p>Blank project cells use the default. Enter “{noProjectLabel}” to keep a task standalone.</p>}
         <p>Use names or email addresses for people and YYYY-MM-DD for dates. Empty fields default to {employee.name}, today, To Do and Medium priority{kind === "tasks" ? ", with one estimated hour" : ""}.</p>
         {preview && !preview.error && <>
           <strong>Preview · {Math.min(5,file.rows.length)} of {file.rows.length} rows</strong>

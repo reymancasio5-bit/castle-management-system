@@ -52,13 +52,14 @@ const submissionSchema = z.object({
 });
 const subtaskSchema = z.object({ id, title, done: z.boolean() });
 export const taskInputSchema = z.object({
-  title, description: z.string().trim().max(8000), projectId: id, assigneeId: id,
+  title, description: z.string().trim().max(8000), projectId: id.nullable(), assigneeId: id,
   priority: z.enum(priorities), dueDate: date,
   effort: z.number().finite().positive("Estimate must be greater than zero").max(1000),
   status: z.enum(statuses),
 });
 export const TaskInputSchema = taskInputSchema;
 export const taskSchema = taskInputSchema.extend({
+  standaloneOwnerId: id.optional(),
   id, subtasks: z.array(subtaskSchema), comments: z.array(commentSchema),
   attachments: z.array(attachmentSchema), activity: z.array(activitySchema),
   submissions: z.array(submissionSchema), createdAt: timestamp, updatedAt: timestamp,

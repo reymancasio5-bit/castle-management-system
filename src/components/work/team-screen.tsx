@@ -35,14 +35,15 @@ export function PersonPanel({ person, onClose }: { person: Employee; onClose: ()
     </section>}
     <section className="cw-section">
       <div className="cw-between"><h3>Current tasks</h3>
-        {!!projects.length && <button className="cw-btn cw-primary cw-small" onClick={() => setCreating(true)}>Assign task</button>}
+        {(role !== "Employee" || employee.id === person.id) &&
+          <button className="cw-btn cw-primary cw-small" onClick={() => setCreating(true)}>Assign task</button>}
       </div>
       {open.length ? <TaskRows tasks={open}/> : <p className="cw-muted">No open tasks</p>}
     </section>
     <section className="cw-section"><h3>Completed tasks</h3>
       {completed.length ? <TaskRows tasks={completed}/> : <p className="cw-muted">No completed tasks yet</p>}
     </section>
-    {creating && <TaskForm assigneeId={person.id} projectId={memberships[0]?.id} onClose={() => setCreating(false)}/>}
+    {creating && <TaskForm assigneeId={person.id} projectId={memberships[0]?.id ?? null} onClose={() => setCreating(false)}/>}
   </Drawer>;
 }
 

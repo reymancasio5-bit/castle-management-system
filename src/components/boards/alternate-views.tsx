@@ -8,7 +8,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
-import { localDay, taskStatuses } from "../work/work-logic";
+import { localDay, projectLabels, taskStatuses } from "../work/work-logic";
 import { statusColor as colors, type BoardColumn, type BoardKind, type BoardRow, type Edit, type ViewMode } from "./types";
 import styles from "./alternate-views.module.css";
 
@@ -85,6 +85,7 @@ function useRowDrag(rows: BoardRow[], field: string, onEdit: ViewProps["onEdit"]
 
 function Kanban({rows, kind, onOpen, onEdit, onCreate, canCreate}: ViewProps) {
   const { workspace, role } = useCastle();
+  const projects = projectLabels(workspace.projects);
   const { drag, drop } = useRowDrag(rows, "status", onEdit);
   const allowed = (next: string) => role !== "Employee" || !["Done","In Review"].includes(next);
   return <div className={styles.lanes}>
@@ -94,9 +95,9 @@ function Kanban({rows, kind, onOpen, onEdit, onCreate, canCreate}: ViewProps) {
       return <section key={status} aria-label={status} className={styles.lane} style={tone(status)} {...drop(status, allowed(status))}>
         <h3><i/>{status}<span>{members.length}</span></h3>
         {members.map(row => {
-          const {person, date, priority, project, effort, progress} = row.values;
+          const {person, date, priority, effort, progress} = row.values;
           const assigned = workspace.employees.find(p => p.id === person);
-          const subtitle = workspace.projects.find(p => p.id === project)?.name;
+          const subtitle = row.task && projects.get(row.task.projectId);
           return <article key={row.id} className={styles.card} {...drag(row, !locked)}>
             <button className={styles.cardTitle} onClick={() => onOpen(row.id)}>
               {row.editable && !locked && <Icon icon={faGripVertical}/>}

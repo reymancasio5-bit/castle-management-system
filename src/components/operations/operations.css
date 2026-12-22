@@ -51,7 +51,7 @@
 .ops-task-link > span, .ops-check-row > span { display:grid; gap:3px; min-width:0; }
 .ops-task-link strong, .ops-progress-row strong, .ops-check-row strong { font-size:.91rem; font-weight:620; }
 .ops-task-link svg { flex-shrink:0; color:var(--op-muted); }
-.ops-task-link:hover strong, .ops-progress-row:hover strong { color:var(--op-green); text-decoration:underline; text-underline-offset:3px; }
+.ops-task-link:hover strong, button.ops-progress-row:hover strong { color:var(--op-green); text-decoration:underline; text-underline-offset:3px; }
 .ops-details { margin-top:12px; font-size:.78rem; color:var(--op-muted); }
 .ops-details summary { width:fit-content; cursor:pointer; }
 .ops-details ul { padding:8px 0 0 19px; }

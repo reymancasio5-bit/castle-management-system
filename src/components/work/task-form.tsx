@@ -1,22 +1,27 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCastle } from "@/components/castle-context";
+import { defaultProjectId, projectChoices } from "@/components/boards/task-project";
 import { taskInputSchema, type Task, type TaskInput } from "@/lib/domain";
 import { Drawer } from "./elements";
-import { accessibleProjects, localDay, taskPriorities, taskStatuses } from "./work-logic";
+import { accessibleProjects, localDay, noProjectLabel, taskPriorities, taskStatuses } from "./work-logic";
 
-export function TaskForm({ task, projectId, assigneeId, onClose, defaults, groupId }: { defaults?: Partial<TaskInput>; groupId?:string; task?: Task; projectId?: string; assigneeId?: string; onClose: () => void }) {
+export function TaskForm({ task, projectId, assigneeId, onClose, defaults, groupId }: { defaults?: Partial<TaskInput>; groupId?:string; task?: Task; projectId?: string | null; assigneeId?: string; onClose: () => void }) {
   const { workspace, employee, role, mutate } = useCastle();
   const projects = accessibleProjects(workspace.projects, role, employee.id);
+  const { locked, canDetach } = projectChoices(task, role, employee.id);
+  const requestedProject = defaults?.projectId === undefined ? projectId : defaults.projectId;
   const [error, setError] = useState("");
   const formId = useId();
-  const { register, handleSubmit, setError: markInvalid, formState: { errors, isSubmitting } } = useForm<TaskInput>({
+  const { control, register, handleSubmit, setError: markInvalid, formState: { errors, isSubmitting } } = useForm<TaskInput>({
     resolver: zodResolver(taskInputSchema),
     defaultValues: task ? { title: task.title, description: task.description, projectId: task.projectId, assigneeId: task.assigneeId, priority: task.priority, dueDate: task.dueDate, effort: task.effort, status: task.status } : {
-      title: "", description: "", projectId: projectId ?? projects[0]?.id ?? "", assigneeId: assigneeId ?? employee.id, priority: "Medium", dueDate: localDay(), effort: 1, status: "To Do", ...defaults,
+      title: "", description: "", priority: "Medium", dueDate: localDay(), effort: 1, status: "To Do", ...defaults,
+      projectId: defaultProjectId(projects, requestedProject),
+      assigneeId: role === "Employee" ? employee.id : defaults?.assigneeId ?? assigneeId ?? employee.id,
     },
   });
   const people = role === "Employee" ? [employee] : workspace.employees;
@@ -42,7 +47,14 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
     <form className="cw-form" noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => void submit(event)}>
       <label className="cw-field"><span>Title</span><input autoFocus maxLength={180} placeholder="What needs to be done?" {...field("title","Title")} {...register("title")}/>{message("title")}</label>
       <label className="cw-field"><span>Description</span><textarea rows={3} placeholder="Describe the expected result" {...field("description","Description")} {...register("description")}/>{message("description")}</label>
-      <div className="cw-field-grid"><label className="cw-field"><span>Project</span><select {...field("projectId","Project")} {...register("projectId")}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{message("projectId")}</label>
+      <div className="cw-field-grid"><label className="cw-field"><span>Project</span>
+        <Controller control={control} name="projectId" render={({field: project}) =>
+          <select {...field("projectId","Project")} {...project} disabled={locked} value={project.value ?? ""}
+            onChange={event => project.onChange(event.target.value || null)}>
+            <option value="" disabled={!canDetach}>{noProjectLabel}</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>}/>
+        {message("projectId")}</label>
       <label className="cw-field"><span>Assignee</span><select {...field("assigneeId","Assignee")} {...register("assigneeId")}>{people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{message("assigneeId")}</label>
       <label className="cw-field"><span>Priority</span><select {...field("priority","Priority")} {...register("priority")}>{taskPriorities.map(p => <option key={p}>{p}</option>)}</select>{message("priority")}</label>
       <label className="cw-field"><span>Status</span><select {...field("status","Status")} {...register("status")}>{statuses.map(s => <option key={s}>{s}</option>)}</select>{message("status")}</label>

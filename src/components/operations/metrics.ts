@@ -41,12 +41,23 @@ export function visibleWork(workspace: Workspace, employee: Employee, role: Empl
   };
 }
 
+export function progressByProject(tasks: Task[]) {
+  const groups = new Map<Task["projectId"], { count: number; done: number }>();
+  for (const task of tasks) {
+    const group = groups.get(task.projectId) ?? { count: 0, done: 0 };
+    group.count++;
+    if (task.status === "Done") group.done++;
+    groups.set(task.projectId, group);
+  }
+  return groups;
+}
+
 export function visibleNotifications(workspace: Workspace, employee: Employee) {
   const { tasks, projects } = visibleWork(workspace, employee, employee.role);
   const taskIds = new Set(tasks.map(t => t.id));
   const projectIds = new Set(projects.map(p => p.id));
   return workspace.notifications.filter(item => item.recipientId === employee.id &&
-    (item.taskId ? taskIds.has(item.taskId) : !item.projectId || projectIds.has(item.projectId))
+    (!item.taskId || taskIds.has(item.taskId)) && (!item.projectId || projectIds.has(item.projectId))
   );
 }
 

@@ -10,8 +10,10 @@ import {
 import { columnTypes } from "@/lib/column-kinds";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
+import { noProjectLabel } from "../work/work-logic";
 import { Menu,NamePrompt } from "./ui";
 import { QuickAdd } from "./quick-add";
+import { defaultProjectId, noProjectFilter } from "./task-project";
 import { Cell,Subitems,Summary } from "./cells";
 import { accents,labelColor,type BoardKind,type BoardRow,type BoardColumn,type DisplayValue,type Edit,type ViewSettings } from "./types";
 import { ColumnSettings } from "./forms";
@@ -93,9 +95,14 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
     if(!groupRows.has(key))groupRows.set(key,[]);
     groupRows.get(key)!.push(row);
   }
-  if(groupBy==="status" && !all.length)groupRows.set("To Do",[]);
+  const emptyBoard=!all.length || (!rows.length && kind==="tasks" && !!settings.project);
+  if(groupBy==="status" && emptyBoard){
+    const restricted=role==="Employee" && ["Done","In Review"].includes(settings.status);
+    groupRows.set(restricted ? "To Do" : settings.status || "To Do",[]);
+  }
+  if(groupBy==="project" && emptyBoard)groupRows.set(defaultProjectId(related,settings.project) ?? "",[]);
   if(groupBy==="status" && role!=="Employee" && rows.length && !groupRows.has("Done"))groupRows.set("Done",[]);
-  if(!groupRows.size && !all.length)groupRows.set("",[]);
+  if(!groupRows.size && emptyBoard)groupRows.set("",[]);
   const toggle=(arr:string[],key:string)=>arr.includes(key)?arr.filter(x=>x!==key):[...arr,key];
   const saveGroups=(groups:BoardGroup[])=>run({type:"setBoardGroups",board:kind,groups});
   const reorder=(id:string,to:number)=>{
@@ -189,13 +196,16 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
     <div className="bd-scroll">
       {[...groupRows].map(([key,items],groupIndex)=>{
         const group=manual?board.groups.find(g=>g.id===key):undefined;
-        const title=manual?group?.name||"Ungrouped":groupBy==="none"?"All "+kind:items.length?display(items[0],groupBy)||"Empty":key||"Items";
+        const title=manual?group?.name||"Ungrouped":groupBy==="none"?"All "+kind:
+          groupBy==="project"?related.find(project=>project.id===key)?.name??noProjectLabel:
+          items.length?display(items[0],groupBy)||"Empty":key||"Items";
         const field=columns.find(c=>c.id===groupBy);
         const color=group?.color||(field && ["priority","label","status"].includes(field.type)?labelColor(field,title):accents[groupIndex%accents.length]);
         const collapsedKey=groupBy+"-"+key;
         const checked=items.length>0&&items.every(r=>selectedIds.has(r.id));
-        const allowAdd=canCreate && (manual || groupBy==="none" || editableGroup) && !(role==="Employee" && ["Done","In Review"].includes(key));
-        const defaults=groupBy==="none"?{}:{[groupBy]:key};
+        const allowAdd=canCreate && (manual || groupBy==="none" || editableGroup || (kind==="tasks" && emptyBoard)) &&
+          !(role==="Employee" && groupBy==="status" && ["Done","In Review"].includes(key));
+        const defaults=groupBy==="none"?{}:{[groupBy]:groupBy==="project" && !key?noProjectFilter:key};
         return <section className="bd-group" key={collapsedKey} style={{"--group":color,width:totalWidth} as CSSProperties}>
           <div className="bd-grouphead" onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key)}>
             <button aria-expanded={!collapsed.includes(collapsedKey)} onClick={()=>collapse(toggle(collapsed,collapsedKey))}>
@@ -261,7 +271,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
               </Fragment>;
             })}
             {allowAdd && <tr className="bd-addrow" onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key)}>
-              <td className="bd-marker"/><td colSpan={visible.length+1}><QuickAdd kind={kind} defaults={defaults} settings={settings} onDetails={()=>create(defaults)}/></td>
+              <td className="bd-marker"/><td colSpan={visible.length+1}><QuickAdd kind={kind} defaults={defaults} settings={settings} onDetails={create}/></td>
             </tr>}
             </tbody>
             {!!items.length && <tfoot><tr>

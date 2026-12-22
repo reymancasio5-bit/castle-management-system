@@ -5,27 +5,34 @@ import { OperationsRegister } from "./operations-register";
 import { Activity, ArrowDown, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCastle } from "@/components/castle-context";
-import { dateKey, dayOffset, isOverdue, plural, prettyDate, visibleWork } from "./metrics";
-import { Empty, PageHeading, SectionTitle, TaskLink } from "./presentation";
+import { dateKey, dayOffset, isOverdue, plural, prettyDate, progressByProject, visibleWork } from "./metrics";
+import { Empty, PageHeading, SectionTitle, StandaloneProgress, TaskLink } from "./presentation";
 
 export function DashboardScreen() {
   const { workspace, employee, role, openProject, navigate, openTask, mode, localAuth } = useCastle();
   const { tasks, projects } = visibleWork(workspace, employee, role);
-  const gettingStarted = localAuth && projects.length === 0 && role !== "Employee";
+  const gettingStarted = localAuth && projects.length === 0 && tasks.length === 0 && role !== "Employee";
   const today = dateKey();
   const endWeek = dayOffset(7);
   const overdue = tasks.filter(task => isOverdue(task, today));
   const reviews = tasks.filter(task => task.status === "In Review");
   const active = tasks.filter(task => task.status !== "Done");
-  const activeProjects = projects.filter(project => active.some(task => task.projectId === project.id));
+  const progress = progressByProject(tasks);
+  const standalone = progress.get(null);
+  const activeProjects = projects.filter(project => {
+    const stats = progress.get(project.id);
+    return stats && stats.count > stats.done;
+  });
   const upcoming = active.filter(task => task.dueDate >= today && task.dueDate <= endWeek).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const completed = tasks.filter(task => task.completedAt && task.completedAt.slice(0, 10) >= dayOffset(-6) && task.status === "Done");
   const workload = role !== "Administrator" ? [] : workspace.employees.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
     .filter(person => person.hours > 0).sort((a, b) => b.hours - a.hours);
   const taskIds = new Set(tasks.map(task => task.id));
   const projectIds = new Set(projects.map(project => project.id));
-  const activity = workspace.activity.filter(item => item.taskId ? taskIds.has(item.taskId) : item.projectId ? projectIds.has(item.projectId) : role === "Administrator" || item.actorId === employee.id)
-    .slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+  const activity = workspace.activity.filter(item => {
+    if (!item.taskId && !item.projectId) return role === "Administrator" || item.actorId === employee.id;
+    return (!item.taskId || taskIds.has(item.taskId)) && (!item.projectId || projectIds.has(item.projectId));
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
   const supporting = [...overdue, ...reviews, ...completed].filter((task, index, items) => items.findIndex(other => other.id === task.id) === index).slice(0, 2);
   const cards = [
     { label: "Active projects", value: activeProjects.length, icon: Layers3, hint: "With unfinished work" },
@@ -44,7 +51,7 @@ export function DashboardScreen() {
       }}><ArrowDown size={16} aria-hidden/>View operations</button>}
       {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
       </div>}>
-      {gettingStarted ? "Open Projects and choose New project to start assigning tasks." : role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
+      {gettingStarted ? "Choose Add task in the Task Register to assign work. You can add a project later." : role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
     <Personnel tasks={tasks}/>
     <OperationsRegister tasks={tasks} projects={projects}/>
@@ -69,11 +76,14 @@ export function DashboardScreen() {
       </>}
       <section className="ops-card"><SectionTitle icon={CalendarDays} title="Upcoming deadlines" />{upcoming.length ? upcoming.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>No tasks due in the next seven days.</Empty>}</section>
       <section className="ops-card"><SectionTitle icon={CheckCheck} title={role === "Employee" ? "My submissions" : "Review queue"} />{reviews.length ? reviews.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>All submissions have been reviewed.</Empty>}</section>
-      <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Project progress" />{projects.length ? projects.map(project => {
-        const assigned = tasks.filter(t => t.projectId === project.id);
-        const done = assigned.filter(t => t.status === "Done").length;
-        return <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>{done} of {assigned.length} tasks complete · Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>;
-      }) : <Empty>No projects assigned yet.</Empty>}</section>
+      <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Project progress" />
+        {projects.map(project => {
+          const { count, done } = progress.get(project.id) ?? { count: 0, done: 0 };
+          return <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>{done} of {count} tasks complete · Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>;
+        })}
+        {standalone && <StandaloneProgress {...standalone}/>}
+        {!projects.length && !standalone && <Empty>No projects assigned yet.</Empty>}
+      </section>
       {role === "Administrator" && <section className="ops-card"><SectionTitle icon={CheckCheck} title="Employee performance" detail="Open assignments, overdue work and tasks completed in the last seven days."/>
         <div className="performance-scroll"><table><thead><tr><th>Employee</th><th>Open</th><th>Overdue</th><th>Completed</th></tr></thead><tbody>{workspace.employees.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{active.filter(t => t.assigneeId === person.id).length}</td><td>{overdue.filter(t => t.assigneeId === person.id).length}</td><td>{completed.filter(t => t.assigneeId === person.id).length}</td></tr>)}</tbody></table></div>
       </section>}

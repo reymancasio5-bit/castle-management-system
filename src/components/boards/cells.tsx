@@ -5,15 +5,16 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faCheck, faPen, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
-import { taskPriorities,taskStatuses } from "../work/work-logic";
+import { noProjectLabel,taskPriorities,taskStatuses } from "../work/work-logic";
 import { useWorkMutation } from "../work/mutations";
 import { CustomCell } from "./custom-cell";
+import { projectChoices } from "./task-project";
 import { labelColor,labelStyle,statusColor, type BoardRow, type BoardColumn, type Edit } from "./types";
 
 type CellProps={row:BoardRow;column:BoardColumn;rows:BoardRow[];related:BoardRow[];columns:BoardColumn[];edit:Edit;editProject:()=>void};
 
 export function Cell({row,column,edit,rows,related,columns,editProject}:CellProps){
-  const {workspace,role}=useCastle();
+  const {workspace,role,employee}=useCastle();
   const {id}=column, value=row.values[id]??"";
   const change=(next:string)=>{ if(next!==value)void edit(row.id,id,next); };
   const label=column.name+" for "+row.name;
@@ -36,10 +37,13 @@ export function Cell({row,column,edit,rows,related,columns,editProject}:CellProp
         </select>
       </div>;
     }
-    case "project":
-      return <select className="bd-choice" aria-label={label} value={value} disabled={!row.editable} onChange={e=>change(e.target.value)}>
+    case "project":{
+      const {locked,canDetach}=projectChoices(row.task,role,employee.id);
+      return <select className="bd-choice" aria-label={label} value={value} disabled={!row.editable || locked} onChange={e=>change(e.target.value)}>
+        <option value="" disabled={!canDetach}>{noProjectLabel}</option>
         {related.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>;
+    }
     case "members":{
       const people=workspace.employees.filter(p=>row.project?.memberIds.includes(p.id));
       return <button className="bd-stack" title={people.map(p=>p.name).join(", ")} aria-label={label} onClick={editProject} disabled={!row.editable}>

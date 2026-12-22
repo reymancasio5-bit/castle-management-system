@@ -51,8 +51,8 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | Employee | id, name, role, title, team, email, initials, color, optional emailNotifications and desktopNotifications |
 | ProjectInput | name, description, ownerId, memberIds, targetDate, color, optional status and priority |
 | Project | All ProjectInput fields plus id and optional archived, createdAt, updatedAt |
-| TaskInput | title, description, projectId, assigneeId, priority, dueDate, effort in hours, status |
-| Task | All TaskInput fields plus id, subtasks, comments, attachments, activity, submissions, createdAt, updatedAt, optional completedAt and archived |
+| TaskInput | title, description, projectId (ID or explicit null), assigneeId, priority, dueDate, effort in hours, status |
+| Task | All TaskInput fields plus id, subtasks, comments, attachments, activity, submissions, createdAt, updatedAt, optional completedAt, archived and server-managed standaloneOwnerId |
 | MistakeInput | projectId, memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
 | Mistake | All MistakeInput fields plus id, createdAt and updatedAt |
 | BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules |
@@ -79,7 +79,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | setMemberTeam | employeeId, team | Administrators can assign an existing member to a team or choose Unassigned. Preserve their role and project memberships. |
 | createProject | input: ProjectInput, groupId?, cells? | Validate membership and create the project, owner notification and activity entry. |
 | updateProject | projectId, input: Partial<ProjectInput> | Apply only supplied fields. Retain membership for owners and anyone assigned to a task. |
-| createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the project and assignee. Create the task, subtasks, assignment notification and activity entry. |
+| createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |
 | updateTask | taskId, input: Partial<TaskInput> | Apply only supplied fields. Validate assignment changes and record the update. |
 | editSubtask | taskId, subtaskId?, title? | Provide only a title to create, both fields to rename or only a subtaskId to remove. |
 | setBoardCell | board, rowId, columnId, value | Write a custom cell. An empty string clears its value. |
@@ -91,7 +91,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | moveBoardRows | board, ids: string[], groupId?, beforeId? | Insert rows before the specified row or append. An empty groupId clears membership and omitting it preserves membership. |
 | archiveRows | board, ids: string[], archived: boolean | Archive or restore the selection. Keep its history and custom cells. Archiving a project also hides its tasks until the project is restored. |
 | duplicateRows | board, ids: string[] | Copy rows, manual groups and custom cells with fresh IDs and a To Do status. Task copies restart their checklists. Project copies start with empty task lists. |
-| deleteTasks | ids: string[] | Permanently delete a nonempty list of distinct active task IDs. Require an administrator or a manager with access to every affected project. Reject the whole batch if any task is missing, archived or inaccessible. Remove task-specific updates, notifications, activity, board references and unshared files. Record a deletion count per project. |
+| deleteTasks | ids: string[] | Permanently delete a nonempty list of distinct active task IDs. Require an administrator or a manager with access to every selected task. Reject the whole batch if any task is missing, archived or inaccessible. Remove task-specific updates, notifications, activity, board references and unshared files. Record counts for each project and standalone work separately. |
 | deleteProjects | ids: string[], taskIds: string[] | Permanently delete distinct active projects and their tasks in one transaction. Administrators can delete any active project. Managers must own or belong to every selected project. Supply the complete set of linked task IDs shown at confirmation, including archived tasks. Send an empty array for projects with no tasks. |
 | toggleSubtask | taskId, subtaskId | Toggle the subtask completion state. |
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
@@ -109,6 +109,14 @@ Send the discriminator in a string field named `type`. The body also contains th
 Server commands must run transactionally, including validation, state transitions, activity and notifications. The UI does not automatically retry mutations. Reconcile a timed-out mutation by reloading the workspace before resubmitting it. New integrations should add idempotency keys before enabling mutation retries.
 
 For `deleteProjects`, require at least one project and reject duplicate IDs in either array. After locking the workspace and authorizing all projects, compare the confirmed task IDs to current project membership. Return HTTP 409 with `STALE_PROJECT` if the sets differ. Delete only tasks currently in those projects. Remove related threads, mistakes, activity, notifications, board rows, references and unshared files. Clear the deleted project from invitations while retaining invitation status and account access. Keep a project count in the activity feed for the acting member and administrators.
+
+## Standalone tasks
+
+Apply `005_standalone_tasks.sql` before enabling standalone work in PostgreSQL. On creation, supply `projectId: null` for **No project**. On update, omitting `projectId` leaves it unchanged. Non-null IDs must reference an active, accessible project. Project-only resources such as discussions and mistakes still require a project.
+
+The server assigns `standaloneOwnerId` to the actor creating, duplicating or detaching a standalone task. Linking it to a project clears that field and adds its assignee to the project. Reassigning a standalone task preserves its owner. The API rejects client-supplied ownership fields.
+
+Administrators have access to all standalone work. A manager must be its owner or current assignee. Employees can create work only for themselves and access their own active tasks. They may link a self-created standalone task to an accessible project. Only management can detach a project task or link a standalone task assigned by someone else. Check each standalone task individually for all batch operations. Scope comments, notifications, files and reviews to the same task permissions.
 
 ## Listing onboarding
 

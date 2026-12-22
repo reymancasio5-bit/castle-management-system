@@ -19,7 +19,7 @@ type RegisterProps = {
   tasks: Task[];
   filtered: Task[];
   rows: Task[];
-  projects: Map<string, string>;
+  projects: ReadonlyMap<string | null, string>;
   pager: ReactNode;
   member: string;
   onMember: (id: string) => void;

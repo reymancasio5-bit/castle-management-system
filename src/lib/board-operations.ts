@@ -117,8 +117,8 @@ export function copyRow(board: BoardData, rowId: string, newId: string) {
 }
 
 /** Apply matching rules in display order. The last rule for a given field wins. */
-export function applyStatusRules(board: BoardData, actor: Employee, now: string, project: Project, task?: Task) {
-  const row = task ?? project;
+export function applyStatusRules(board: BoardData, actor: Employee, now: string, row: Project | Task, linkedProject?: Project) {
+  const task = "assigneeId" in row;
   const updates = new Map(board.rules.filter(rule => rule.when === row.status).map(rule => [rule.field, rule.value]));
   const changes: string[] = [];
   const priority = updates.get("priority") as Priority | undefined;
@@ -131,17 +131,18 @@ export function applyStatusRules(board: BoardData, actor: Employee, now: string,
     const d = new Date(now);
     d.setDate(d.getDate() + Number(days));
     const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-    if (date !== (task?.dueDate ?? project.targetDate)) {
-      if (task) task.dueDate = date;
-      else project.targetDate = date;
+    if (date !== (task ? row.dueDate : row.targetDate)) {
+      if (task) row.dueDate = date;
+      else row.targetDate = date;
       changes.push(`${task ? "due" : "target"} date to ${date}`);
     }
   }
   const personId = updates.get("person");
-  if (actor.role !== "Employee" && personId && personId !== (task?.assigneeId ?? project.ownerId)) {
-    if (task) task.assigneeId = personId;
-    else project.ownerId = personId;
-    if (!project.memberIds.includes(personId)) project.memberIds.push(personId);
+  if (actor.role !== "Employee" && personId && personId !== (task ? row.assigneeId : row.ownerId)) {
+    if (task) row.assigneeId = personId;
+    else row.ownerId = personId;
+    const project = task ? linkedProject : row;
+    if (project && !project.memberIds.includes(personId)) project.memberIds.push(personId);
     changes.push(task ? "assignee" : "owner");
   }
   return changes;

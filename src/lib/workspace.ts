@@ -4,6 +4,7 @@ import {
 } from "./domain";
 import { applyChange, projectAccess, setViewer } from "./workspace-commands";
 import { packList, readList } from "./workspace-lists";
+import { taskAccess } from "./task-access";
 
 export { acceptVerifiedInvitation } from "./workspace-commands";
 
@@ -17,12 +18,18 @@ function visibility(state: Workspace, viewer: Employee) {
   const management = viewer.role !== "Employee";
   const projects = state.projects.filter(p => projectAccess(viewer, p) && (management || !p.archived));
   const activeProjects = new Set(projects.filter(p => !p.archived).map(p => p.id));
-  const tasks = state.tasks.filter(t => activeProjects.has(t.projectId) &&
-    (management || (!t.archived && t.assigneeId === viewer.id)));
+  const tasks = state.tasks.filter(t => (management || !t.archived) &&
+    taskAccess(t, viewer.role, viewer.id, activeProjects));
   const activeTasks = new Set(tasks.filter(t => !t.archived).map(t => t.id));
   const teammates = management
     ? new Set(state.employees.map(person => person.id))
     : new Set([viewer.id, ...projects.flatMap(p => [p.ownerId, ...p.memberIds])]);
+  if (!management) {
+    const owners = new Set(tasks.filter(t => t.projectId === null).map(t => t.standaloneOwnerId));
+    for (const person of state.employees) {
+      if (person.role !== "Employee" && owners.has(person.id)) teammates.add(person.id);
+    }
+  }
   const active = { tasks: activeTasks, projects: activeProjects, teammates };
   function canRead(item: { projectId?: string; taskId?: string }) {
     return (!item.projectId || activeProjects.has(item.projectId)) &&

@@ -10,6 +10,7 @@ import { useCastle } from "../castle-context";
 import { LiquidSwitch } from "../ui/liquid-switch";
 import { Avatar } from "../work/elements";
 import { TaskForm } from "../work/task-form";
+import { projectLabels } from "../work/work-logic";
 import { statuses, type Mistake, type Project, type Task } from "@/lib/domain";
 import { plural, prettyDate } from "./metrics";
 import { Empty } from "./presentation";
@@ -28,7 +29,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<{ id?: string }>();
   const people = new Map(workspace.employees.map(person => [person.id, person]));
-  const names = new Map(projects.map(project => [project.id, project.name]));
+  const names = projectLabels(projects);
   const mistakes = visibleMistakes(workspace.mistakes, projects, employee);
 
   const ids = new Set(quality ? mistakes.map(item => item.memberId) : tasks.map(task => task.assigneeId));
@@ -78,7 +79,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
         <button aria-pressed={!quality} onClick={() => switchView(false)}><Icon icon={faListCheck}/>Task Register</button>
         <button aria-pressed={quality} onClick={() => switchView(true)}><Icon icon={faShieldHalved}/>Mistake Board</button>
       </LiquidSwitch>
-      {projects.length > 0 && <button className="ops-btn ops-primary" onClick={() => setEditing({})}><Icon icon={faPlus}/>{quality ? "Log mistake" : "Add task"}</button>}
+      {(!quality || projects.length > 0) && <button className="ops-btn ops-primary" onClick={() => setEditing({})}><Icon icon={faPlus}/>{quality ? "Log mistake" : "Add task"}</button>}
     </header>
     <div className={styles.filters}>
       <label className={styles.search}>
