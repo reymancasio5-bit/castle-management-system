@@ -24,7 +24,7 @@ async function check(db, test) {
   const port = await freePort();
   const env = {
     ...process.env, CASTLE_DATA_MODE: "postgres", DATABASE_URL: url.href, CASTLE_POSTGRES_TUNNEL: "",
-    CASTLE_SETUP_CODE: randomBytes(24).toString("hex"),
+    CASTLE_SETUP_CODE: randomBytes(24).toString("hex"), CASTLE_ICE_SERVERS: "[]", CASTLE_TURN_SECRET: "",
     CASTLE_TEST_URL: "http://127.0.0.1:" + port,
   };
   const run = args => spawn(process.execPath, args, { env, windowsHide: true, stdio: "inherit" });
@@ -72,8 +72,11 @@ async function main() {
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
-    await check(db, "tests/postgres.integration.ts");
-    await check(db, "tests/postgres-browser.ts");
+    if (!process.argv.includes("--messenger")) {
+      await check(db, "tests/postgres.integration.ts");
+      await check(db, "tests/postgres-browser.ts");
+    }
+    await check(db, "tests/messenger-browser.ts");
   } finally {
     await db.end();
   }

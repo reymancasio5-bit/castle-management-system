@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AtSign, Bell, Check, CheckCheck, ClipboardCheck, Clock3, ListChecks, LoaderCircle, Mail, MailOpen, Settings, X } from "lucide-react";
+import { AtSign, Bell, Check, CheckCheck, ClipboardCheck, Clock3, ListChecks, LoaderCircle, Mail, MailOpen, MessageCircle, Settings, X } from "lucide-react";
+import { useMessenger } from "../messenger/context";
 import type { Notification } from "@/lib/domain";
 import { useCastle } from "../castle-context";
 import { plural, visibleNotifications } from "../operations/metrics";
@@ -60,6 +61,7 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
   id: string; messages: Notification[]; unread: Notification[]; syncError: boolean; close: () => void;
 }) {
   const { mutate, openTask, openProject } = useCastle();
+  const chat = useMessenger();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [limit, setLimit] = useState(batchSize);
   const [pending, setPending] = useState<Notification | "all">();
@@ -116,6 +118,11 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
       </button>
     </div>
     <div key={String(unreadOnly)} className={styles.list} aria-busy={!!pending}>
+      {!!chat?.unread && <button className={styles.chatLink} onClick={() => {
+        close();
+        const unmuted = chat.conversations.filter(c => c.unread && !c.muted);
+        chat.open(unmuted.length === 1 ? unmuted[0].id : "", true);
+      }}><MessageCircle size={17}/>{plural(chat.unread, "unread message")}</button>}
       {syncError && <p className={styles.warning} role="status">Couldn’t check for new notifications. Showing saved activity.</p>}
       {visible.length ? <>
         <ul>{visible.slice(0, limit).map(item => <NotificationRow key={item.id} item={item} now={now} pending={pending}
@@ -127,8 +134,8 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
         {visible.length > limit && <button className={styles.more} onClick={() => setLimit(limit + batchSize)}>Show more</button>}
       </> : <div className={styles.empty} role="status">
         <span>{unreadOnly ? <Check size={23}/> : <Bell size={22}/>}</span>
-        <strong>{unreadOnly ? "You’re all caught up." : "No notifications yet"}</strong>
-        <p>{unreadOnly ? "You’ve read all your notifications." : "Assignments, mentions, reminders and review requests will appear here."}</p>
+        <strong>{chat?.unread ? "No other notifications" : unreadOnly ? "You’re all caught up." : "No notifications yet"}</strong>
+        <p>{unreadOnly ? "You’ve read all your work notifications." : "Assignments, mentions, reminders and review requests will appear here."}</p>
       </div>}
     </div>
   </div>;

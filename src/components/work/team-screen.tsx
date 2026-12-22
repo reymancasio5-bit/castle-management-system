@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, Mail, Pencil, Search } from "lucide-react";
+import { ArrowUpRight, Mail, MessageCircle, Pencil, Search } from "lucide-react";
+import { useMessenger } from "../messenger/context";
 import type { Employee } from "@/lib/domain";
 import { useCastle } from "@/components/castle-context";
 import { MemberTeamEditor } from "../operations/access";
@@ -10,7 +11,8 @@ import { Avatar, Drawer, Empty, FilterSelect, PageHeading, TaskRows } from "./el
 import { accessibleProjects, isOverdue, visibleTasks } from "./work-logic";
 
 export function PersonPanel({ person, onClose }: { person: Employee; onClose: () => void }) {
-  const { workspace, role, employee, navigate } = useCastle();
+  const { workspace, role, employee, navigate, notify } = useCastle();
+  const chat = useMessenger();
   const tasks = visibleTasks(workspace.tasks, workspace.projects, role, employee.id).filter(t => t.assigneeId === person.id);
   const open = tasks.filter(t => t.status !== "Done");
   const [creating, setCreating] = useState(false);
@@ -22,6 +24,10 @@ export function PersonPanel({ person, onClose }: { person: Employee; onClose: ()
       <strong>{person.title}</strong><small>{person.team}</small>
       <small className="cw-inline"><Mail size={13}/>{person.email}</small>
       {employee.id === person.id && <button className="cw-btn cw-small" onClick={() => {onClose(); navigate("settings");}}><Pencil size={13}/>Edit profile</button>}
+      {employee.id !== person.id && chat?.contacts.some(c => c.id === person.id) &&
+        <button className="cw-btn cw-small" onClick={() => void chat.start([person.id]).then(onClose).catch(error => notify(error.message))}>
+          <MessageCircle size={14}/>Message
+        </button>}
     </div></div>
     <div className="cw-metrics">
       <div><strong>{open.length}</strong><small>Open</small></div>

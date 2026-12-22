@@ -28,6 +28,44 @@ The header bell checks `GET /api/notifications/status` every 30 seconds in activ
 
 Both counts include only the viewer’s visible notifications. `latestId` is the newest visible notification ID or `null` if none are visible. Ties on `createdAt` use the greater ID in JavaScript string order. The panel gets notification details from the workspace snapshot and sends read status changes through `POST /api/commands`.
 
+### Messenger
+
+Messenger requires PostgreSQL and a signed-in account. Other modes return HTTP 404. Every POST requires the same-origin and Castle headers above, including polls and uploads. Only conversation members can read messages, download files or participate in calls. Administrators have no override. Responses are private and uncached.
+
+Send one JSON command with a `type` to `POST /api/messenger`. See [Messenger types](src/lib/messenger.ts) for the full schemas. Conversation and file IDs are UUIDs. Keep message IDs as decimal strings to preserve precision. Fields marked `?` are optional.
+
+| type | Fields | Result |
+| --- | --- | --- |
+| start | memberIds, name? | Returns `{ conversationId }`. Select 1–49 distinct registered teammates, excluding yourself. For a direct chat, select one person and omit `name` to open or create the pair's chat. For a group, supply a name of up to 80 characters. |
+| sync | conversationId?, version?, readThrough? | Updates presence and returns `{ viewerId, contacts, conversations, incoming, page? }`. Pass the selected chat's last version to omit its page when unchanged. A receipt advances only to a message in that chat. |
+| history | conversationId, before?, search? | Returns `{ messages, hasMore }` with up to 40 messages in chronological order. Pass the oldest ID as the exclusive cursor for earlier results. Search matches text and filenames case-insensitively. |
+| send | conversationId, body, nonce, replyTo? | Returns `{ message }`. Reuse the same UUID nonce on retries. Text is limited to 6,000 characters and may be empty with files. Replies must target an existing, undeleted message in the chat. |
+| edit | conversationId, messageId, body | Only the sender can change the text. |
+| delete | conversationId, messageId | Only the sender can remove a message. A deleted marker replaces the text, reactions and files. |
+| react | conversationId, messageId, emoji | Select one reaction per member. Repeat it to remove it. |
+| typing | conversationId | Shows typing to other members for five seconds. |
+| preferences | conversationId, pinned?, muted? | Updates only the viewer's settings. |
+
+The last five commands return `{ ok: true }`. Each conversation includes its latest preview, unread count, typing members, per-member read receipts and version. Sends, edits, deletions and reactions change the version.
+
+#### Private files
+
+For attachments, send multipart form data to the same endpoint with one serialized `send` command in `command` and 1–5 nonempty `files` totaling up to 4 MiB. The message and files commit together. `GET /api/messenger/files?id=<uuid>` downloads the file. Append `&inline=1` to preview server-recognized PNG, JPEG, GIF or WebP images. Other files download as binary attachments. Inaccessible and deleted files return HTTP 404.
+
+#### Voice and video calls
+
+Send [call commands](src/lib/calls.ts) to `POST /api/messenger/calls` for direct chats only. WebRTC carries the media. Castle handles signaling. Use a distinct `tab` UUID per browser tab and the returned call UUID as `id`.
+
+| type | Fields | Result |
+| --- | --- | --- |
+| start | conversationId, video, tab | Returns `{ call, iceServers }`. If either participant is busy, returns HTTP 409. |
+| accept | id, tab | Only the recipient can answer. Returns `{ call, iceServers, offer }`. |
+| sync | id, tab, received, needDescription, camera, description?, candidates? | Send the local SDP offer or answer and cumulative ICE candidates. Set `received` to the remote candidate count already processed. Returns `{ state, camera, description?, candidates }` with new remote candidates. |
+| decline | id | Only the recipient can decline a ringing call. Returns `{ ok: true }`. |
+| end | id, tab | Either participant can end the call. Returns `{ ok: true }`. |
+
+Messenger sync exposes `incoming` only to the recipient once the offer is ready. Only the initiating and answering tabs can sync or end the call. Ringing expires after 45 seconds. Active calls require both participants to keep polling. Expired or inaccessible calls return HTTP 404.
+
 ### Project and task updates
 
 Send these commands to `POST /api/commands` in PostgreSQL mode. Each target uses `board` (`tasks` or `projects`) and `rowId`. The server verifies the current session can see the active item and that the root update belongs to that item.

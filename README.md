@@ -34,6 +34,7 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Listing onboarding | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Open a profile to inspect assigned work, estimated effort and overdue tasks. |
+| Messages | Chat with registered members, exchange photos and files, and make one-to-one voice and video calls. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
 | Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
 | Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
@@ -45,6 +46,29 @@ Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/a
 The bell replaces the Inbox page and keeps your current screen in place. In PostgreSQL mode, Castle checks for new notifications every 30 seconds while the tab is active and whenever you open the panel.
 
 Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
+
+## Castle Messenger
+
+Open **Messages** and select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. The speech bubble beside the bell opens a compact window while you work elsewhere in Castle. Minimize it or expand it into the full page.
+
+- Press Enter to send, or Shift+Enter for another line. Use the smiley for emoji. You can reply, react, edit your own text and delete your own messages, including their attached files. Unsent drafts stay in memory until the page reloads.
+- Choose the photo or paperclip icon, paste a file, or drop files into the composer. Each message accepts up to five files totaling 4 MiB. JPEG, PNG, GIF and WebP have previews. Files download through a route that checks conversation membership.
+- Search within a conversation by message text or filename. Open **Chat details** to pin a chat, mute its message alerts or see its members. Muted chats keep their unread count in the list.
+- The directory includes registered accounts in this Castle database across departments. Pending invitations and demo profiles have no access. Membership controls the chat history and files, including for administrators. This is application access control. Database operators can access stored messages and files.
+
+### Voice and video
+
+Open a direct chat and choose the phone or video icon. Both people need Castle open and signed in. The recipient can answer or decline from anywhere in Castle. Allow microphone access and, for video, camera access. Use HTTPS or localhost. The call can stay minimized while you work. Group conversations support text and files.
+
+Castle handles call setup in PostgreSQL and sends media through WebRTC. It does not record calls. The default configuration uses Google’s public STUN service for address discovery. Participants’ browsers may learn one another’s network addresses. Some networks require a [TURN relay](https://webrtc.org/getting-started/turn-server) for the call to connect.
+
+To use your own infrastructure, set the server environment variable `CASTLE_ICE_SERVERS` to a JSON array such as `[{"urls":"stun:relay.example.com:3478"},{"urls":"turns:relay.example.com:5349"}]`, replacing the example host with your server. For a coturn server using shared-secret authentication, set `CASTLE_TURN_SECRET` on the server to issue one-hour credentials. Otherwise supply `username` and `credential` on each TURN entry. Participants receive the configured credentials, so prefer short-lived ones. Redeploy after environment changes.
+
+### Database and verification
+
+Run `npm.cmd run db:migrate` before launching a new installation. Migrations 006 and 007 add Messenger and call signaling tables. The existing database and Cloudflare connection must be available. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
+
+After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging with temporary registered accounts and simulated camera and microphone streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 
 ## Listing onboarding
 

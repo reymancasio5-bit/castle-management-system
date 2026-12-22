@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
 import { packList, readAttachments } from "../src/lib/workspace-lists";
 import { verifyOnboarding } from "./postgres-onboarding";
+import { verifyMessenger } from "./messenger.integration";
 
 async function verify() {
   const address = process.env.CASTLE_TEST_URL;
@@ -411,6 +412,7 @@ async function verify() {
 
   // Sharing a project does not grant access to unrelated standalone tasks.
   const managerId = (await workspace(managerSession)).viewerId;
+  await verifyMessenger(url.origin, admin, member, managerSession);
   const selfInput = { ...standalone, title: "Employee's own work", assigneeId: visible.viewerId };
   await rejected(await post("commands", { type: "createTask", input: standalone }, member), 403);
   await rejected(await post("commands", { type: "createTask", input: { ...selfInput, standaloneOwnerId: managerId } }, member), 400);

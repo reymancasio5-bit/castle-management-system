@@ -111,6 +111,9 @@
 .markAll[aria-disabled=true] { color: var(--muted); opacity: .68; }
 .markAll[aria-disabled=false]:hover, .more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .list { overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.chatLink { display: flex; gap: 9px; align-items: center; padding: 14px var(--gutter); width: 100%;
+  color: var(--blue); font-weight: 580; border-bottom: 1px solid var(--line); }
+.chatLink:hover { background: var(--active); }
 .row {
   display: flex;
   align-items: flex-start;

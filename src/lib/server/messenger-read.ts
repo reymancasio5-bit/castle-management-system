@@ -1,0 +1,99 @@
+import "server-only";
+import type { PoolClient } from "pg";
+import { CastleError } from "../domain";
+import { pageSize, type ChatCommand, type ChatMessage, type ChatPage, type ChatSync } from "../messenger";
+import { incomingCall } from "./calls";
+
+export const missingChat = () => new CastleError("This conversation is unavailable.", "NOT_FOUND", 404);
+
+// A preview always reflects the current message, including a deleted or edited reply target.
+const preview = (alias: "m" | "parent") => `CASE
+  WHEN ${alias}.deleted_at IS NOT NULL THEN 'Message deleted'
+  WHEN ${alias}.body <> '' THEN left(${alias}.body, 240)
+  ELSE (SELECT name FROM chat_files WHERE message_id = ${alias}.id ORDER BY position LIMIT 1)
+END`;
+
+// Call after authorizing membership. The extra row determines whether another page exists.
+export async function messagePage(db: PoolClient, id: string,
+  { before, search, only }: { before?: string; search?: string; only?: string } = {}): Promise<ChatPage> {
+  const { rows } = await db.query<ChatMessage>(`
+    SELECT m.id::text, m.conversation_id AS "conversationId", m.sender_id AS "senderId",
+      m.body, m.created_at AS "createdAt", m.edited_at AS "editedAt", m.deleted_at IS NOT NULL AS deleted,
+      CASE WHEN parent.id IS NOT NULL THEN json_build_object(
+        'id', parent.id::text, 'senderId', parent.sender_id, 'body', ${preview("parent")},
+        'deleted', parent.deleted_at IS NOT NULL) END AS reply,
+      COALESCE((SELECT json_agg(json_build_object('id', f.id, 'name', f.name, 'size', octet_length(f.contents),
+        'mime', COALESCE(f.image_type, 'application/octet-stream')) ORDER BY f.position)
+        FROM chat_files f WHERE f.message_id = m.id), '[]') AS files,
+      COALESCE((SELECT json_agg(r ORDER BY r.emoji) FROM (
+        SELECT emoji, array_agg(employee_id ORDER BY employee_id) AS "memberIds"
+        FROM chat_reactions WHERE message_id = m.id GROUP BY emoji
+      ) r), '[]') AS reactions
+    FROM chat_messages m
+    LEFT JOIN chat_messages parent ON parent.conversation_id = m.conversation_id AND parent.id = m.reply_to
+    WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2) AND ($3::bigint IS NULL OR m.id = $3)
+      AND ($4::text IS NULL OR (m.deleted_at IS NULL AND (strpos(lower(m.body), lower($4)) > 0 OR EXISTS (
+        SELECT 1 FROM chat_files f WHERE f.message_id = m.id AND strpos(lower(f.name), lower($4)) > 0
+      ))))
+    ORDER BY m.id DESC LIMIT $5`, [id, before, only, search, pageSize + 1]);
+  return { hasMore: rows.length > pageSize, messages: rows.slice(0, pageSize).reverse() };
+}
+
+type Overview = Pick<ChatSync, "contacts" | "conversations">;
+type Sync = Extract<ChatCommand, { type: "sync" }>;
+
+export async function syncChats(db: PoolClient, viewerId: string, command: Sync): Promise<ChatSync> {
+  const id = command.conversationId?.toLowerCase();
+  if (command.readThrough) {
+    if (!id) throw new CastleError("Choose a conversation to mark as read.", "INVALID_COMMAND");
+    // Only advance to a real message in this conversation. A stale tab cannot undo a receipt.
+    await db.query(`
+      UPDATE chat_members c SET read_through = m.id FROM chat_messages m
+      WHERE c.employee_id = $1 AND c.conversation_id = $2 AND m.conversation_id = c.conversation_id
+        AND m.id = $3 AND c.read_through < m.id`, [viewerId, id, command.readThrough]);
+  }
+
+  // The regular poll needs no message history or attachment bytes. Use a single
+  // statement for presence, registered contacts, participant state and unread counts.
+  const { rows: [overview] } = await db.query<Overview>(`
+    WITH heartbeat AS (
+      INSERT INTO chat_presence(employee_id)
+      SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM chat_presence
+        WHERE employee_id = $1 AND seen_at > now() - interval '12 seconds')
+      ON CONFLICT (employee_id) DO UPDATE SET seen_at = GREATEST(chat_presence.seen_at, excluded.seen_at)
+    ), contacts AS (
+      SELECT e.id, e.data->>'name' AS name, e.data->>'initials' AS initials,
+        e.data->>'color' AS color, e.data->>'team' AS team,
+        CASE WHEN e.id = $1 THEN now() ELSE p.seen_at END AS "lastActive"
+      FROM accounts a JOIN employees e ON e.id = a.employee_id
+      LEFT JOIN chat_presence p ON p.employee_id = e.id
+    ), chats AS (
+      SELECT c.id, c.name, me.pinned, me.muted, c.id::text || ':' || c.version::text AS version,
+        roster.*, last_message.latest,
+        (SELECT count(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
+          AND m.sender_id <> $1 AND m.deleted_at IS NULL) AS unread
+      FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
+      CROSS JOIN LATERAL (
+        SELECT array_agg(employee_id ORDER BY employee_id) AS "memberIds",
+          json_object_agg(employee_id, read_through::text) AS "readThrough",
+          COALESCE(array_agg(employee_id) FILTER (WHERE typing_until > now() AND employee_id <> $1), '{}') AS typing
+        FROM chat_members WHERE conversation_id = c.id
+      ) roster
+      LEFT JOIN LATERAL (
+        SELECT m.created_at, json_build_object('id', m.id::text, 'senderId', m.sender_id,
+          'body', ${preview("m")}, 'createdAt', m.created_at) AS latest
+        FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1
+      ) last_message ON true
+      WHERE me.employee_id = $1
+      ORDER BY me.pinned DESC, COALESCE(last_message.created_at, c.created_at) DESC, c.id
+    )
+    SELECT (SELECT json_agg(contacts ORDER BY name, id) FROM contacts) AS contacts,
+      COALESCE((SELECT json_agg(chats) FROM chats), '[]') AS conversations`, [viewerId]);
+  const result: ChatSync = { ...overview, viewerId, incoming: await incomingCall(db, viewerId) };
+  if (id) {
+    const chat = overview.conversations.find(item => item.id === id);
+    if (!chat) throw missingChat();
+    if (command.version !== chat.version) result.page = await messagePage(db, id);
+  }
+  return result;
+}

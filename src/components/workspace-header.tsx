@@ -9,6 +9,7 @@ import { roles } from "@/lib/domain";
 import { ThemePicker } from "./appearance";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { NotificationBell } from "./notifications/notification-bell";
+import { MessengerTrigger } from "./messenger/screen";
 import { SignOutButton } from "./sign-out-button";
 import { PersonPanel } from "./work/team-screen";
 import "./workspace-header.css";
@@ -117,6 +118,7 @@ export function WorkspaceHeader({navigationOpen, openNavigation}: {navigationOpe
       <ChevronRight size={14}/><span>{employee.team}</span>
     </div>
     {mode === "demo" && <small>Demo</small>}
+    <MessengerTrigger/>
     <NotificationBell key={employee.id}/>
     <ProfileMenu/>
   </header>;

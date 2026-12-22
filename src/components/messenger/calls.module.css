@@ -1,0 +1,112 @@
+.float {
+  position: fixed;
+  top: calc(var(--header-h) + 14px);
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 130;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100dvh - var(--header-h) - 30px - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  border-radius: 22px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 65px #0519322e, 0 2px 8px #061a3512;
+  font-size: 14px;
+  animation: enter .22s cubic-bezier(.2,.8,.3,1);
+}
+.float button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  border-radius: 99px;
+  height: 40px;
+  min-width: 40px;
+  transition: background-color .16s, transform .16s, filter .16s;
+}
+.float button:active { transform: scale(.94); }
+.float button:hover { filter: brightness(.92); }
+.float button:focus-visible { outline: 3px solid #2681ff; outline-offset: 2px; }
+.notice, .incoming, .active { width: min(346px, calc(100vw - 30px)); padding: 16px; }
+.notice { display: flex; gap: 12px; align-items: center; padding: 12px 8px 12px 18px; }
+.notice > svg { flex: none; color: #dd4155; }
+.notice > button, .person > button { margin-left: auto; color: var(--secondary); }
+.notice > button:hover, .person > button:hover { background: var(--active); }
+.person { display: flex; align-items: center; gap: 12px; }
+.person > div { min-width: 0; }
+.person strong { display: block; font-weight: 650; font-size: 16px; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person > div > span { display: flex; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 13px; line-height: 20px; }
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: #c7e3ff;
+  color: #10294a;
+  border-radius: 50%;
+  font-weight: 640;
+  letter-spacing: -.02em;
+}
+.incoming .avatar { animation: ring 1.8s ease-out infinite; }
+.incoming { padding: 20px; }
+.incoming .person { gap: 16px; }
+.incoming .person > div > span { color: var(--accent); }
+.actions, .controls { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.actions > button { flex: 1; font-weight: 600; }
+.actions svg, .controls svg { width: 18px; height: 18px; }
+.actions .answer { background: #0c8059; color: #fff; }
+.actions .decline { background: #ffe2e5; color: #a71634; }
+.time { color: var(--green); font-variant-numeric: tabular-nums; font-weight: 570; }
+.active[data-video=true] { width: min(486px, calc(100vw - 30px)); }
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-top: 14px;
+  background: radial-gradient(ellipse at top, #283e62, #0c192f);
+  color: #fff;
+  border-radius: 16px;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  max-height: max(120px, calc(100dvh - 265px));
+}
+.fallback { display: grid; justify-items: center; gap: 10px; font-size: 13px; }
+.fallback .avatar { width: 66px; height: 66px; font-size: 22px; }
+.remote, .local { display: block; position: absolute; }
+.remote { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.local {
+  bottom: 10px;
+  right: 10px;
+  width: 25%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  transform: scaleX(-1);
+  border-radius: 10px;
+  border: 1px solid #ffffffa8;
+  box-shadow: 0 4px 20px #00122d54;
+}
+.controls { justify-content: center; }
+.controls button { width: 44px; height: 44px; background: var(--active); }
+.controls button[aria-pressed=true] { background: var(--ink); color: var(--panel); }
+.controls .end { background: #d72841; color: #fff; width: 64px; }
+.float .sound { background: var(--accent); color: #fff; width: 100%; margin-top: 10px; }
+.active[data-small=true] { width: min(268px, calc(100vw - 30px)); padding: 12px; }
+.active[data-small=true] .controls { margin-top: 10px; }
+.active[data-small=true] .avatar { display: none; }
+.active[data-small=true] .person { padding-left: 6px; }
+@keyframes enter { from { opacity: 0; transform: translateY(-7px) scale(.98); } }
+@keyframes ring { from { box-shadow: 0 0 0 1px #2681ff63; } to { box-shadow: 0 0 0 12px #2681ff00; } }
+@media (max-height: 470px) {
+  .float { top: 8px; max-height: calc(100dvh - 16px); }
+  .active { padding: 10px; }
+  .stage { margin-top: 8px; max-height: max(100px, calc(100dvh - 165px)); }
+  .controls { margin-top: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float, .incoming .avatar { animation: none; }
+  .float button { transition: none; }
+}

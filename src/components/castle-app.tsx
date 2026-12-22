@@ -11,6 +11,8 @@ import { AuthScreen } from "./auth";
 import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
 import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
+import { MessengerProvider } from "./messenger/context";
+import { MessengerDock, MessagesScreen } from "./messenger/screen";
 import { AssistantScreen, DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
 import { DiscussionsScreen, TeamScreen, WorkScreen } from "./work";
 import { accessibleProjects, visibleTasks } from "./work/work-logic";
@@ -20,7 +22,7 @@ import { linkedUpdates, updatesHash } from "./work/update-data";
 const OnboardingScreen = dynamic(() => import("./onboarding/screen"), {
   loading: () => <p role="status">Loading listing onboarding…</p>,
 });
-const screens = ["dashboard","work","projects","team","discussions","assistant","reports","settings","access","onboarding"];
+const screens = ["dashboard","work","projects","team","messages","discussions","assistant","reports","settings","access","onboarding"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
   return ()=>window.removeEventListener("hashchange",callback);
@@ -48,7 +50,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
+const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
@@ -122,7 +124,8 @@ function WorkspaceApp() {
   if (!workspace) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const employee=workspace.employees.find(e=>e.id===workspace.viewerId)!;
   const mode=castleApi.getMode();
-  const screen=canOpenScreen(requested,employee.role,employee.team) && (requested!=="onboarding" || localAuth || mode==="demo")?requested:"dashboard";
+  const screen=canOpenScreen(requested,employee.role,employee.team) && (requested!=="onboarding" || localAuth || mode==="demo")
+    && (requested!=="messages" || localAuth) ? requested : "dashboard";
   const linked=linkedUpdates(hash);
   const panel=linked ?? selection;
   const openItem=(board:BoardName,rowId:string)=>{
@@ -160,7 +163,8 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}>{area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" || screen==="onboarding" ? " board-shell" : "")} onClickCapture={event=>{
+  }}><MessengerProvider viewerId={localAuth ? employee.id : undefined} full={screen==="messages"} selected={section}>
+  {area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="work" || screen==="projects" || screen==="onboarding" ? " board-shell" : "")} onClickCapture={event=>{
     const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
     if (!button || button.hasAttribute("data-icon-resting")) return;
     button.setAttribute("data-icon-resting","");
@@ -171,10 +175,11 @@ function WorkspaceApp() {
     <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
       <Display key={employee.id} section={section}/>
     </main>
-    {screen!=="assistant" && screen!=="work" && screen!=="projects" && screen!=="onboarding" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {screen!=="assistant" && screen!=="work" && screen!=="projects" && screen!=="onboarding" && screen!=="messages" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {localAuth && screen!=="messages" && <MessengerDock/>}
     {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>
-  </div>}</CastleContext.Provider>;
+  </div>}</MessengerProvider></CastleContext.Provider>;
 }
 
 export function CastleApp() {

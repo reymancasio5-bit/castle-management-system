@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 import type { Command, Employee, Role, Workspace } from "@/lib/domain";
 import { canAccessOnboarding } from "@/lib/teams";
 
-export type Screen = "dashboard" | "projects" | "work" | "team" | "discussions" | "assistant" | "reports" | "settings" | "access" | "onboarding";
+export type Screen = "dashboard" | "projects" | "work" | "team" | "messages" | "discussions" | "assistant" | "reports" | "settings" | "access" | "onboarding";
 
 export function canOpenScreen(screen: Screen, role: Role, team = "") {
   if (screen === "onboarding") return canAccessOnboarding({ role, team });

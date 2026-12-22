@@ -11,6 +11,12 @@
   background: var(--side);
   border-bottom: 1px solid var(--line);
 }
+.chat-counter {
+  display: inline-grid; place-items: center; flex: none; padding: 0 6px; min-width: 20px; height: 20px;
+  font-size: 12px; font-weight: 630; background: #0966c7; color: #fff; border-radius: 99px; margin-left: auto;
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.chat-counter[data-muted=true] { background: var(--muted); color: var(--panel); }
 .workspace-name {
   display: flex;
   align-items: center;

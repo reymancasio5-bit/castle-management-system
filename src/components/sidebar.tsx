@@ -2,14 +2,15 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessagesSquare, Sparkles, UserPlus, Users } from "lucide-react";
+import { ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessageCircle, MessagesSquare, Sparkles, UserPlus, Users } from "lucide-react";
+import { useMessenger } from "./messenger/context";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { WorkspaceHeader } from "./workspace-header";
 
 const workGroups = [
   [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen},{id:"onboarding",label:"Listing onboarding",Icon:HousePlus}],
-  [{id:"team",label:"Team",Icon:Users},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
+  [{id:"team",label:"Team",Icon:Users},{id:"messages",label:"Messages",Icon:MessageCircle},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
   [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
 ] as const;
 
@@ -118,6 +119,7 @@ function SidebarNavigation({children}: {children: ReactNode}) {
 
 export function Sidebar({page}:{page:Screen}) {
   const {role,employee,localAuth,mode,navigate}=useCastle();
+  const chat = useMessenger();
   const [mobile,setMobile]=useState(false);
   function go(pageId:Screen) {
     setMobile(false);
@@ -129,9 +131,10 @@ export function Sidebar({page}:{page:Screen}) {
     </div>
     <SidebarNavigation>
       {workGroups.map((group,i)=><div className="nav-group" key={i}>
-        {group.filter(({id})=>canOpenScreen(id,role,employee.team) && (id!=="onboarding" || localAuth || mode==="demo")).map(({id,label,Icon})=>
+        {group.filter(({id})=>canOpenScreen(id,role,employee.team) && (id!=="onboarding" || localAuth || mode==="demo") && (id!=="messages" || localAuth)).map(({id,label,Icon})=>
           <button key={id} onClick={()=>go(id)} className={page===id?"selected":""} aria-current={page===id?"page":undefined}>
             <Icon strokeWidth={1.65}/><span>{id==="work" && role!=="Employee"?"Tasks":id==="assistant" && localAuth?"Assistant":label}</span>
+            {id==="messages" && !!chat?.unread && <span className="chat-counter" aria-label={chat.unread+" unread messages"}>{chat.unread>99?"99+":chat.unread}</span>}
           </button>)}
       </div>)}
     </SidebarNavigation>

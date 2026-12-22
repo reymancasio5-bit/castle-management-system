@@ -1,0 +1,126 @@
+import "server-only";
+import { NextResponse, type NextRequest } from "next/server";
+import type { PoolClient } from "pg";
+import { CastleError } from "../domain";
+import { headers, mutationBody } from "../gateway";
+import { chatCommand, type ChatCommand } from "../messenger";
+import { sessionViewer } from "./auth";
+import { transaction } from "./database";
+import { messengerSession, parseMessageUpload, storeMessageFiles } from "./messenger-files";
+import { messagePage, missingChat, syncChats } from "./messenger-read";
+import { databaseFailure } from "./routes";
+
+type Start = Extract<ChatCommand, { type: "start" }>;
+type Send = Extract<ChatCommand, { type: "send" }>;
+type Change = Extract<ChatCommand, { type: "edit" | "delete" | "react" }>;
+const missingMessage = () => new CastleError("This message is unavailable.", "NOT_FOUND", 404);
+
+async function startChat(db: PoolClient, viewer: string, command: Start) {
+  const members = [viewer, ...command.memberIds].sort();
+  if (new Set(members).size !== members.length || (!command.name && members.length !== 2)) {
+    throw new CastleError("Select other team members and name your group.", "INVALID_MEMBERS");
+  }
+  const registered = await db.query("SELECT employee_id FROM accounts WHERE employee_id = ANY($1::text[])", [members]);
+  if (registered.rowCount !== members.length) {
+    throw new CastleError("Choose registered team members.", "INVALID_MEMBERS");
+  }
+  // Simultaneous starts from either end return the same direct conversation.
+  const { rows: [chat] } = await db.query<{id: string}>(`
+    INSERT INTO chat_conversations(kind, name, direct_key) VALUES ($1, $2, $3)
+    ON CONFLICT (direct_key) DO UPDATE SET direct_key = excluded.direct_key RETURNING id`,
+  [command.name ? "group" : "direct", command.name, command.name ? null : JSON.stringify(members)]);
+  await db.query(`INSERT INTO chat_members(conversation_id, employee_id)
+    SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`, [chat.id, members]);
+  return { conversationId: chat.id };
+}
+
+async function sendMessage(db: PoolClient, viewer: string, command: Send, files: File[]) {
+  if (!command.body && !files.length) throw new CastleError("Enter a message or attach a file.", "EMPTY_MESSAGE");
+  const { conversationId: id, nonce, body, replyTo } = command;
+  const { rows: [row] } = await db.query<{ id: string }>(`
+    INSERT INTO chat_messages(conversation_id, sender_id, nonce, body, reply_to)
+    SELECT $1::uuid, $2, $3::uuid, $4, $5::bigint
+    WHERE $5::bigint IS NULL OR EXISTS (
+      SELECT 1 FROM chat_messages WHERE conversation_id = $1 AND id = $5 AND deleted_at IS NULL
+    ) ON CONFLICT (conversation_id, sender_id, nonce) DO NOTHING RETURNING id`, [id, viewer, nonce, body, replyTo]);
+  // A lost response can be retried without creating duplicate messages or files.
+  if (!row) {
+    const { rows: [prior] } = await db.query(`
+      SELECT id FROM chat_messages WHERE conversation_id = $1 AND sender_id = $2 AND nonce = $3`, [id, viewer, nonce]);
+    if (!prior) throw missingMessage();
+    return { message: (await messagePage(db, id, { only: prior.id })).messages[0] };
+  }
+  await storeMessageFiles(db, row.id, files);
+  await db.query(`WITH stopped AS (
+      UPDATE chat_members SET typing_until = NULL WHERE conversation_id = $1 AND employee_id = $2
+    ) UPDATE chat_conversations SET version = version + 1 WHERE id = $1`, [id, viewer]);
+  return { message: (await messagePage(db, id, { only: row.id })).messages[0] };
+}
+
+async function changeMessage(db: PoolClient, viewer: string, command: Change) {
+  const { conversationId, messageId } = command;
+  const { rows: [target] } = await db.query(`
+    SELECT sender_id FROM chat_messages WHERE conversation_id = $1 AND id = $2 AND deleted_at IS NULL`,
+  [conversationId, messageId]);
+  if (!target) throw missingMessage();
+  if (command.type !== "react" && target.sender_id !== viewer) {
+    throw new CastleError("Only the sender can change this message.", "FORBIDDEN", 403);
+  }
+  if (command.type === "edit") {
+    await db.query("UPDATE chat_messages SET body = $2, edited_at = clock_timestamp() WHERE id = $1",
+      [messageId, command.body]);
+  } else if (command.type === "delete") {
+    // Keep the cursor and reply target, but permanently remove its private contents.
+    await db.query(`WITH files AS (DELETE FROM chat_files WHERE message_id = $1),
+        reactions AS (DELETE FROM chat_reactions WHERE message_id = $1)
+      UPDATE chat_messages SET body = '', edited_at = NULL, reply_to = NULL, deleted_at = clock_timestamp()
+      WHERE id = $1`, [messageId]);
+  } else {
+    await db.query(`WITH removed AS (
+        DELETE FROM chat_reactions WHERE message_id = $1 AND employee_id = $2 AND emoji = $3 RETURNING 1
+      ) INSERT INTO chat_reactions(message_id, employee_id, emoji)
+        SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM removed)
+        ON CONFLICT (message_id, employee_id) DO UPDATE SET emoji = excluded.emoji`,
+    [messageId, viewer, command.emoji]);
+  }
+  await db.query("UPDATE chat_conversations SET version = version + 1 WHERE id = $1", [conversationId]);
+  return { ok: true };
+}
+
+async function dispatch(db: PoolClient, viewer: string, command: ChatCommand, files: File[]) {
+  if (command.type === "sync") return syncChats(db, viewer, command);
+  if (command.type === "start") return startChat(db, viewer, command);
+  const id = command.conversationId;
+  if (command.type === "preferences" || command.type === "typing") {
+    const saved = command.type === "typing"
+      ? await db.query(`UPDATE chat_members SET typing_until = now() + interval '5 seconds'
+          WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer])
+      : await db.query(`UPDATE chat_members SET pinned = COALESCE($3, pinned), muted = COALESCE($4, muted)
+          WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer, command.pinned, command.muted]);
+    if (!saved.rowCount) throw missingChat();
+    return { ok: true };
+  }
+  // Serialize message writes per chat before allocating a cursor. No later message
+  // can become visible first and move a read receipt past an uncommitted send.
+  const member = await db.query(`SELECT 1 FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id
+    WHERE c.id = $1 AND m.employee_id = $2` + (command.type === "history" ? "" : " FOR UPDATE OF c"), [id, viewer]);
+  if (!member.rowCount) throw missingChat();
+  if (command.type === "history") return messagePage(db, id, command);
+  if (command.type === "send") return sendMessage(db, viewer, command, files);
+  return changeMessage(db, viewer, command);
+}
+
+export async function messenger(request: NextRequest) {
+  try {
+    const cookie = messengerSession(request);
+    const { input, files } = request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")
+      ? await parseMessageUpload(request, cookie)
+      : { input: await mutationBody(request), files: [] };
+    const command = chatCommand.parse(input);
+    if (files.length && command.type !== "send") {
+      throw new CastleError("Attach files when sending a message.", "INVALID_UPLOAD");
+    }
+    const result = await transaction(async db => dispatch(db, await sessionViewer(db, cookie), command, files));
+    return NextResponse.json(result, { headers });
+  } catch (error) { return databaseFailure(error); }
+}
