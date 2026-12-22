@@ -16,7 +16,7 @@ async function verify() {
     "Use a loopback HTTP(S) origin without credentials, a path, query or fragment.",
   );
 
-  const get = (cookie = "") => fetch(url.origin + "/api/workspace", {
+  const get = (cookie = "", path: "workspace" | "notifications/status" = "workspace") => fetch(url.origin + "/api/" + path, {
     headers: { cookie }, redirect: "error", cache: "no-store",
   });
   const post = (path: "auth" | "commands", body: unknown, cookie = "", headers: Record<string, string> = {}) =>
@@ -54,6 +54,18 @@ async function verify() {
     assert(payload.success && payload.data.mode === "api" && payload.data.localAuth, "Expected a database workspace");
     return payload.data.workspace;
   }
+  async function checkNotificationStatus(cookie: string, { viewerId, notifications }: Workspace) {
+    const response = await get(cookie, "notifications/status");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
+    const latest = notifications.reduce<(typeof notifications)[number] | undefined>((best, item) =>
+      !best || item.createdAt > best.createdAt || (item.createdAt === best.createdAt && item.id > best.id)
+        ? item : best, undefined);
+    assert.deepEqual(await response.json(), {
+      viewerId, unread: notifications.filter(item => !item.read).length,
+      total: notifications.length, latestId: latest?.id ?? null,
+    });
+  }
 
   // Refuse to write if the target already has an administrator or is running in another mode.
   await rejected(await get(), 401, "SETUP_REQUIRED");
@@ -64,6 +76,7 @@ async function verify() {
   const admin = await session(await post("auth", setup));
   await rejected(await post("auth", setup));
   await rejected(await get(), 401, "SIGN_IN_REQUIRED");
+  await rejected(await get("", "notifications/status"), 401);
   await rejected(await post("commands", { type: "readAll" }), 401);
   await rejected(await post("commands", { type: "readAll" }, admin, { "X-Castle-Request": "" }), 403);
   const { viewerId: ownerId, employees } = await workspace(admin);
@@ -114,6 +127,7 @@ async function verify() {
   const member = await session(await post("auth", join));
   await rejected(await post("auth", join));
   const visible = await workspace(member);
+  await checkNotificationStatus(member, visible);
   assert.deepEqual(visible.projects.map(item => item.id), [projectId]);
   assert(!visible.tasks.some(item => item.id === firstId));
   assert(!visible.activity.some(item => item.taskId === firstId));
@@ -137,11 +151,29 @@ async function verify() {
     title: "Check results", description: "", projectId, assigneeId: visible.viewerId,
     dueDate: project.targetDate, priority: "Medium", effort: 1, status: "To Do",
   };
-  await workspace(admin, { type: "createTask", input: task });
+  const assigner = await workspace(admin, { type: "createTask", input: task });
   const assigned = await workspace(member);
   const taskId = assigned.tasks.find(item => item.title === task.title)?.id;
   assert(taskId && assigned.notifications.some(item => item.taskId === taskId && item.recipientId === visible.viewerId));
+  const notificationId = assigned.notifications.find(item => item.taskId === taskId)!.id;
+  assert(!assigner.notifications.some(item => item.id === notificationId));
+  await checkNotificationStatus(admin, assigner);
+  await checkNotificationStatus(member, assigned);
+  const unread = { type: "unreadNotification", notificationId } as const;
+  await workspace(member, { type: "readNotification", notificationId });
+  await rejected(await post("commands", unread, admin), 403);
+  await rejected(await post("commands", { ...unread, demoActorId: visible.viewerId }, admin), 400);
+  const afterRead = await workspace(member);
+  assert.equal(afterRead.notifications.find(item => item.id === notificationId)?.read, true);
+  await checkNotificationStatus(member, afterRead);
+  await workspace(member, unread);
+  await workspace(admin, { type: "readAll" });
+  const afterUnread = await workspace(member);
+  assert.equal(afterUnread.notifications.find(item => item.id === notificationId)?.read, false);
+  await checkNotificationStatus(member, afterUnread);
+  console.log("Per-recipient notification status and read/unread persistence passed.");
   const before = await workspace(admin);
+  await checkNotificationStatus(admin, before);
   await rejected(await post("commands", { type: "archiveRows", board: "tasks", ids: [taskId, "missing"], archived: true }, admin), 404);
   assert.deepEqual(await workspace(admin), before, "Failed batch changed persisted data");
   const comments = ["First", "Second", "Third", "Fourth"];
@@ -412,6 +444,7 @@ async function verify() {
   const reassigned = await workspace(member);
   assert(!reassigned.tasks.some(item => item.id === delegated.id));
   assert(!reassigned.notifications.some(item => item.taskId === delegated.id));
+  await checkNotificationStatus(member, reassigned);
   assert.equal((await download(member, attachment.id)).status, 404);
   await rejected(await post("commands", { type: "commentTask", taskId: delegated.id, body: "Unauthorized" }, member), 403);
   assert((await workspace(managerSession)).tasks.some(item => item.id === delegated.id));
@@ -523,6 +556,7 @@ async function verify() {
   for (const cookie of [member, admin]) {
     assert.equal((await post("auth", { type: "logout" }, cookie)).status, 200);
     await rejected(await get(cookie), 401, "SIGN_IN_REQUIRED");
+    await rejected(await get(cookie, "notifications/status"), 401);
   }
   await rejected(await post("auth", { type: "login", ...credentials, password: randomBytes(24).toString("hex") }));
   const fresh = await session(await post("auth", { type: "login", ...credentials }));

@@ -37,7 +37,7 @@ function Preferences() {
     desktopNotifications:employee.desktopNotifications ?? workspace.settings.desktopNotifications,
   }});
   const save=handleSubmit(async values => {try {await mutate({type:"updateSettings",input:values},"Notification preferences saved.");reset(values);}catch{/* Shared mutation reports failure. */}});
-  return <section className="ops-card"><SectionTitle icon={BellRing} title="Notification preferences" detail={mode==="demo" ? "Demo mode saves your notification preferences locally." : localAuth ? "Castle saves these preferences. For now, updates appear only in your inbox." : "Choose your preferred notification channels."}/>
+  return <section className="ops-card"><SectionTitle icon={BellRing} title="Notification preferences" detail={mode==="demo" ? "Demo mode saves your notification preferences locally." : localAuth ? "Castle saves these preferences. Use the bell in the top right to see your notifications." : "Choose your preferred notification channels."}/>
     <form onSubmit={save} className="ops-settings-form"><label className="ops-check-row"><span><strong>Email updates</strong><small>Assignment, mention and review emails.</small></span><input type="checkbox" {...register("emailNotifications")}/></label>
     <label className="ops-check-row"><span><strong>Desktop updates</strong><small>Workspace notifications on your device.</small></span><input type="checkbox" {...register("desktopNotifications")}/></label>
     <button className="ops-btn ops-primary" disabled={!isDirty || isSubmitting}><Check size={15}/>{isSubmitting ? "Saving…" : "Save preferences"}</button></form></section>;

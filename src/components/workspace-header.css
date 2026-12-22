@@ -42,17 +42,6 @@
   color: var(--secondary);
 }
 .workspace-header .open-navigation { display: none; }
-.header-inbox { position: relative; }
-.header-inbox span {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #1474ff;
-  border: 1.5px solid var(--side);
-}
 .profile-anchor { display: flex; align-items: center; gap: 15px; }
 .profile-anchor::before { content: ""; height: 23px; width: 1px; background: var(--line); }
 .profile-initials {

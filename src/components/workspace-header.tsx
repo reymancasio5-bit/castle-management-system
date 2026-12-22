@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
-  BadgeCheck, Bell, BellRing, Building2, Cable, ChevronRight, Menu, MessagesSquare,
+  BadgeCheck, BellRing, Building2, Cable, ChevronRight, Menu, MessagesSquare,
   Settings, UserPlus, UserRound, Users,
 } from "lucide-react";
 import { roles } from "@/lib/domain";
 import { ThemePicker } from "./appearance";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
-import { plural, visibleNotifications } from "./operations/metrics";
+import { NotificationBell } from "./notifications/notification-bell";
 import { SignOutButton } from "./sign-out-button";
 import { PersonPanel } from "./work/team-screen";
 import "./workspace-header.css";
@@ -108,9 +108,7 @@ function ProfileMenu() {
 }
 
 export function WorkspaceHeader({navigationOpen, openNavigation}: {navigationOpen: boolean; openNavigation: () => void}) {
-  const {workspace, employee, navigate, mode} = useCastle();
-  const unread = useMemo(() => visibleNotifications(workspace, employee).filter(item => !item.read).length, [workspace, employee]);
-  const inbox = unread ? "Open inbox, " + plural(unread, "unread notification") : "Open inbox";
+  const {workspace, employee, mode} = useCastle();
   return <header className="workspace-header">
     <button type="button" className="open-navigation" onClick={openNavigation}
       aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={navigationOpen}><Menu size={22}/></button>
@@ -119,9 +117,7 @@ export function WorkspaceHeader({navigationOpen, openNavigation}: {navigationOpe
       <ChevronRight size={14}/><span>{employee.team}</span>
     </div>
     {mode === "demo" && <small>Demo</small>}
-    <button type="button" className="header-inbox" onClick={() => navigate("inbox")} title={inbox} aria-label={inbox}>
-      <Bell size={19}/>{unread > 0 && <span/>}
-    </button>
+    <NotificationBell key={employee.id}/>
     <ProfileMenu/>
   </header>;
 }

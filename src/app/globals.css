@@ -260,11 +260,11 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   :is(input:not([type=checkbox]), select, textarea):focus-visible {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 10%, transparent);
   }
-  :is(.ops-settings-tabs, .ops-inbox-toolbar) + section,
+  .ops-settings-tabs + section,
   .cw-table-wrap, .cw-board, .ops-details[open] ul, .invite-row, .castle-toast {
     animation: screen-arrive 260ms var(--flow);
   }
-  .ops-inbox-meta span.ops-round svg, .cw-status svg {
+  .cw-status svg {
     animation: icon-settle 280ms var(--flow);
   }
 

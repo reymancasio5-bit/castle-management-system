@@ -11,7 +11,7 @@ import { AuthScreen } from "./auth";
 import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
 import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
-import { AssistantScreen, DashboardScreen, InboxScreen, ReportsScreen, SettingsScreen } from "./operations";
+import { AssistantScreen, DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
 import { DiscussionsScreen, TeamScreen, WorkScreen } from "./work";
 import { accessibleProjects, visibleTasks } from "./work/work-logic";
 import { UpdatesDrawer } from "./work/updates";
@@ -20,7 +20,7 @@ import { linkedUpdates, updatesHash } from "./work/update-data";
 const OnboardingScreen = dynamic(() => import("./onboarding/screen"), {
   loading: () => <p role="status">Loading listing onboarding…</p>,
 });
-const screens = ["dashboard","work","projects","team","inbox","discussions","assistant","reports","settings","access","onboarding"];
+const screens = ["dashboard","work","projects","team","discussions","assistant","reports","settings","access","onboarding"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
   return ()=>window.removeEventListener("hashchange",callback);
@@ -48,7 +48,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,inbox:InboxScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
+const workspaceScreens = {dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
@@ -65,6 +65,7 @@ function WorkspaceApp() {
   const query=useQuery({
     queryKey:["workspace"],queryFn:()=>castleApi.getWorkspace(),staleTime:Infinity,retry:false,
     refetchOnWindowFocus:()=>castleApi.hasLocalAuth() ? "always" : false,
+    refetchOnReconnect:()=>castleApi.hasLocalAuth() ? "always" : false,
   });
   const localAuth=castleApi.hasLocalAuth();
   const authError=query.error instanceof CastleError && query.error.status===401 ? query.error.code : null;
@@ -85,7 +86,11 @@ function WorkspaceApp() {
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({
     mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},
-    onSuccess:result=>client.setQueryData(["workspace"],result),
+    onSuccess:async result=>{
+      // A slower background read must not overwrite a successful write.
+      await client.cancelQueries({queryKey:["workspace"],exact:true});
+      client.setQueryData(["workspace"],result);
+    },
     onError:(error:Error, command)=>{
       if(command.type==="deleteProjects" && error instanceof CastleError && [403,404,409].includes(error.status)){
         void client.invalidateQueries({queryKey:["workspace"]});
@@ -112,7 +117,8 @@ function WorkspaceApp() {
     return <AuthScreen key={hash} type="join" token={slug} currentUser={authError ? undefined : workspace?.settings.displayName}/>;
   }
   if(authError==="SIGN_IN_REQUIRED")return <AuthScreen type="login"/>;
-  if (query.isError) return <main className="load-state"><Castle/><h1>Castle could not open the workspace</h1><p role="alert">{query.error.message}</p><button className="action-button" onClick={()=>void query.refetch()}><RefreshCw size={16}/>Retry</button></main>;
+  const accessDenied=query.error instanceof CastleError && [401,403].includes(query.error.status);
+  if (query.isError && (!workspace || accessDenied)) return <main className="load-state"><Castle/><h1>Castle could not open the workspace</h1><p role="alert">{query.error.message}</p><button className="action-button" onClick={()=>void query.refetch()}><RefreshCw size={16}/>Retry</button></main>;
   if (!workspace) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const employee=workspace.employees.find(e=>e.id===workspace.viewerId)!;
   const mode=castleApi.getMode();
@@ -120,7 +126,7 @@ function WorkspaceApp() {
   const linked=linkedUpdates(hash);
   const panel=linked ?? selection;
   const openItem=(board:BoardName,rowId:string)=>{
-    // Keep profiles, the inbox and other non-board views in place behind the panel.
+    // Keep the current non-board view in place behind the panel.
     if (screen===(board==="tasks" ? "work" : "projects")) window.location.hash=updatesHash(board,rowId);
     else setSelection({board,rowId});
   };

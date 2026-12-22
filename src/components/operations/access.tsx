@@ -13,7 +13,7 @@ import { prettyDate } from "./metrics";
 import styles from "./access.module.css";
 
 const accessSummary = {
-  Employee: "Overview, My Work, assigned projects, inbox, discussions, assistant and settings.",
+  Employee: "Overview, My Work, assigned projects, notifications, discussions, assistant and settings.",
   Manager: "Employee tools plus team workload, project task reviews and performance reports for assigned projects.",
 };
 

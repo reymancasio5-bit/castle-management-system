@@ -34,12 +34,15 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Listing onboarding | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Open a profile to inspect assigned work, estimated effort and overdue tasks. |
-| Inbox and discussions | Open work from notifications, post updates, reply, mention teammates, attach files and see who liked an update. |
+| Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
+| Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
 | Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
 | Settings | Choose Light or Dark, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
 
 Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/assistant` and `/#castle/reports`. Browser back and forward navigate between screens.
+
+The bell replaces the Inbox page and keeps your current screen in place. In PostgreSQL mode, Castle checks for new notifications every 30 seconds while the tab is active and whenever you open the panel.
 
 Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
 
@@ -101,7 +104,7 @@ Task submission references and older discussion file names remain text only. New
 ## Demo-only behavior
 
 - The persistent **Demo** label and role selector identify the simulation. The initial dataset contains seven employees, two projects and three tasks, with dates relative to the first visit. The selector changes the synthetic viewer.
-- Task edits, discussions, settings, submissions and inbox state persist in the current browser. Remove the `castle.synthetic-workspace.v2` local storage entry to reset the dataset.
+- Task edits, discussions, settings, submissions and notification read status persist in the current browser. Remove the `castle.synthetic-workspace.v2` local storage entry to reset the dataset.
 - The assistant uses deterministic responses derived from the workspace. A proposed assignment changes the dataset only after confirmation.
 - Files in demo updates use browser-local IndexedDB. The n8n and Plaky entries display **Not connected**. Notifications stay inside the app.
 

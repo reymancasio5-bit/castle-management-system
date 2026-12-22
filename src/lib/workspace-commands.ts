@@ -13,7 +13,7 @@ function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
   return value;
 }
-export function projectAccess(actor: Employee, project: Project) {
+export function projectAccess(actor: Pick<Employee, "id" | "role">, project: Pick<Project, "ownerId" | "memberIds">) {
   return actor.role === "Administrator" || project.ownerId === actor.id || project.memberIds.includes(actor.id);
 }
 export function setViewer(state: Workspace, person: Employee) {
@@ -452,10 +452,10 @@ export function applyChange(
         state.mistakes.unshift({ ...command.input, id: uid(), createdAt: now, updatedAt: now });
       }
     }
-  } else if (command.type === "readNotification") {
+  } else if (command.type === "readNotification" || command.type === "unreadNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
     permit(item.recipientId === actor.id);
-    item.read = true;
+    item.read = command.type === "readNotification";
   } else if (command.type === "readAll") {
     state.notifications.filter((n) => n.recipientId === actor.id).forEach((n) => { n.read = true; });
   } else if (command.type === "updateSettings") {

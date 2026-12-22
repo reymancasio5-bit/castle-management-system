@@ -214,6 +214,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("updateMistake"), mistakeId: id, input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("deleteMistake"), mistakeId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("readNotification"), notificationId: id, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("unreadNotification"), notificationId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("readAll"), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateSettings"), input: settingsSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("createThread"), projectId: id, title, body, attachment: filename.optional(), ...demoIdentity }).strict(),

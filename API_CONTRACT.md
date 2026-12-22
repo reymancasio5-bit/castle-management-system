@@ -22,6 +22,12 @@ For a Files column, `POST /api/board-files` takes multipart form fields `board`,
 
 Each database holds one workspace. A row lock serializes changes. Each collection has a table with one JSONB record per domain object and generated relational keys. Account credentials, sessions and file contents stay outside the snapshot. The full snapshot is loaded on the server, so capacity planning should account for workspace size and concurrent writers.
 
+### Notification status
+
+The header bell checks `GET /api/notifications/status` every 30 seconds in active PostgreSQL tabs and when the panel opens. The endpoint requires a valid session and returns a private, uncached `{ viewerId, unread, total, latestId }` response without loading the full workspace. Other data modes return HTTP 404.
+
+Both counts include only the viewer’s visible notifications. `latestId` is the newest visible notification ID or `null` if none are visible. Ties on `createdAt` use the greater ID in JavaScript string order. The panel gets notification details from the workspace snapshot and sends read status changes through `POST /api/commands`.
+
 ### Project and task updates
 
 Send these commands to `POST /api/commands` in PostgreSQL mode. Each target uses `board` (`tasks` or `projects`) and `rowId`. The server verifies the current session can see the active item and that the root update belongs to that item.
@@ -103,6 +109,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | createThread | projectId, title, body, attachment?: string | Create a discussion in the authorized project. |
 | replyThread | threadId, body, attachment?: string | Append a discussion reply. |
 | readNotification | notificationId | Mark the viewer's notification as read. |
+| unreadNotification | notificationId | Mark the viewer's notification as unread. |
 | readAll | None | Mark all of the viewer's notifications as read. |
 | updateSettings | input: Partial<Settings> | Change personal profile and preferences. Organization settings are restricted to administrators. |
 

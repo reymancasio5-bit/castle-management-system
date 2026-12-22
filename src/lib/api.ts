@@ -13,7 +13,7 @@ type AuthRequest =
 
 type RequestBody = Command | AuthRequest | ListingRequest | { type: "invitationLink"; invitationId: string };
 
-export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding", body?: RequestBody) {
+export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status", body?: RequestBody) {
   let response: Response;
   try {
     response = await fetch(path, {
