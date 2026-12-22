@@ -1,7 +1,8 @@
 import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { Pool, type PoolClient } from "pg";
-import { CastleError, workspaceSchema, type Workspace } from "../domain";
+import { CastleError, workspaceSchema, type Command, type Workspace } from "../domain";
+import { projectTaskIds } from "../delete-rows";
 import { tunnelPoolConfig } from "./postgres-tunnel";
 
 // Keep a single pool across Next.js dev reloads. Do not connect during builds.
@@ -80,9 +81,11 @@ export async function loadWorkspace(db: PoolClient): Promise<Workspace> {
   return result.data;
 }
 
-export async function saveWorkspace(db: PoolClient, previous: Workspace | null, next: Workspace, deletedTaskIds: string[] = []) {
+export async function saveWorkspace(db: PoolClient, previous: Workspace | null, next: Workspace, command?: Command) {
   const state = workspaceSchema.parse(next);
-  const deleted = new Set(deletedTaskIds);
+  const projects = new Set(command?.type === "deleteProjects" ? command.ids : []);
+  const tasks = new Set(command?.type === "deleteTasks" ? command.ids
+    : projects.size && previous ? projectTaskIds(previous.tasks, projects) : []);
   if (!previous || previous.settings.organization !== state.settings.organization ||
       previous.settings.teamName !== state.settings.teamName || !isDeepStrictEqual(previous.boards, state.boards)) {
     await db.query("UPDATE workspace SET organization = $1, team_name = $2, boards = $3",
@@ -90,7 +93,7 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
 
   for (const table of collections) {
-    const existing = new Map<string, { id: string; taskId?: string }>();
+    const existing = new Map<string, { id: string; taskId?: string; projectId?: string }>();
     for (const item of previous?.[table] ?? []) existing.set(item.id, item);
     const changed = state[table].filter(item => {
       const old = existing.get(item.id);
@@ -103,19 +106,27 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
       await db.query(`INSERT INTO ${table} (data) SELECT value FROM jsonb_array_elements($1::jsonb)
         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`, [JSON.stringify(changed)]);
     }
-    if (table === "tasks") {
-      // Never infer task deletion from a filtered response. Only the exact
-      // IDs in the authorized command can be removed, after their dependants.
-      if (existing.size !== deleted.size || [...existing.keys()].some(id => !deleted.has(id))) {
-        throw new Error("Unexpected task deletion");
+    if (table === "tasks" || table === "projects") {
+      // Never infer a deletion from a filtered snapshot. Only remove the
+      // authorized rows, after their dependent records have been reconciled.
+      const expected = table === "tasks" ? tasks : projects;
+      if (existing.size !== expected.size || [...existing.keys()].some(id => !expected.has(id))) {
+        throw new Error("Unexpected deletion from " + table);
       }
     } else if (existing.size) {
-      const dependants = (table === "notifications" || table === "activity") &&
-        [...existing.values()].every(item => item.taskId && deleted.has(item.taskId));
-      if (table !== "mistakes" && !dependants) throw new Error("Unexpected record deletion");
+      for (const item of existing.values()) {
+        if (table === "mistakes" && command?.type === "deleteMistake" && item.id === command.mistakeId) continue;
+        if (table === "notifications" || table === "activity") {
+          if (item.taskId && tasks.has(item.taskId)) continue;
+        } else if (table !== "mistakes" && table !== "threads") {
+          throw new Error("Unexpected deletion from " + table);
+        }
+        if (!item.projectId || !projects.has(item.projectId)) throw new Error("Unexpected record deletion");
+      }
       await db.query(`DELETE FROM ${table} WHERE id = ANY($1::text[])`, [[...existing.keys()]]);
     }
   }
-  if (deleted.size) await db.query("DELETE FROM tasks WHERE id = ANY($1::text[])", [deletedTaskIds]);
+  if (tasks.size) await db.query("DELETE FROM tasks WHERE id = ANY($1::text[])", [[...tasks]]);
+  if (projects.size) await db.query("DELETE FROM projects WHERE id = ANY($1::text[])", [[...projects]]);
   return state;
 }

@@ -138,7 +138,16 @@
 .bd-empty {padding:22px;text-align:center;color:var(--bd-soft)}
 .bd-empty button {color:var(--bd-accent);margin-left:10px}
 .bd-scroll {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding-bottom:44px;scrollbar-color:var(--bd-scroll) transparent}
-.bd-bulk~.bd-scroll {padding-bottom:calc(120px + env(safe-area-inset-bottom));scroll-padding-bottom:110px}
+/* Keep recent action feedback clear of the selection and its controls. */
+.board-shell:has(.bd-bulk) {--bd-bulk-space:120px}
+.board-shell:has(.bd-bulk) .toast-area {
+  bottom:calc(var(--bd-bulk-space) + env(safe-area-inset-bottom));
+  left:calc(50% + var(--sidebar-w) / 2);width:max-content;max-width:min(90vw,calc(100vw - var(--sidebar-w) - 24px))
+}
+.bd-bulk~.bd-scroll {
+  padding-bottom:calc(var(--bd-bulk-space) + env(safe-area-inset-bottom));
+  scroll-padding-bottom:var(--bd-bulk-space);
+}
 .bd-group {margin:6px 0 31px}
 .bd-grouphead {display:flex;align-items:center;gap:9px;margin:0 0 8px;position:sticky;left:0;width:max-content;max-width:min(72vw,740px);min-height:29px}
 .bd-grouphead>button:first-child {display:flex;align-items:center;gap:12px;padding-left:10px;color:color-mix(in srgb,var(--group),var(--bd-tone-mix));font-weight:550;font-size:18px;letter-spacing:-.3px;min-width:0}
@@ -288,11 +297,11 @@ body .bd-group .bd-cover select {opacity:0;position:absolute;inset:0}
   .bd-bulk-actions {grid-column:1/-1;grid-row:2;gap:0;border-top:1px solid var(--bd-edge);padding-top:5px}
   .bd-bulk-actions button {flex:1;min-width:0;padding-inline:2px;font-size:clamp(10px,3vw,12px)}
   .bd-bulk>button::before {display:none}
-  .bd-bulk~.bd-scroll {padding-bottom:calc(150px + env(safe-area-inset-bottom));scroll-padding-bottom:140px}
+  .board-shell:has(.bd-bulk) {--bd-bulk-space:150px}
 }
 @media(max-width:374px){
   .bd-bulk-actions:has(.bd-delete) {display:grid;grid-template-columns:repeat(3,1fr)}
-  .bd-bulk:has(.bd-delete)~.bd-scroll {padding-bottom:calc(195px + env(safe-area-inset-bottom));scroll-padding-bottom:190px}
+  .board-shell:has(.bd-bulk .bd-delete) {--bd-bulk-space:195px}
 }
 @media(max-width:640px){
   .bd-modal.bd-row-confirm {padding:18px}

@@ -5,7 +5,7 @@ import {
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeColumnType } from "./change-column-type";
-import { removeTasks } from "./delete-tasks";
+import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
 import { defaultMemberTeam } from "./teams";
 
 function required<T>(value: T | undefined, label: string): T {
@@ -292,6 +292,23 @@ export function applyChange(
         }
       }
     }
+  } else if (command.type === "deleteProjects") {
+    permit(actor.role !== "Employee");
+    const projects = new Map(state.projects.map(project => [project.id, project]));
+    for (const id of command.ids) {
+      const project = required(projects.get(id), "Project");
+      permit(projectAccess(actor, project));
+      if (project.archived) throw new CastleError("Restore this project before deleting it.", "ARCHIVED", 409);
+    }
+    const projectIds = new Set(command.ids);
+    // The client only confirms the scope. Always derive the deletion set from
+    // the latest full workspace, including archived tasks and hidden rows.
+    const taskIds = new Set(projectTaskIds(state.tasks, projectIds));
+    if (!sameTaskSelection(taskIds, command.taskIds)) {
+      throw new CastleError("The linked tasks changed. Close this dialog and review the selection again.", "STALE_PROJECT", 409);
+    }
+    removeRows(state, taskIds, projectIds);
+    log("Deleted " + projectIds.size + (projectIds.size === 1 ? " project." : " projects."));
   } else if (command.type === "deleteTasks") {
     permit(actor.role !== "Employee");
     const tasks = new Map(state.tasks.map(task => [task.id, task]));
@@ -302,7 +319,7 @@ export function applyChange(
       if (task.archived) throw new CastleError("Restore this task before deleting it.", "ARCHIVED", 409);
       counts.set(task.projectId, (counts.get(task.projectId) ?? 0) + 1);
     }
-    removeTasks(state, new Set(command.ids));
+    removeRows(state, new Set(command.ids));
     // Project activity is visible to more people than an individual task.
     for (const [projectId, count] of counts) {
       log("Deleted " + count + (count === 1 ? " task." : " tasks."), projectId);

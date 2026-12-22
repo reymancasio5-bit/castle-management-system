@@ -92,6 +92,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | archiveRows | board, ids: string[], archived: boolean | Archive or restore the selection. Keep its history and custom cells. Archiving a project also hides its tasks until the project is restored. |
 | duplicateRows | board, ids: string[] | Copy rows, manual groups and custom cells with fresh IDs and a To Do status. Task copies restart their checklists. Project copies start with empty task lists. |
 | deleteTasks | ids: string[] | Permanently delete a nonempty list of distinct active task IDs. Require an administrator or a manager with access to every affected project. Reject the whole batch if any task is missing, archived or inaccessible. Remove task-specific updates, notifications, activity, board references and unshared files. Record a deletion count per project. |
+| deleteProjects | ids: string[], taskIds: string[] | Permanently delete distinct active projects and their tasks in one transaction. Administrators can delete any active project. Managers must own or belong to every selected project. Supply the complete set of linked task IDs shown at confirmation, including archived tasks. Send an empty array for projects with no tasks. |
 | toggleSubtask | taskId, subtaskId | Toggle the subtask completion state. |
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
 | submitTask | taskId, note, attachment?: string | Add a submission, transition to In Review and alert the reviewer. |
@@ -106,6 +107,8 @@ Send the discriminator in a string field named `type`. The body also contains th
 | updateSettings | input: Partial<Settings> | Change personal profile and preferences. Organization settings are restricted to administrators. |
 
 Server commands must run transactionally, including validation, state transitions, activity and notifications. The UI does not automatically retry mutations. Reconcile a timed-out mutation by reloading the workspace before resubmitting it. New integrations should add idempotency keys before enabling mutation retries.
+
+For `deleteProjects`, require at least one project and reject duplicate IDs in either array. After locking the workspace and authorizing all projects, compare the confirmed task IDs to current project membership. Return HTTP 409 with `STALE_PROJECT` if the sets differ. Delete only tasks currently in those projects. Remove related threads, mistakes, activity, notifications, board rows, references and unshared files. Clear the deleted project from invitations while retaining invitation status and account access. Keep a project count in the activity feed for the acting member and administrators.
 
 ## Listing onboarding
 

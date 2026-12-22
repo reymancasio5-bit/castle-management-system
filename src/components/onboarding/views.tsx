@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { AlarmClock, ArrowRight, ChevronLeft, ChevronRight, CircleAlert, UserRound } from "lucide-react";
-import { checklist, followUpDue, pageSize, stages, type Listing, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
+import { AlarmClock, ArrowRight, BedDouble, Building, Building2, ChevronLeft, ChevronRight, CircleAlert, House, Hotel, TreePine, UserRound } from "lucide-react";
+import { checklist, followUpDue, pageSize, stages, type Listing, type PropertyType, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
 import { formatDay } from "../work/work-logic";
 import s from "./screen.module.css";
 
@@ -11,6 +11,17 @@ type ViewProps = {
 const stageColors: Record<Stage,string> = {
   Intake: s.intake, "Collecting details": s.collecting, "Listing setup": s.setup, Review: s.review, Live: s.live,
 };
+const propertyIcons: Record<PropertyType, typeof House> = {
+  Apartment: Building2, Condo: Building, House, Townhouse: Hotel, Cabin: TreePine, Room: BedDouble,
+  Villa: House, Unspecified: House, Other: House,
+};
+function Property({ item }: { item: Listing }) {
+  const Icon = propertyIcons[item.propertyType];
+  return <>
+    <span className={s.propertyIcon} title={item.propertyType} aria-hidden><Icon size={18} strokeWidth={1.65}/></span>
+    <span className={s.lines}><strong>{item.name}</strong><small>{item.address}</small></span>
+  </>;
+}
 function Assignee({ person }: {person?: TeamMember}) {
   return <span className={s.assignee}>
     {person ? <b style={{ backgroundColor: person.color }} aria-hidden>{person.initials}</b> : <UserRound size={15}/>}
@@ -18,7 +29,8 @@ function Assignee({ person }: {person?: TeamMember}) {
   </span>;
 }
 function Progress({ item }: {item: Listing}) {
-  return <span className={s.progress} title={item.checklist.length + " of " + checklist.length + " complete"}>
+  return <span className={s.progress} data-complete={item.checklist.length === checklist.length}
+    title={item.checklist.length + " of " + checklist.length + " complete"}>
     <progress max={checklist.length} value={item.checklist.length} aria-label="Launch checklist"/>
     {item.checklist.length}/{checklist.length}
   </span>;
@@ -45,9 +57,9 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
         <th>Follow-up</th><th>Target launch</th><th className={s.contact}>Primary contact</th><th aria-label="Open"/>
       </tr></thead>
       <tbody>{data.listings.map(item => <tr key={item.id} onClick={() => open(item.id)}>
-        <td><button className={s.lines} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
+        <td><button className={s.property} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
           aria-label={"Open " + item.name} title={item.name + " · " + item.address}>
-          <strong>{item.name}</strong><small>{item.address}</small>
+          <Property item={item}/>
         </button></td>
         <td><div className={s.stageCell}>
           <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
@@ -64,14 +76,14 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
         <td><ChevronRight size={16} aria-hidden/></td>
       </tr>)}</tbody>
     </table>
-    <footer className={s.pagination}>
-      <span aria-live="polite">{start + 1}–{Math.min(total, start + pageSize)} of {total} {total === 1 ? "listing" : "listings"}</span>
-      {total > pageSize && <div>
+    {total > pageSize && <footer className={s.pagination}>
+      <span aria-live="polite">{start + 1}–{Math.min(total, start + pageSize)} of {total} listings</span>
+      <div>
         <button aria-label="Previous page" disabled={page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft size={16}/></button>
         {page} / {Math.ceil(total / pageSize)}
         <button aria-label="Next page" disabled={start + pageSize >= total} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
-      </div>}
-    </footer>
+      </div>
+    </footer>}
   </div>;
 }
 
@@ -80,30 +92,38 @@ export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
 }) {
   const [dragging, setDragging] = useState<Listing>();
   const [target, setTarget] = useState<Stage>();
-  const [moving, setMoving] = useState<string>();
+  const [moving, setMoving] = useState<{ id: string; stage: Stage }>();
   const [error, setError] = useState("");
   const people = new Map(data.people.map(p => [p.id, p]));
   async function drop(stage: Stage) {
     setTarget(undefined);
     setDragging(undefined);
     if (!dragging || dragging.stage === stage) return;
-    setMoving(dragging.id);
+    setMoving({ id: dragging.id, stage });
     try { await move(dragging, stage); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not move listing."); }
     finally { setMoving(undefined); }
   }
+  // Preview the drop without mutating cached rows. A rejected move restores the original lane.
+  const pending = moving && data.listings.find(item => item.id === moving.id && item.stage !== moving.stage);
   return <>
     {error && <div className={s.error} role="alert">{error} <button onClick={() => setError("")}>Dismiss</button></div>}
     <div className={s.pipeline} role="region" aria-label="Listing pipeline" tabIndex={0}>
       {stages.map(stage => {
-        const items = data.listings.filter(item => item.stage === stage);
-        const count = data.byStage[stage] ?? 0;
+        const items = data.listings.filter(item => item.stage === stage && item !== pending);
+        const incoming = pending && moving?.stage === stage;
+        if (incoming) items.unshift({ ...pending, stage });
+        const count = (data.byStage[stage] ?? 0) + (incoming ? 1 : 0) - (pending?.stage === stage ? 1 : 0);
         return <section key={stage} className={s.lane + " " + stageColors[stage]} data-target={stage === target}
           onDragOver={e => { if (dragging) { e.preventDefault(); setTarget(stage); } }}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(undefined);
+          }}
           onDrop={e => { e.preventDefault(); void drop(stage); }}>
           <h2>{stage}<span>{count}</span></h2>
           {items.map(item => <button key={item.id} className={s.card} aria-label={"Open " + item.name}
-            disabled={moving === item.id} draggable={!item.archived && !moving}
+            disabled={moving?.id === item.id} aria-busy={moving?.id === item.id}
+            data-dragging={dragging?.id === item.id} draggable={!item.archived && !moving}
             onDragStart={e => { setError(""); setDragging(item); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); }}
             onDragEnd={() => { setDragging(undefined); setTarget(undefined); }} onClick={() => open(item.id)}>
             <strong>{item.name}</strong>

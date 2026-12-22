@@ -7,7 +7,8 @@ import { CastleError } from "@/lib/domain";
 import { downloadBlob, requestFile } from "@/lib/file-transfer";
 import { validateListingFiles, type FileMutation, type ListingFile } from "@/lib/listing-files";
 import {
-  detailSchema, listingRequest, resultsSchema, type Detail, type ListingQuery, type ListingRequest, type ListingWrite,
+  detailSchema, listingInput, listingInputSchema, listingRequest, resultsSchema,
+  type Detail, type Listing, type ListingQuery, type ListingRequest, type ListingWrite, type Stage,
 } from "@/lib/onboarding";
 import { useCastle } from "../castle-context";
 
@@ -56,7 +57,12 @@ export function useListings(filters: ListingQuery, id?: string) {
     } catch (err) { handleAccessError(err); }
   }
   const list = useQuery({
-    queryKey: [...scope, "list", filters], queryFn: async () => resultsSchema.parse(await request(filters).catch(handleAccessError)),
+    queryKey: [...scope, "list", filters],
+    queryFn: async () => {
+      const data = resultsSchema.parse(await request(filters).catch(handleAccessError));
+      // Keep the page and view paired with their rows while a new query is pending.
+      return { ...data, criteria: filters };
+    },
     retry: false, placeholderData: keepPreviousData, refetchInterval: 60_000, gcTime: 60_000,
   });
   const details = useInfiniteQuery({
@@ -66,14 +72,15 @@ export function useListings(filters: ListingQuery, id?: string) {
     refetchOnWindowFocus: false,
   });
   const write = useMutation({
-    mutationFn: async ({ value, files }: { value: Write; files?: File[] }) =>
+    mutationFn: async ({ value, files }: { value: Write; files?: File[]; waitForList?: boolean }) =>
       detailSchema.parse(await request(value, files).catch(handleAccessError)),
     scope: { id: "castle-listings" }, retry: false, gcTime: 0,
-    onSuccess: async (detail, { value, files }) => {
+    onSuccess: async (detail, { value, files, waitForList }) => {
       const key = [...scope, "detail", detail.listing.id];
       await cache.cancelQueries({ queryKey: key });
       cache.setQueryData<InfiniteData<Detail>>(key, { pages: [detail], pageParams: [undefined] });
-      void cache.invalidateQueries({ queryKey: [...scope, "list"] });
+      const refresh = cache.invalidateQueries({ queryKey: [...scope, "list"] });
+      if (waitForList) await refresh;
       if (value.type === "create") notify("Listing created.");
       else if (files?.length) notify(files.length === 1 ? "File attached." : files.length + " files attached.");
       else if (value.type === "removeFile") notify("File removed.");
@@ -97,5 +104,14 @@ export function useListings(filters: ListingQuery, id?: string) {
     try { return await write.mutateAsync({ value, files }); }
     finally { if (files?.length) write.reset(); }
   }
-  return { list, details, save, download };
+  async function move(item: Listing, stage: Stage) {
+    const result = listingInputSchema.safeParse({ ...listingInput(item), stage });
+    if (!result.success) throw new Error(result.error.issues[0].message);
+    await write.mutateAsync({
+      value: { type: "update", id: item.id, version: item.version, input: result.data },
+      waitForList: true,
+    });
+    notify("Moved to " + stage + ".");
+  }
+  return { list, details, save, download, move };
 }

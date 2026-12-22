@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlarmClock, Archive, ArrowDownWideNarrow, CircleAlert, CircleCheck, Columns3, House,
-  HousePlus, ListFilter, ListTree, Plus, RefreshCw, Search, Table2, Users, X,
+  HousePlus, ListFilter, ListTree, Plus, Search, SlidersHorizontal, Table2, Users, X,
 } from "lucide-react";
-import { listingInput, listingInputSchema, stages, type ListingQuery } from "@/lib/onboarding";
+import { stages, type ListingQuery } from "@/lib/onboarding";
 import { CastleError } from "@/lib/domain";
 import { useCastle } from "../castle-context";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { localDay } from "../work/work-logic";
 import { ListingPanel } from "./listing-panel";
 import { useListings } from "./use-listings";
@@ -28,16 +27,20 @@ function replacePanel(id = "") {
 }
 
 export default function OnboardingScreen({ section }: {section?: string}) {
-  const { employee, notify } = useCastle();
+  const { employee } = useCastle();
   const [query, setQuery] = useState<ListingQuery>(() => ({ ...defaults, type: "list", view: "table", today: localDay() }));
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const id = section === "new" ? undefined : section;
-  const { list, details, save, download } = useListings(query, id);
+  const { list, details, save, download, move } = useListings(query, id);
   const data = list.data;
   const detail = details.data?.pages[0];
   const archive = query.filter === "archived";
   const total = stages.reduce((sum, stage) => sum + (data?.byStage[stage] ?? 0), 0);
-  const filtered = !!(query.assigneeId || query.stage || search || (!archive && query.filter !== "all"));
+  const advanced = [query.assigneeId, query.stage, query.sort !== defaults.sort].filter(Boolean).length;
+  const hasFilters = !!(query.assigneeId || query.stage || (!archive && query.filter !== "all"));
+  const filtered = hasFilters || !!query.search;
   function apply(change: Partial<ListingQuery>) {
     setQuery(previous => ({ ...previous, page: 1, ...change }));
   }
@@ -45,10 +48,15 @@ export default function OnboardingScreen({ section }: {section?: string}) {
     setSearch("");
     apply({ ...defaults, filter: keepArchive && archive ? "archived" : "all" });
   }
+  function clearSearch() {
+    setSearch("");
+    apply({ search: "" });
+    searchInput.current?.focus();
+  }
   useEffect(() => {
     const timeout = setTimeout(() => {
       setQuery(prev => prev.search === search.trim() ? prev : { ...prev, page: 1, search: search.trim() });
-    }, 250);
+    }, search ? 180 : 0);
     return () => clearTimeout(timeout);
   }, [search]);
   useEffect(() => {
@@ -62,16 +70,12 @@ export default function OnboardingScreen({ section }: {section?: string}) {
   const restricted = (error: Error | null) => error instanceof CastleError && [401, 403].includes(error.status);
   if (restricted(list.error) || restricted(details.error)) return <div role="alert">Onboarding access is no longer available.</div>;
   const create = section === "new";
-  const readable = data && !list.isError;
-  const panelError = details.isError && !details.isFetchNextPageError;
+  const panelError = !data && list.isError ? list.error : !detail && details.isError ? details.error : null;
+  const switchingView = data && (data.criteria.view !== query.view || (data.criteria.filter === "archived") !== archive);
   return <section className={"bd-theme " + s.screen} aria-label="Listing onboarding">
     <header className={s.heading}>
       <h1>Listing onboarding</h1>
-      <div>
-        <button aria-label="Refresh listings" title="Refresh listings" disabled={list.isFetching} className={s.icon}
-          onClick={() => void list.refetch()}><RefreshCw size={16}/></button>
-        <button className={s.primary} disabled={!readable} onClick={() => open("new")}><Plus size={17}/>New listing</button>
-      </div>
+      <button className={s.primary} disabled={!data} onClick={() => open("new")}><Plus size={17}/>New listing</button>
     </header>
     <div className={s.tabs}>
       <button aria-pressed={!archive && query.view === "table"} onClick={() => apply({ view: "table", filter: archive ? "all" : query.filter })}><Table2/>Listings</button>
@@ -80,9 +84,11 @@ export default function OnboardingScreen({ section }: {section?: string}) {
         setSearch(""); apply({ ...defaults, filter: archive ? "all" : "archived", view: "table" });
       }}><Archive/>Archived{data && data.counts.archived > 0 && <span>{data.counts.archived}</span>}</button>
     </div>
-    {list.isError ? <div className={s.error} role="alert">
-      {list.error.message} <button onClick={() => void list.refetch()}>Try again</button>
-    </div> : !data ? <div className={s.skeleton} role="status">Loading listings…</div> : <>
+    {list.isError && <div className={s.error} role="alert">
+      {data ? "Showing saved results. " : ""}{list.error.message} <button onClick={() => void list.refetch()}>Try again</button>
+    </div>}
+    {!data && !list.isError && <LoadingListings/>}
+    {data && <>
       {!archive && <div role="group" aria-label="Filter by onboarding status" className={s.summary}>
         {metrics.map(([key, label, Icon]) => <button key={key} aria-pressed={query.filter === key} data-filter={key}
           onClick={() => apply({ filter: key === query.filter ? "all" : key, stage: "" })}>
@@ -90,30 +96,38 @@ export default function OnboardingScreen({ section }: {section?: string}) {
         </button>)}
       </div>}
       <div className={s.bar}>
-        <label className={s.search}><Search size={16}/>
-          <input value={search} maxLength={180} placeholder="Search listings or contacts" aria-label="Search listings"
+        <div className={s.search}>
+          <label htmlFor="listing-search"><Search size={16}/></label>
+          <input id="listing-search" ref={searchInput} value={search} maxLength={180} placeholder="Search listings or contacts" aria-label="Search listings"
+            onKeyDown={event => {
+              if (event.key === "Escape" && search && !event.nativeEvent.isComposing) clearSearch();
+            }}
             onChange={event => setSearch(event.target.value)}/>
-          {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14}/></button>}
-        </label>
-        {query.view === "table" && <label className={s.select}><ListFilter size={16}/><select aria-label="Filter by stage" value={query.stage}
-          onChange={event => apply({ stage: event.target.value as ListingQuery["stage"] })}>
-          <option value="">All stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}
-        </select></label>}
-        <label className={s.select}><Users size={16}/><select aria-label="Filter by assignee" value={query.assigneeId}
-          onChange={event => apply({ assigneeId: event.target.value })}>
-          <option value="">All assignees</option><option value={employee.id}>Assigned to me</option>
-          {data.people.filter(p => p.id !== employee.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          <option value="unassigned">Unassigned</option>
-        </select></label>
-        <label className={s.select}><ArrowDownWideNarrow size={16}/><select aria-label="Sort listings" value={query.sort}
-          onChange={event => apply({ sort: event.target.value as ListingQuery["sort"] })}>
-          <option value="recent">Last updated</option><option value="launch">Target launch</option>
-          <option value="followUp">Follow-up date</option><option value="name">Listing name</option>
-        </select></label>
-        {filtered && <button className={s.clear} onClick={() => reset(true)}>Clear filters</button>}
+          {search && <button type="button" aria-label="Clear search" onClick={clearSearch}><X size={14}/></button>}
+        </div>
+        <button className={s.toggle} aria-label="Filters and sort" aria-expanded={filtersOpen} aria-controls="listing-filters"
+          onClick={() => setFiltersOpen(value => !value)}><SlidersHorizontal size={16}/>Filters{advanced > 0 && <span>{advanced}</span>}</button>
+        {hasFilters && <button className={s.clear} onClick={() => reset(true)}>Clear filters</button>}
+        <div className={s.filters} id="listing-filters" data-open={filtersOpen}>
+          {query.view === "table" && <label className={s.select} data-active={!!query.stage}><ListFilter size={16}/><select aria-label="Filter by stage" value={query.stage}
+            onChange={event => apply({ stage: event.target.value as ListingQuery["stage"] })}>
+            <option value="">All stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}
+          </select></label>}
+          <label className={s.select} data-active={!!query.assigneeId}><Users size={16}/><select aria-label="Filter by assignee" value={query.assigneeId}
+            onChange={event => apply({ assigneeId: event.target.value })}>
+            <option value="">All assignees</option><option value={employee.id}>Assigned to me</option>
+            {data.people.filter(p => p.id !== employee.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="unassigned">Unassigned</option>
+          </select></label>
+          <label className={s.select} data-active={query.sort !== defaults.sort}><ArrowDownWideNarrow size={16}/><select aria-label="Sort listings" value={query.sort}
+            onChange={event => apply({ sort: event.target.value as ListingQuery["sort"] })}>
+            <option value="recent">Last updated</option><option value="launch">Target launch</option>
+            <option value="followUp">Follow-up date</option><option value="name">Listing name</option>
+          </select></label>
+        </div>
       </div>
-      <div aria-busy={list.isFetching} className={s.results}>
-        {!data.listings.length ? <div className={s.empty}>
+      <div aria-busy={list.isFetching} data-pending={list.isPlaceholderData} className={s.results}>
+        {switchingView ? <LoadingListings/> : !data.listings.length ? <div className={s.empty}>
           <span>{filtered ? <Search/> : archive ? <Archive/> : <HousePlus/>}</span>
           <h2>{query.page > 1 ? "No more listings" : filtered ? "No matching listings" : archive ? "No archived listings" : "Add your first listing"}</h2>
           <p>{query.page > 1 ? "Return to the first page to see the current results." : filtered ? "Try a different search or clear the current filters."
@@ -122,25 +136,21 @@ export default function OnboardingScreen({ section }: {section?: string}) {
             : filtered ? <button onClick={() => reset(true)}>Show all listings</button>
             : !archive && <button onClick={() => open("new")}><Plus size={16}/>Add first listing</button>}
         </div> : query.view === "table"
-          ? <ListingTable data={data} open={open} page={query.page} changePage={page => apply({ page })} today={query.today} total={total}/>
-          : <Pipeline data={data} open={open} today={query.today} showAll={stage => apply({ view: "table", stage })}
-              move={async (item, stage) => {
-                const result = listingInputSchema.safeParse({ ...listingInput(item), stage });
-                if (!result.success) throw new Error(result.error.issues[0].message);
-                await save({ type: "update", id: item.id, version: item.version, input: result.data });
-                notify("Moved to " + stage + ".");
-              }}/>}
+          ? <ListingTable data={data} open={open} page={data.criteria.page} changePage={page => apply({ page })} today={query.today} total={total}/>
+          : <Pipeline data={data} open={open} today={query.today} move={move} showAll={stage => apply({ view: "table", stage })}/>}
       </div>
     </>}
-    {section && data && (create || (detail && !panelError)) ?
-      <ListingPanel key={section} listing={detail?.listing ?? null} people={data.people}
+    {section && <ListingPanel key={section} listing={detail?.listing ?? null} people={data?.people ?? []}
+        loading={!panelError && (!data || (!create && !detail))}
+        loadError={panelError?.message}
+        onRetry={() => { if (!data) void list.refetch(); else void details.refetch(); }}
         files={detail?.files ?? []}
         onAttach={async files => { if (id) await save({ type: "attach", id }, files); }}
         onRemoveFile={async fileId => { if (id) await save({ type: "removeFile", id, fileId }); }}
         onDownloadFile={download}
         events={details.data?.pages.flatMap(page => page.events) ?? []} moreEvents={!!details.hasNextPage}
         loadEvents={async () => { await details.fetchNextPage({ throwOnError: true }); }}
-        onClose={() => replacePanel()}
+        onClose={replacePanel}
         onSave={async (input, version, files) => {
           if (create) {
             const result = await save({ type: "create", input }, files);
@@ -154,13 +164,13 @@ export default function OnboardingScreen({ section }: {section?: string}) {
         onArchive={async () => {
           if (!detail) return;
           await save({ type: "archive", id: detail.listing.id, version: detail.listing.version, archived: !detail.listing.archived });
-          replacePanel();
         }}
-        onLog={async (kind, text) => { if (id) await save({type:"log", id, kind, text}); }}/>
-      : id && !list.isError && <Dialog open onOpenChange={open => { if (!open) replacePanel(); }}>
-        <DialogContent><DialogTitle>{panelError ? "Unable to open listing" : "Loading listing…"}</DialogTitle>
-          <DialogDescription>{panelError ? details.error?.message : "Retrieving the latest property details."}</DialogDescription>
-          {panelError && <button className={s.clear} onClick={() => void details.refetch()}>Try again</button>}
-        </DialogContent></Dialog>}
+        onLog={async (kind, text) => { if (id) await save({type:"log", id, kind, text}); }}/>}
   </section>;
+}
+
+function LoadingListings() {
+  return <div className={s.skeleton} role="status" aria-label="Loading listings">
+    {[0, 1, 2, 3].map(row => <div key={row} aria-hidden><span/><span/><span/><span/></div>)}
+  </div>;
 }

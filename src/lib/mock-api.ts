@@ -47,7 +47,7 @@ export class MockCastleApi implements CastleApi {
       this.actorId = next.viewerId;
       // Remove orphaned bytes only after the browser has saved the deletion.
       // Storage cleanup is best-effort and cannot undo an already saved edit.
-      if (command.type === "deleteTasks" && typeof indexedDB !== "undefined") {
+      if ((command.type === "deleteTasks" || command.type === "deleteProjects") && typeof indexedDB !== "undefined") {
         const removed = unlinkedFiles(previous, next);
         if (removed.length) {
           await browserFiles("readwrite", store => removed.map(key => store.delete(key))[0]).catch(() => {});

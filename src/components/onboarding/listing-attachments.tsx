@@ -95,11 +95,11 @@ export function ListingAttachments({ files, archived, busy, attach, remove, down
   return <section className={s.section}>
     <div className={s.row}>
       <h3>Listing files</h3>
-      {!!files.length && <span className={s.hint}>{fileSize(files.reduce((total, file) => total + file.size, 0))} total</span>}
+      {progress ? <span className={s.count} role="status">{progress}</span>
+        : !!files.length && <span className={s.hint}>{fileSize(files.reduce((total, file) => total + file.size, 0))} total</span>}
     </div>
     {archived ? <p className={s.hint}>Restore this listing to add or remove files.</p>
       : <AttachmentPicker disabled={busy} choose={selection => void perform("Uploading…", () => attach(selection))}/>}
-    {progress && <p className={s.count} role="status">{progress}</p>}
     {!files.length ? <p className={s.noFiles}><Paperclip size={17}/> No files attached.</p>
       : <ul className={s.files} aria-label="Listing files">
         {files.map(file => {

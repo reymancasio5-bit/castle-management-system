@@ -99,7 +99,9 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
     mistakes: state.mistakes.filter(m => scope.canRead(m) && (scope.management || m.memberId === viewerId)),
     threads: state.threads.filter(scope.canRead).map(visibleFeedback),
     notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),
-    activity: state.activity.filter(scope.canRead),
+    // Workspace-wide deletion totals have no surviving project to scope them to.
+    activity: state.activity.filter(entry => entry.projectId || entry.taskId
+      ? scope.canRead(entry) : viewer.role === "Administrator" || entry.actorId === viewer.id),
     boards: {
       projects: scopedBoard("projects", state.boards.projects, scope),
       tasks: scopedBoard("tasks", state.boards.tasks, scope),

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
-import { readAttachments } from "../src/lib/workspace-lists";
+import { packList, readAttachments } from "../src/lib/workspace-lists";
 import { verifyOnboarding } from "./postgres-onboarding";
 
 async function verify() {
@@ -177,9 +177,9 @@ async function verify() {
   const files = { id: "evidence", name: "Evidence", type: "files", width: 180 };
   await workspace(admin, { type: "setBoardColumns", board: "tasks", columns: [...automated.boards.tasks.columns, files] });
   const fileEndpoint = url.origin + "/api/board-files";
-  async function upload(cookie: string, id: string, file: File) {
+  async function upload(cookie: string, id: string, file: File, board: "tasks" | "projects" = "tasks") {
     const body = new FormData();
-    body.set("board", "tasks");
+    body.set("board", board);
     body.set("rowId", id);
     body.set("columnId", files.id);
     body.append("files", file);
@@ -188,7 +188,7 @@ async function verify() {
     });
     assert(response.ok, "File upload failed with HTTP " + response.status);
     const { workspace: updated } = workspaceEnvelope.parse(await response.json());
-    const attachments = readAttachments(updated.boards.tasks.cells[id][files.id]);
+    const attachments = readAttachments(updated.boards[board].cells[id][files.id]);
     assert.equal(attachments.length, 1);
     assert.equal(attachments[0].name, file.name);
     return attachments[0];
@@ -349,6 +349,102 @@ async function verify() {
   assert.equal((await download(admin, privateFile.key)).status, 200, "A shared file was removed early");
   await workspace(admin, remove(copyId, outside.id));
   assert.equal((await download(admin, privateFile.key)).status, 404);
+
+  const checkProjectDeletion = async () => {
+    const erase = (ids: string[], taskIds: string[]) => ({ type: "deleteProjects" as const, ids, taskIds });
+    const original = await workspace(admin);
+    const linked = { id: "related", name: "Related tasks", type: "connect", width: 180 };
+    await workspace(admin, { type: "setBoardColumns", board: "projects",
+      columns: [...original.boards.projects.columns, files, linked] });
+    const makeProject = async (name: string) => {
+      const state = await workspace(managerSession, { type: "createProject",
+        input: { ...project, name, memberIds: [ownerId, visible.viewerId] } });
+      return state.projects.find(item => item.name === name)!.id;
+    };
+    const target = await makeProject("Temporary review");
+    const empty = await makeProject("Temporary empty project");
+    const sharedFile = await upload(admin, target, new File([bytes], "Shared project.bin"), "projects");
+    const duplicate = await workspace(admin, { type: "duplicateRows", board: "projects", ids: [target] });
+    const keep = duplicate.projects.find(item => item.name === "Temporary review (copy)")!.id;
+    const makeTask = async (title: string) => {
+      const state = await workspace(admin, { type: "createTask", groupId: group.id, input: { ...task, title, projectId: target } });
+      return state.tasks.find(item => item.title === title)!.id;
+    };
+    const active = await makeTask("Temporary active task");
+    const archived = await makeTask("Temporary archived task");
+    const taskFile = await upload(admin, active, new File([bytes], "Temporary task.bin"));
+    await workspace(admin, { type: "archiveRows", board: "tasks", ids: [archived], archived: true });
+    await workspace(admin, { type: "setBoardCell", board: "projects", rowId: keep, columnId: linked.id,
+      value: packList([active, rowId]) });
+    await workspace(admin, { type: "createMistake", input: { ...issue, projectId: target } });
+    const posted = await uploadUpdate(member, { type: "postUpdate", board: "projects", rowId: target, body: "Temporary update" });
+    const updateFile = posted.threads.find(item => item.projectId === target)?.attachments[0];
+    assert(updateFile?.downloadable);
+
+    const invite = async (name: string) => {
+      const email = name + "@castle.example";
+      const state = await workspace(admin, { type: "inviteUser", input: { role: "Employee", email, name, projectId: target } });
+      return state.invitations.find(item => item.email === email)!;
+    };
+    const redeem = async (email: string, token: string) =>
+      session(await post("auth", { type: "join", email, token, password: randomBytes(24).toString("hex") }));
+    const accepted = await invite("accepted");
+    const acceptedSession = await redeem(accepted.email, await invitationLink(admin, accepted.id));
+    const pending = await invite("pending");
+    const pendingToken = await invitationLink(admin, pending.id);
+    const revoked = await invite("revoked");
+    const snapshot = await workspace(admin, { type: "revokeInvitation", invitationId: revoked.id });
+    assert(snapshot.tasks.some(item => item.id === archived && item.archived));
+    assert(snapshot.mistakes.some(item => item.projectId === target));
+    assert(snapshot.notifications.some(item => item.projectId === target));
+    assert(snapshot.activity.some(item => item.projectId === target));
+    assert.equal(snapshot.boards.projects.cells[keep][linked.id], packList([active, rowId]));
+    assert.equal((await workspace(acceptedSession)).projects[0].id, target);
+    for (const key of [taskFile.key, updateFile.id, sharedFile.key]) {
+      assert.equal((await download(admin, key)).status, 200);
+    }
+
+    const ids = [target, empty];
+    const children = [active, archived];
+    await rejected(await post("commands", erase(ids, children), member), 403);
+    await rejected(await post("commands", erase([target, outsideProject.id], children), managerSession), 403);
+    await rejected(await post("commands", erase([target, "missing"], children), admin), 404);
+    for (const stale of [[active], [active, rowId], [...children, rowId]]) {
+      await rejected(await post("commands", erase(ids, stale), managerSession), 409, "STALE_PROJECT");
+    }
+    assert.deepEqual(await workspace(admin), snapshot, "A rejected project deletion changed the workspace");
+    await workspace(managerSession, erase(ids, children));
+    const result = await workspace(admin);
+    assert(!result.projects.some(item => ids.includes(item.id)));
+    assert(!result.tasks.some(item => item.projectId === target || children.includes(item.id)));
+    assert(!result.mistakes.some(item => item.projectId === target));
+    assert(!result.threads.some(item => item.projectId === target));
+    for (const item of [...result.notifications, ...result.activity]) {
+      assert(!ids.includes(item.projectId ?? "") && !children.includes(item.taskId ?? ""));
+    }
+    assert.deepEqual(result.employees, snapshot.employees);
+    assert.deepEqual(result.invitations, snapshot.invitations.map(item => {
+      const next = { ...item };
+      if (next.projectId === target) delete next.projectId;
+      return next;
+    }));
+    assert.equal(result.boards.projects.cells[keep][linked.id], packList([rowId]));
+    assert(!result.boards.projects.cells[target] && !result.boards.tasks.cells[active]);
+    assert(!children.some(id => result.boards.tasks.membership[id]));
+    for (const key of [taskFile.key, updateFile.id]) assert.equal((await download(admin, key)).status, 404);
+    assert.deepEqual(new Uint8Array(await (await download(admin, sharedFile.key)).arrayBuffer()), bytes);
+    const joined = await redeem(pending.email, pendingToken);
+    for (const cookie of [acceptedSession, joined]) {
+      assert.deepEqual((await workspace(cookie)).projects, []);
+      assert.equal((await post("auth", { type: "logout" }, cookie)).status, 200);
+    }
+    await workspace(admin, erase([keep], []));
+    assert.equal((await download(admin, sharedFile.key)).status, 404);
+    assert.deepEqual((await workspace(admin)).projects, original.projects);
+    console.log("Project deletion, stale task checks, invitation retention and attachment cleanup passed.");
+  };
+  await checkProjectDeletion();
+
   assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
   console.log("Atomic task deletion, project access, shared files and update cleanup passed.");
 

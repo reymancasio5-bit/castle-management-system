@@ -17,6 +17,9 @@ import s from "./listing-panel.module.css";
 
 interface PanelProps {
   listing: Listing | null;
+  loading: boolean;
+  loadError?: string;
+  onRetry: () => void;
   files: ListingFile[];
   people: TeamMember[];
   events: ListingEvent[];
@@ -51,10 +54,12 @@ function Routing({ input, change, people }: { input: ListingInput; change: Chang
   return <div className={s.pair}>
     <label className={s.field}>
       Stage
-      <select name="stage" aria-label="Stage" value={input.stage}
-        onChange={event => change({ stage: event.target.value as Stage })}>
-        {stages.map(stage => <option key={stage}>{stage}</option>)}
-      </select>
+      <span className={s.stage} data-stage={input.stage}>
+        <select name="stage" aria-label="Stage" value={input.stage}
+          onChange={event => change({ stage: event.target.value as Stage })}>
+          {stages.map(stage => <option key={stage}>{stage}</option>)}
+        </select>
+      </span>
     </label>
     <label className={s.field}>
       Assigned to
@@ -73,7 +78,7 @@ function Routing({ input, change, people }: { input: ListingInput; change: Chang
 
 function Checklist({ input, change, locked }: { input: ListingInput; change: Change; locked?: boolean }) {
   const count = input.checklist.length;
-  return <section className={s.section}>
+  return <section className={s.section} data-complete={count === checklist.length}>
     <div className={s.row}>
       <h3>Launch checklist</h3>
       <span className={s.count}>{count} / {checklist.length} complete</span>
@@ -104,7 +109,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
       <fieldset disabled={busy}>
         <section className={s.section}>
           <label className={s.field}>Listing name
-            <input autoFocus={!creating} required {...text("name")} placeholder="e.g. Cedar House"/>
+            <input required {...text("name")} placeholder="e.g. Cedar House"/>
           </label>
           <label className={s.field}>Property address
             <input required {...text("address", 320)} placeholder="Street, unit, city, postal code"/>
@@ -267,26 +272,74 @@ function Timeline({ events, moreEvents, load }: Pick<PanelProps, "events" | "mor
   </section>;
 }
 
+function LoadingListing() {
+  return <div className={s.skeleton} aria-hidden="true">
+    <div className={s.nav}><i/><i/><i/></div>
+    <div className={s.body}>
+      <div className={s.pair}><i/><i/></div>
+      <i className={s.planPlaceholder}/>
+      <i className={s.sectionPlaceholder}/>
+      {checklist.map(step => <div key={step.id}><i/><i/></div>)}
+    </div>
+  </div>;
+}
+
 export function ListingPanel({
   listing, onClose, onSave, onLog, onArchive, people, events, moreEvents, loadEvents,
-  files, onAttach, onRemoveFile, onDownloadFile,
+  files, onAttach, onRemoveFile, onDownloadFile, loading, loadError, onRetry,
 }: PanelProps) {
   const { employee } = useCastle();
   const fileCountId = useId();
-  const [draft, setDraft] = useState<Draft | null>(() => listing ? null : draftFor(null, employee.id));
+  const content = useRef<HTMLDivElement>(null);
+  const [edits, setDraft] = useState<Draft | null>(null);
+  // A missing listing during the first fetch must never initialize a blank edit.
+  const ready = !loading && !loadError;
+  const draft = edits ?? (ready && !listing ? draftFor(null, employee.id) : null);
   const [view, setView] = useState<"onboarding" | "activity" | "files">("onboarding");
   const [kind, setKind] = useState<ContactKind>("Note");
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [quickEdit, setQuickEdit] = useState<Partial<ListingInput>>();
   const working = useRef(false);
+  const priorFocus = useRef<HTMLElement | null>(null);
+  const mode = loading ? "loading" : loadError ? "error" : draft ? "editor" : "detail";
+  const previousMode = useRef(mode);
   const dirty = !!draft && (draft.files.length > 0 || JSON.stringify(draft.input) !== JSON.stringify(draft.original));
   const unsaved = dirty || !!note.trim();
   const stale = !!draft && draft.version !== listing?.version;
   const archive = confirm && typeof confirm === "object" ? confirm : null;
   const restoring = archive?.restoring;
   const staleArchive = archive && listing?.version !== archive.version;
+
+  // Keep the route and its data mounted until Radix finishes the exit animation.
+  useEffect(() => {
+    if (!closing) return;
+    let cancelled = false;
+    const animations = content.current?.getAnimations() ?? [];
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      if (!cancelled) onClose();
+    });
+    return () => { cancelled = true; };
+  }, [closing, onClose]);
+
+  useEffect(() => {
+    if (busy || confirm) return;
+    // Radix handles entry and restores focus to the opener. When content changes
+    // in place, move focus to the first logical control in the new view.
+    const panel = content.current;
+    const previous = priorFocus.current;
+    priorFocus.current = null;
+    if (previousMode.current !== mode) {
+      previousMode.current = mode;
+      panel?.querySelector<HTMLElement>('input[name="name"], button[aria-pressed=true], [data-retry], .dialog-close')
+        ?.focus({ preventScroll: true });
+    } else if (previous && panel?.contains(previous) && document.activeElement === document.body) {
+      previous.focus({ preventScroll: true });
+    }
+  }, [mode, busy, confirm]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -297,15 +350,16 @@ export function ListingPanel({
 
   async function run(operation: () => Promise<void>) {
     if (working.current) return;
+    priorFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     working.current = true;
     setError("");
     setBusy(true);
     try { await operation(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Please try again."); }
-    finally { working.current = false; setBusy(false); }
+    finally { working.current = false; setBusy(false); setQuickEdit(undefined); }
   }
 
-  function save(input: ListingInput, version?: number, form?: HTMLFormElement) {
+  function save(input: ListingInput, version?: number, form?: HTMLFormElement, change?: Partial<ListingInput>) {
     const result = listingInputSchema.safeParse(input);
     if (!result.success) {
       const issue = result.error.issues[0];
@@ -316,6 +370,7 @@ export function ListingPanel({
       return;
     }
     void run(async () => {
+      setQuickEdit(change);
       await onSave(result.data, version, draft?.files.length ? draft.files : undefined);
       if (listing) setDraft(null);
     });
@@ -324,7 +379,7 @@ export function ListingPanel({
   function exit(action: ExitAction) {
     setError("");
     setConfirm(null);
-    if (action === "close") onClose();
+    if (action === "close") setClosing(true);
     else setDraft(action === "reload" && listing && !listing.archived ? draftFor(listing, employee.id) : null);
   }
 
@@ -334,16 +389,27 @@ export function ListingPanel({
     else exit(action);
   }
 
-  return <Dialog open onOpenChange={open => { if (!open) requestExit("close"); }}>
-    <DialogContent className={s.panel} aria-busy={busy}>
+  return <Dialog open={!closing} onOpenChange={open => { if (!open) requestExit("close"); }}>
+    <DialogContent ref={content} className={s.panel} overlayClassName={s.shade} aria-busy={busy || loading}>
       <header className={s.header}>
-        <div className={s.eyebrow}><House size={15}/> Listing onboarding{listing?.archived && <span>Archived</span>}</div>
-        <DialogTitle>{draft ? listing ? "Edit listing" : "New listing" : listing?.name}</DialogTitle>
-        <DialogDescription>
-          {draft ? listing ? listing.name : "Only the listing name and address are required."
-            : <><MapPin size={15}/>{listing?.address}</>}
+        <div className={s.eyebrow}>
+          <House size={15}/> Listing onboarding
+          {ready && listing?.archived && <span>Archived</span>}
+          {quickEdit && <small role="status">Saving…</small>}
+        </div>
+        <DialogTitle className={loading ? s.titlePlaceholder : undefined}>
+          {loading ? "Loading listing…" : loadError ? "Unable to open listing" :
+            draft ? listing ? "Edit listing" : "New listing" : listing?.name}
+        </DialogTitle>
+        <DialogDescription className={loading ? s.addressPlaceholder : undefined} role={loadError ? "alert" : undefined}>
+          {loading ? "Retrieving the latest property details." : loadError ||
+            (draft ? listing ? listing.name : "Only the listing name and address are required."
+            : <><MapPin size={15}/>{listing?.address}</>)}
         </DialogDescription>
       </header>
+      {loading ? <LoadingListing/> : loadError ? <div className={s.body}>
+        <button type="button" className={s.primary} data-retry onClick={onRetry}>Try again</button>
+      </div> : <>
       {!draft && listing && <div className={s.nav}>
         <button type="button" aria-pressed={view === "onboarding"} onClick={() => { setView("onboarding"); setError(""); }} disabled={busy}>
           <ClipboardCheck size={16}/> Onboarding
@@ -407,11 +473,12 @@ export function ListingPanel({
                 </div>
               </form>}
               <Timeline events={events} moreEvents={moreEvents} load={() => void run(loadEvents)}/>
-            </> : <ListingDetails listing={listing} people={people}
-              change={patch => save({ ...listingInput(listing), ...patch }, listing.version)}
+            </> : <ListingDetails listing={quickEdit ? { ...listing, ...quickEdit } : listing} people={people}
+              change={patch => save({ ...listingInput(listing), ...patch }, listing.version, undefined, patch)}
               confirmArchive={() => { setError(""); setConfirm({ version: listing.version, restoring: listing.archived }); }}/>}
           </fieldset>
         </div>}
+      </>}
       {confirm && <Dialog open onOpenChange={open => {
         if (!open && !busy) { setConfirm(null); setError(""); }
       }}>
@@ -431,7 +498,10 @@ export function ListingPanel({
               {archive ? "Cancel" : "Keep editing"}
             </button>
             <button type="button" disabled={busy || !!staleArchive} className={s.primary}
-              onClick={() => typeof confirm === "object" ? void run(onArchive) : exit(confirm)}>
+              onClick={() => typeof confirm === "object" ? void run(async () => {
+                await onArchive();
+                exit("close");
+              }) : exit(confirm)}>
               {archive ? restoring ? "Confirm restore" : "Confirm archive" : "Discard changes"}
             </button>
           </div>

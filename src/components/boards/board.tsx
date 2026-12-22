@@ -4,6 +4,7 @@ import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faTrash, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
+import { projectTaskIds } from "@/lib/delete-rows";
 import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
 import { useWorkMutation } from "../work/mutations";
@@ -168,7 +169,10 @@ export function Board({kind}:{kind:BoardKind}) {
       return;
     }
     if(action==="delete"){
-      if(tasks && role!=="Employee")setConfirmation({action,kind:"tasks",ids});
+      if(role==="Employee")return;
+      // Freeze every linked task at confirmation time, including archived tasks.
+      setConfirmation(kind==="tasks" ? {action,kind,ids}
+        : {action,kind,ids,taskIds:projectTaskIds(workspace.tasks,new Set(ids))});
       return;
     }
     if(await run({type:"duplicateRows",board:kind,ids},"Duplicated"))select([]);
@@ -281,7 +285,7 @@ export function Board({kind}:{kind:BoardKind}) {
           </label>}
           <button onClick={()=>{dismiss();setPanel("moveGroup");}}><Icon icon={faPlus}/>Move to new group</button>
         </div>}</Menu>
-        {tasks && role!=="Employee" && <button className="bd-delete" disabled={pending} aria-haspopup="dialog"
+        {role!=="Employee" && <button className="bd-delete" disabled={pending} aria-haspopup="dialog"
           onClick={()=>void bulk("delete",selected)}><Icon icon={faTrash}/>Delete</button>}
       </div>
       <button onClick={()=>select([])} aria-label="Clear selection" title="Clear selection"><Icon icon={faXmark}/></button>

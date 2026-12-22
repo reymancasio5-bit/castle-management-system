@@ -249,7 +249,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                           {row.project && <button onClick={()=>{close();editProject(row);}}>Edit project</button>}
                           <button onClick={()=>{close();bulk("duplicate",[row.id]);}}>Duplicate</button>
                           {role!=="Employee" && <button onClick={()=>{close();bulk("archive",[row.id]);}}>Archive</button>}
-                          {kind==="tasks" && role!=="Employee" && <button className="bd-delete" aria-haspopup="dialog"
+                          {role!=="Employee" && <button className="bd-delete" aria-haspopup="dialog"
                             onClick={()=>{close();bulk("delete",[row.id]);}}><Icon icon={faTrash}/>Delete</button>}
                         </>}
                       </>}</Menu>

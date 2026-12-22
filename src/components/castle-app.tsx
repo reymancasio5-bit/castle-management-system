@@ -83,7 +83,16 @@ function WorkspaceApp() {
     return ()=>window.removeEventListener("storage",refresh);
   },[client]);
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
-  const mutation=useMutation({mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},onSuccess:result=>client.setQueryData(["workspace"],result),onError:(error:Error)=>notify(error.message)});
+  const mutation=useMutation({
+    mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},
+    onSuccess:result=>client.setQueryData(["workspace"],result),
+    onError:(error:Error, command)=>{
+      if(command.type==="deleteProjects" && error instanceof CastleError && [403,404,409].includes(error.status)){
+        void client.invalidateQueries({queryKey:["workspace"]});
+      }
+      notify(error.message);
+    },
+  });
   useLayoutEffect(()=>{
     if(!query.isFetched)return;
     document.documentElement.dataset.theme=dark?"dark":"light";

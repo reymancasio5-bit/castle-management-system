@@ -197,6 +197,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("archiveRows"), board: boardName, ids: rowIds.min(1), archived: z.boolean(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("duplicateRows"), board: boardName, ids: rowIds.min(1), ...demoIdentity }).strict(),
   z.object({ type: z.literal("deleteTasks"), ids: rowIds.min(1), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("deleteProjects"), ids: rowIds.min(1), taskIds: rowIds, ...demoIdentity }).strict(),
   z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("toggleSubtask"), taskId: id, subtaskId: id, ...demoIdentity }).strict(),

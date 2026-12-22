@@ -46,8 +46,9 @@ export async function postgresWorkspace(request: NextRequest) {
       if (!command) return scopedWorkspace(state, viewerId);
       const next = applyWorkspaceCommand(state, viewerId, command);
       validateFileCommand(state, command);
-      const saved = await saveWorkspace(db, state, next, command.type === "deleteTasks" ? command.ids : []);
-      if (command.type === "setBoardCell" || command.type === "setBoardColumns" || command.type === "deleteTasks") {
+      const saved = await saveWorkspace(db, state, next, command);
+      if (command.type === "setBoardCell" || command.type === "setBoardColumns" ||
+          command.type === "deleteTasks" || command.type === "deleteProjects") {
         await removeUnlinkedFiles(db, state, saved);
       }
       if (command.type === "revokeInvitation") {
