@@ -96,6 +96,9 @@ function WorkspaceApp() {
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({
     mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},
+    // Each edit returns the entire workspace. The query owns the current copy,
+    // so release superseded write results promptly during long editing sessions.
+    gcTime:5_000,
     onSuccess:async (result,command)=>{
       // A slower background read must not overwrite a successful write.
       await client.cancelQueries({queryKey:["workspace"],exact:true});

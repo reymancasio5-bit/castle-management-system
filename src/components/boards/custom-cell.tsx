@@ -93,13 +93,19 @@ export function CustomCell(props: Props) {
   if (Object.hasOwn(inputTypes, type)) return <InputCell {...props}/>;
   if (["status", "priority", "label"].includes(type)) {
     const options = column.options ?? columnOptions(type) ?? [];
-    const index = options.indexOf(value);
+    // A large import can repeat the same 100 choices in every cell. Populate
+    // long lists before the native picker opens, including keyboard navigation.
+    const lazy = type === "label" && options.length > 12;
+    const choices = lazy && !open ? [] : options;
     const color = labelColor(column,value);
     return <select {...control} className="bc-cell bc-label" title={value} style={labelStyle(color)}
+      onPointerDown={lazy ? () => setOpen(true) : undefined}
+      onFocus={lazy ? () => setOpen(true) : undefined}
+      onBlur={lazy ? () => setOpen(false) : undefined}
       value={value} onChange={event => onChange(event.target.value)}>
       <option value="" aria-label="None"> </option>
-      {value && index < 0 && <option>{value}</option>}
-      {options.map(option => <option key={option}>{option}</option>)}
+      {value && !choices.includes(value) && <option>{value}</option>}
+      {choices.map(option => <option key={option}>{option}</option>)}
     </select>;
   }
   if (["creation-log","last-updated","auto-number","item-id","formula"].includes(type)) {

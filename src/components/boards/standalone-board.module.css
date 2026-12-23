@@ -106,6 +106,12 @@
 .scroll { --name-width: 266px; --marker-width: 38px; --back: var(--bd-bg); padding-right: 10px }
 .scroll .group { margin: 3px 0 28px; width: max(100%, calc(var(--name-width) + var(--marker-width) + var(--fields))) }
 .scroll .group table { width: 100% }
+.window { position: relative; overflow-anchor: none }
+.window .group { position: absolute; margin: 0; animation: none }
+.window .group :global(.bd-grouphead) { height: var(--row-size); margin: 0 }
+.window .group :is(th,td) { height: var(--row-size) }
+.window .group :global(.bd-quickbtn) { height: calc(var(--row-size) - 1px); padding-block: 0 }
+.window .group tbody td.spacer { border: 0; pointer-events: none }
 .mark { width: var(--marker-width) }
 .name { width: var(--name-width) }
 .group thead th, .group tbody td { height: 35px; min-height: 35px }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, MessageCircle, Plus, Search } from "lucide-react";
 import { faArrowDownShortWide, faEyeSlash, faFilter, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, StandaloneBoard, StandaloneRow } from "@/lib/domain";
@@ -9,6 +9,7 @@ import { csvFromRows } from "../operations/metrics";
 import { CustomCell } from "./custom-cell";
 import { readList } from "./column-values";
 import { Summary } from "./cells";
+import { columnSlots, groupLayout, inView, rowHeight, rowSlots, useBoardWindow, type Slot } from "./board-window";
 import { accents, labelColor, type BoardRow } from "./types";
 import { Menu, Modal } from "./ui";
 import styles from "./standalone-board.module.css";
@@ -16,6 +17,7 @@ import styles from "./standalone-board.module.css";
 type Item = BoardRow & Pick<StandaloneRow, "groupId" | "updates">;
 type Group = {id: string; name: string; color: string; rows: Item[]};
 type Order = {column: string; desc: boolean};
+const ColumnSummary = memo(Summary);
 
 function display(row: Item, column: BoardColumn) {
   const value = row.values[column.id] ?? "";
@@ -138,10 +140,8 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
   const [sort, setSort] = useState<Order>();
   const [by, setBy] = useState("source");
   const [hidden, setHidden] = useState<string[]>([]);
-  // A unique value on every row can produce thousands of groups. Keep search,
-  // selection and exports on the full result while mounting tables in batches.
-  const groupBatch = Math.min(30, Math.max(4, Math.floor(780 / board.columns.length)));
-  const [groupLimit, setGroupLimit] = useState(groupBatch);
+  const query = search.trim().toLocaleLowerCase();
+  const match = filter.trim().toLocaleLowerCase();
   const [selected, setSelected] = useState(new Set<string>());
   const [form, setForm] = useState<{group:string; row?: Item}>();
   const [updates, setUpdates] = useState<Item>();
@@ -149,13 +149,17 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
   const rows = useMemo(() => board.rows.map(({id, cells, groupId, updates}): Item => ({
     id, name:cells.name, values:cells, groupId, updates, editable:true, createdAt:"", updatedAt:"",
   })), [board.rows]);
+  // Normalize once per search session. Keep the result in sync with the
+  // input so a subsequent edit or export never targets stale search results.
+  const searching = !!query;
+  const index = useMemo(() => searching
+    ? rows.map(row => Object.values(row.values).join("\u0000").toLocaleLowerCase())
+    : undefined, [rows, searching]);
   const groups = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    const match = filter.trim().toLocaleLowerCase();
     const filterColumn = board.columns.find(c => c.id === field)!;
-    const filtered = rows.filter(row =>
+    const filtered = rows.filter((row, i) =>
       (!match || display(row, filterColumn).toLocaleLowerCase().includes(match)) &&
-      (!query || Object.values(row.values).some(value => value.toLocaleLowerCase().includes(query))));
+      (!index || index[i].includes(query)));
     const order = board.columns.find(c => c.id === sort?.column);
     if (order) {
       const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -166,9 +170,9 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
       });
     }
     return groupItems(board, filtered, by);
-  }, [rows, board, search, field, filter, sort, by]);
-  const columns = board.columns.filter(c => !hidden.includes(c.id));
-  const matching = groups.flatMap(group => group.rows);
+  }, [rows, board, index, query, field, match, sort, by]);
+  const columns = useMemo(() => board.columns.filter(c => !hidden.includes(c.id)), [board.columns, hidden]);
+  const matching = useMemo(() => groups.flatMap(group => group.rows), [groups]);
   const chosen = matching.filter(row => selected.has(row.id));
   const options = board.columns.map(c => <option value={c.id} key={c.id}>{c.name}</option>);
   function check(items: Item[], checked: boolean) {
@@ -179,12 +183,22 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
     }
     setSelected(next);
   }
-  function edit(rowId: string, columnId: string, value: string) {
-    void mutate({type:"editBoardItem", boardId:board.id, rowId, columnId, value}).catch(() => {
-      // Remount the uncontrolled input with the last saved value on rejected edits.
-      setFailed(prev => ({key:rowId + columnId, attempt:prev.attempt + 1}));
-    });
-  }
+  const renderCell = useCallback((row: Item, column: BoardColumn) => {
+    const key = row.id + column.id;
+    const revision = failed.key === key ? failed.attempt : 0;
+    const value = row.values[column.id] ?? "";
+    function onChange(text: string) {
+      void mutate({type:"editBoardItem", boardId:board.id, rowId:row.id, columnId:column.id, value:text}).catch(() => {
+        // Remount the uncontrolled input with the last saved value on rejected edits.
+        setFailed(prev => ({key, attempt:prev.attempt + 1}));
+      });
+    }
+    if (column.type === "person-name") {
+      return <PeopleNames label={column.name} key={revision} value={value} onChange={onChange}/>;
+    }
+    return <CustomCell column={column} key={revision} columns={board.columns} row={row} rows={rows}
+      related={[]} value={value} readOnly={false} onChange={onChange}/>;
+  }, [board.id, board.columns, rows, failed, mutate]);
   return <>
     <div className={styles.tools}>
       <button className="bd-primary" onClick={() => setForm({group:board.groups[0]?.id ?? ""})}><Plus size={15}/>New item</button>
@@ -211,7 +225,7 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
         </label>)}
       </>}</Menu>
       <Menu label="Group by" icon={faLayerGroup} active={by !== "source"}>{close => <div className={styles.settings}>
-        <label>Group items by<select value={by} onChange={e => {setBy(e.target.value); setGroupLimit(groupBatch); close();}}>
+        <label>Group items by<select value={by} onChange={e => {setBy(e.target.value); close();}}>
           <option value="source">Original groups</option><option value="none">No grouping</option>{options}
         </select></label>
       </div>}</Menu>
@@ -220,52 +234,84 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
         <Download size={15}/>{chosen.length ? "Export selected (" + chosen.length + ")" : "Export CSV"}
       </button>
     </div>
-    <div className={"bd-scroll " + styles.scroll} tabIndex={0} aria-label="Board table" role="region">
-      {!matching.length && <div className={styles.none}>No matching items
-        <button className="bd-tool" onClick={() => {setFilter(""); setSearch("");}}>Clear search and filter</button>
-      </div>}
-      {groups.slice(0, groupLimit).map(group => <TableGroup key={by + ":" + group.id} group={group} columns={columns} sort={sort} onSort={setSort}
-        selected={selected} check={check} onRename={row => setForm({group:"",row})} onUpdates={setUpdates}
-        onAdd={by === "source" ? () => setForm({group:group.id}) : undefined} renderCell={(row, column) => {
-          const revision = failed.key === row.id + column.id ? failed.attempt : 0;
-          const value = row.values[column.id] ?? "";
-          const onChange = (text: string) => edit(row.id, column.id, text);
-          if (column.type === "person-name") {
-            return <PeopleNames label={column.name} key={revision} value={value} onChange={onChange}/>;
-          }
-          return <CustomCell column={column} key={revision} columns={board.columns} row={row} rows={rows}
-            related={[]} value={value} readOnly={false} onChange={onChange}/>;
-        }}/>)}
-      {groups.length > groupLimit && <button className="bd-addgroup" onClick={() => setGroupLimit(groupLimit + groupBatch)}>
-        Show more groups ({groups.length - groupLimit} remaining)
-      </button>}
-    </div>
+    <BoardTables key={by} groups={groups} columns={columns} sort={sort} onSort={setSort}
+      windowed={board.rows.length * board.columns.length > 800 || board.columns.length > 40 || groups.length > 30}
+      query={query} filter={match} field={field} clear={() => {setFilter(""); setSearch("");}}
+      selected={selected} check={check} onRename={row => setForm({group:"",row})} onUpdates={setUpdates}
+      onAdd={by === "source" ? group => setForm({group}) : undefined} renderCell={renderCell}/>
     {form && <ItemForm board={board} initial={form.group} row={form.row} onClose={() => setForm(undefined)}/>}
     {updates && <ItemUpdates row={updates} onClose={() => setUpdates(undefined)}/>}
   </>;
 }
 
-function TableGroup({group, columns, sort, onSort, selected, check, onRename, onUpdates, onAdd, renderCell}: {
-  group: Group; columns: BoardColumn[]; sort?: Order; onSort: (order?: Order) => void;
+type TableProps = {
+  columns: BoardColumn[]; sort?: Order; onSort: (order?: Order) => void;
   selected: Set<string>; check: (rows: Item[], checked: boolean) => void;
-  onRename: (row: Item) => void; onUpdates: (row: Item) => void; onAdd?: () => void;
+  onRename: (row: Item) => void; onUpdates: (row: Item) => void; onAdd?: (id:string) => void;
   renderCell: (row: Item, column: BoardColumn) => React.ReactNode;
+};
+
+function BoardTables({groups, windowed, query, filter, field, clear, ...props}: TableProps & {
+  groups:Group[]; windowed:boolean; query:string; filter:string; field:string; clear:()=>void;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
-  const batch = Math.min(40, Math.max(5, Math.floor(2400 / columns.length)));
-  const [limit, setLimit] = useState(batch);
+  const {ref, view} = useBoardWindow(windowed);
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const fields = useMemo(() => props.columns.slice(1), [props.columns]);
+  const {left, width, column} = view ?? {};
+  const slots = useMemo(() => columnSlots(fields, left, width, column),
+    [fields, left, width, column]);
+  const add = !!props.onAdd;
+  const layout = useMemo(() => groupLayout(groups, collapsed, add, !!fields.length), [groups, collapsed, add, fields.length]);
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.scrollTop = 0;
+  }, [ref, query, filter, field, props.sort]);
+  function toggle(id:string) {
+    setCollapsed(previous => {
+      const next = new Set(previous);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+  return <div className={"bd-scroll " + styles.scroll} ref={ref} tabIndex={0} aria-label="Board table" role="region">
+    {!groups.length && <div className={styles.none}>No matching items
+      <button className="bd-tool" onClick={clear}>Clear search and filter</button>
+    </div>}
+    <div className={view ? styles.window : undefined}
+      style={view ? {height:layout.height, "--row-size":rowHeight + "px"} as CSSProperties : undefined}>
+      {layout.sections.filter(section => inView(section,view)).map(({group, top, closed}) =>
+        <TableGroup {...props} key={group.id} group={group} fields={fields} slots={slots}
+          top={top} view={view} collapsed={closed} toggle={toggle}/>)}
+    </div>
+  </div>;
+}
+
+const ItemCells = memo(function ItemCells({row, slots, renderCell}: {
+  row:Item; slots:Slot<BoardColumn>[]; renderCell:TableProps["renderCell"];
+}) {
+  return slots.map(slot => "gap" in slot
+    ? <td aria-hidden key={"gap-"+slot.index} colSpan={slot.gap}/>
+    : <td data-field={slot.item.id} key={slot.item.id}>{renderCell(row,slot.item)}</td>);
+});
+
+function TableGroup({group, columns, sort, onSort, selected, check, onRename, onUpdates, onAdd, renderCell,
+  fields, slots, top, view, collapsed, toggle}: TableProps & {
+  group:Group; fields:BoardColumn[]; slots:Slot<BoardColumn>[]; top:number;
+  view:ReturnType<typeof useBoardWindow>["view"]; collapsed:boolean; toggle:(id:string)=>void;
+}) {
+  const [limit, setLimit] = useState(40);
   const {rows} = group;
-  const count = rows.filter(r => selected.has(r.id)).length;
-  const fields = columns.slice(1);
+  const count = useMemo(() => rows.filter(r => selected.has(r.id)).length, [rows, selected]);
   const width = fields.reduce((sum,c) => sum + c.width, 0);
-  return <section className={"bd-group " + styles.group} style={{"--group":group.color, "--fields":width + "px"} as CSSProperties}>
+  const visible = rowSlots(view ? rows : rows.slice(0,limit), top, view);
+  return <section data-group={group.id} className={"bd-group " + styles.group}
+    style={{"--group":group.color, "--fields":width + "px", top:view ? top : undefined} as CSSProperties}>
     <div className="bd-grouphead">
-      <button aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)} title={group.name}>
+      <button aria-expanded={!collapsed} onClick={() => toggle(group.id)} title={group.name}>
         {collapsed ? <ChevronRight size={16}/> : <ChevronDown size={16}/>}<span>{group.name}</span>
       </button>
       <small>{rows.length} {rows.length === 1 ? "item" : "items"}</small>
     </div>
-    {!collapsed && <table aria-label={group.name}>
+    {!collapsed && <table aria-label={group.name} aria-rowcount={rows.length + 1 + Number(!!onAdd) + Number(!!fields.length)}>
       <colgroup><col className={styles.mark}/><col className={styles.name}/>
         {fields.map(c => <col key={c.id} style={{width:c.width}}/>)}
       </colgroup>
@@ -273,9 +319,11 @@ function TableGroup({group, columns, sort, onSort, selected, check, onRename, on
         <th className="bd-marker"><input type="checkbox" aria-label={"Select " + group.name}
           checked={count === rows.length} ref={el => {if (el) el.indeterminate = count > 0 && count < rows.length;}}
           onChange={e => check(rows, e.target.checked)}/></th>
-        {columns.map(c => {
+        {[{item:columns[0],index:-1}, ...slots].map(slot => {
+          if ("gap" in slot) return <th aria-hidden key={"gap-"+slot.index} colSpan={slot.gap}/>;
+          const c = slot.item;
           const active = sort?.column === c.id;
-          return <th key={c.id} scope="col" aria-sort={active ? sort.desc ? "descending" : "ascending" : "none"}>
+          return <th data-field={c.id} key={c.id} scope="col" aria-sort={active ? sort.desc ? "descending" : "ascending" : "none"}>
             <button title={"Sort by " + c.name} onClick={() => onSort(active && sort.desc ? undefined : {column:c.id, desc:active})}>
               {c.name}{active && (sort.desc ? <ArrowDown size={13}/> : <ArrowUp size={13}/>)}
             </button>
@@ -283,32 +331,40 @@ function TableGroup({group, columns, sort, onSort, selected, check, onRename, on
         })}
       </tr></thead>
       <tbody>
-        {rows.slice(0,limit).map(row => <tr key={row.id} className={selected.has(row.id) ? "bd-selected" : undefined}>
-          <td className="bd-marker"><input type="checkbox" aria-label={"Select " + row.name} checked={selected.has(row.id)}
-            onChange={e => check([row], e.target.checked)}/></td>
-          <td><div className="bd-namecell">
-            <button className="bd-item-name" title={row.name} onClick={() => onRename(row)}>{row.name}</button>
-            <button className="bd-updates" aria-label={"Updates for " + row.name} onClick={() => onUpdates(row)}>
-              <MessageCircle size={16}/>{!!row.updates?.length && <span>{row.updates.length}</span>}
-            </button>
-          </div></td>
-          {fields.map(c => <td key={c.id}>{renderCell(row,c)}</td>)}
-        </tr>)}
-        {limit < rows.length && <tr className="bd-addrow">
+        {visible.map(slot => {
+          if ("gap" in slot) return <tr key={"gap-"+slot.index} aria-hidden>
+            <td colSpan={columns.length+1} className={styles.spacer} style={{height:slot.gap * rowHeight}}/>
+          </tr>;
+          const row = slot.item;
+          return <tr data-item={row.id} aria-rowindex={slot.index+2} key={row.id} className={selected.has(row.id) ? "bd-selected" : undefined}>
+            <td className="bd-marker"><input type="checkbox" aria-label={"Select " + row.name} checked={selected.has(row.id)}
+              onChange={e => check([row], e.target.checked)}/></td>
+            <td><div className="bd-namecell">
+              <button className="bd-item-name" title={row.name} onClick={() => onRename(row)}>{row.name}</button>
+              <button className="bd-updates" aria-label={"Updates for " + row.name} onClick={() => onUpdates(row)}>
+                <MessageCircle size={16}/>{!!row.updates?.length && <span>{row.updates.length}</span>}
+              </button>
+            </div></td>
+            <ItemCells row={row} slots={slots} renderCell={renderCell}/>
+          </tr>;
+        })}
+        {!view && limit < rows.length && <tr className="bd-addrow">
           <td className="bd-marker"/><td colSpan={columns.length}>
-            <button className="bd-quickbtn" aria-label="Show more items" onClick={() => setLimit(limit + batch)}>
+            <button className="bd-quickbtn" aria-label="Show more items" onClick={() => setLimit(limit + 40)}>
               Show more items ({rows.length - limit} remaining)
             </button>
           </td>
         </tr>}
         {onAdd && <tr className="bd-addrow">
           <td className="bd-marker"/><td colSpan={columns.length}>
-            <button className="bd-quickbtn" onClick={onAdd}>＋ Add item</button>
+            <button className="bd-quickbtn" onClick={() => onAdd(group.id)}>＋ Add item</button>
           </td>
         </tr>}
       </tbody>
       {!!fields.length && <tfoot><tr>
-        <td colSpan={2}/>{fields.map(c => <td key={c.id}><Summary column={c} rows={rows}/></td>)}
+        <td colSpan={2}/>{slots.map(slot => "gap" in slot
+          ? <td aria-hidden key={"gap-"+slot.index} colSpan={slot.gap}/>
+          : <td key={slot.item.id}><ColumnSummary column={slot.item} rows={rows}/></td>)}
       </tr></tfoot>}
     </table>}
   </section>;
