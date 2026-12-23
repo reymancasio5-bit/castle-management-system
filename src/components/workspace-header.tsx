@@ -84,7 +84,7 @@ function ProfileMenu() {
       <div className="profile-links">
         <div role="group" aria-label="Account">
           <h2>Account</h2>
-          <button ref={firstAction} onClick={() => {closeMenu(); setPanel("profile");}}><UserRound/>My profile</button>
+          <button ref={firstAction} onClick={() => {closeMenu(); setPanel("profile");}}><UserRound/>My Profile</button>
           <button onClick={() => go("settings")}><Settings/>Settings</button>
           <button onClick={() => openSettings("notifications")}><BellRing/>Notifications</button>
           <SignOutButton/>
@@ -92,14 +92,14 @@ function ProfileMenu() {
         <div role="group" aria-label="Workspace">
           <h2>Workspace</h2>
           {hasPage(employee, "team") && <button onClick={() => go("team")}><Users/>Team</button>}
-          {role === "Administrator" && <button onClick={() => go("access")}><UserPlus/>User access</button>}
+          {role === "Administrator" && <button onClick={() => go("access")}><UserPlus/>User Access</button>}
           {hasPage(employee, "discussions") && <button onClick={() => go("discussions")}><MessagesSquare/>Discussions</button>}
           <button onClick={() => openSettings("integrations")}><Cable/>Integrations</button>
         </div>
       </div>
       <div className="profile-options">
         <div><span>Theme</span><ThemePicker/></div>
-        {demoRoleSwitch && <label className="role-switch">Demo role
+        {demoRoleSwitch && <label className="role-switch">Demo Role
           <select value={role} onChange={event => {closeMenu(); setRole(event.target.value as typeof role);}}>
             {roles.filter(item => workspace.employees.some(p => p.role === item && isActiveMember(p)))
               .map(item => <option key={item}>{item}</option>)}

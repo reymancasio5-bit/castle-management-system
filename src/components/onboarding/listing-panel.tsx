@@ -62,13 +62,13 @@ function Routing({ input, change, people }: { input: ListingInput; change: Chang
       </span>
     </label>
     <label className={s.field}>
-      Assigned to
+      Assigned To
       <span className={s.person}>
         {member ? <i aria-hidden="true" style={{ background: member.color }}>{member.initials}</i> : <UserRound size={16}/>}
         <select name="assigneeId" aria-label="Assigned to" value={input.assigneeId}
           onChange={event => change({ assigneeId: event.target.value })}>
           <option value="">Unassigned</option>
-          {!member && input.assigneeId && <option value={input.assigneeId} disabled>Former member</option>}
+          {!member && input.assigneeId && <option value={input.assigneeId} disabled>Former Member</option>}
           {people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
         </select>
       </span>
@@ -80,7 +80,7 @@ function Checklist({ input, change, locked }: { input: ListingInput; change: Cha
   const count = input.checklist.length;
   return <section className={s.section} data-complete={count === checklist.length}>
     <div className={s.row}>
-      <h3>Launch checklist</h3>
+      <h3>Launch Checklist</h3>
       <span className={s.count}>{count} / {checklist.length} complete</span>
     </div>
     <progress aria-label="Launch checklist progress" value={count} max={checklist.length}/>
@@ -108,17 +108,17 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
     <div className={s.body}>
       <fieldset disabled={busy}>
         <section className={s.section}>
-          <label className={s.field}>Listing name
+          <label className={s.field}>Listing Name
             <input required {...text("name")} placeholder="e.g. Cedar House"/>
           </label>
-          <label className={s.field}>Property address
+          <label className={s.field}>Property Address
             <input required {...text("address", 320)} placeholder="Street, unit, city, postal code"/>
           </label>
           <Routing input={input} change={change} people={people}/>
         </section>
         <section className={s.section}>
-          <h3>Primary contact</h3>
-          <label className={s.field}>Contact name
+          <h3>Primary Contact</h3>
+          <label className={s.field}>Contact Name
             <input {...text("contactName")} placeholder="Owner or property manager"/>
           </label>
           <div className={s.pair}>
@@ -131,12 +131,12 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
           <AttachmentPicker pending={files} choose={setFiles} disabled={busy}/>
         </section>
         <section className={s.section}>
-          <h3>Onboarding plan</h3>
+          <h3>Onboarding Plan</h3>
           <div className={s.pair}>
-            <label className={s.field}>Follow-up date<input type="date" {...text("followUp")}/></label>
-            <label className={s.field}>Target launch<input type="date" {...text("targetDate")}/></label>
+            <label className={s.field}>Follow-up Date<input type="date" {...text("followUp")}/></label>
+            <label className={s.field}>Target Launch<input type="date" {...text("targetDate")}/></label>
           </div>
-          <label className={s.field}>Next step
+          <label className={s.field}>Next Step
             <textarea rows={2} {...text("nextStep", 1000)} placeholder="What should the team do next?"/>
           </label>
           <label className={s.field}>Blocker
@@ -144,8 +144,8 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
           </label>
         </section>
         <section className={s.section}>
-          <h3>Property details</h3>
-          <label className={s.field}>Property type
+          <h3>Property Details</h3>
+          <label className={s.field}>Property Type
             <select name="propertyType" value={input.propertyType}
               onChange={event => change({ propertyType: event.target.value as ListingInput["propertyType"] })}>
               {propertyTypes.map(kind => <option key={kind}>{kind}</option>)}
@@ -160,7 +160,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
             </label>)}
           </div>
           <fieldset className={s.channels}>
-            <legend>Booking channels</legend>
+            <legend>Booking Channels</legend>
             {channels.map(channel => <label key={channel}>
               <input type="checkbox" name="channels" value={channel} checked={input.channels.includes(channel)}
                 onChange={() => change({ channels: toggle(input.channels, channel) })}/>
@@ -177,7 +177,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
     <footer className={s.actions}>
       <button type="button" className={s.button} disabled={busy} onClick={cancel}>Cancel</button>
       <button type="submit" className={s.primary} disabled={busy || stale}>
-        {busy ? "Saving…" : creating ? "Create listing" : "Save changes"}
+        {busy ? "Saving…" : creating ? "Create Listing" : "Save Changes"}
       </button>
     </footer>
   </form>;
@@ -198,15 +198,15 @@ function ListingDetails({ listing, people, change, confirmArchive }: {
           <div className={s.pair}>
             <div><span><Clock3 size={14}/> Follow-up</span>
               <strong className={overdue ? s.overdue : undefined}>
-                {followUp === today ? "Today" : followUp ? formatDay(followUp) : "Not scheduled"}
+                {followUp === today ? "Today" : followUp ? formatDay(followUp) : "Not Scheduled"}
                 {overdue && " · Overdue"}
               </strong>
             </div>
-            <div><span><CalendarDays size={14}/> Target launch</span>
-              <strong>{targetDate ? formatDay(targetDate) : "Not scheduled"}</strong>
+            <div><span><CalendarDays size={14}/> Target Launch</span>
+              <strong>{targetDate ? formatDay(targetDate) : "Not Scheduled"}</strong>
             </div>
           </div>
-          <div><span>Next step</span><p>{listing.nextStep || "No next step recorded."}</p></div>
+          <div><span>Next Step</span><p>{listing.nextStep || "No next step recorded."}</p></div>
           {listing.blocker && <div className={s.blocker}>
             <span><CircleAlert size={14}/> Blocker</span><p>{listing.blocker}</p>
           </div>}
@@ -215,14 +215,14 @@ function ListingDetails({ listing, people, change, confirmArchive }: {
       <Checklist input={listing} change={change} locked={stage === "Live" && !archived}/>
     </fieldset>
     <section className={s.section}>
-      <h3>Primary contact</h3>
+      <h3>Primary Contact</h3>
       {contactName && <strong>{contactName}</strong>}
       {contactEmail && <a href={"mailto:" + contactEmail}><Mail size={15}/>{contactEmail}</a>}
       {contactPhone && (phone ? <a href={"tel:" + phone}><Phone size={15}/>{contactPhone}</a> : <p>{contactPhone}</p>)}
       {!(contactName || contactPhone || contactEmail) && <p className={s.hint}>No contact recorded.</p>}
     </section>
     <section className={s.section}>
-      <h3>Property details</h3>
+      <h3>Property Details</h3>
       <div className={s.facts}>
         <span><House size={15}/>{listing.propertyType}</span>
         {listing.bedrooms !== null && <span><BedDouble size={15}/>{listing.bedrooms} {listing.bedrooms === 1 ? "bedroom" : "bedrooms"}</span>}
@@ -231,13 +231,13 @@ function ListingDetails({ listing, people, change, confirmArchive }: {
       </div>
       {!!listing.channels.length && <p>{listing.channels.join(" · ")}</p>}
       {/^https?:\/\//i.test(listing.listingUrl) && <a href={listing.listingUrl} target="_blank" rel="noopener noreferrer">
-        Open listing <ArrowUpRight size={16}/>
+        Open Listing <ArrowUpRight size={16}/>
       </a>}
     </section>
     <div className={s.row}>
       <small className={s.hint}>Added {new Date(listing.createdAt).toLocaleDateString()}</small>
       <button type="button" className={s.button} onClick={confirmArchive}>
-        {archived ? <><ArchiveRestore size={15}/> Restore listing</> : <><Archive size={15}/> Archive listing</>}
+        {archived ? <><ArchiveRestore size={15}/> Restore Listing</> : <><Archive size={15}/> Archive Listing</>}
       </button>
     </div>
   </>;
@@ -247,7 +247,7 @@ const eventIcons = { Activity, Note: MessageSquare, Email: Mail, Call: Phone, Me
 
 function Timeline({ events, moreEvents, load }: Pick<PanelProps, "events" | "moreEvents"> & { load: () => void }) {
   return <section className={s.section}>
-    <h3>Activity history</h3>
+    <h3>Activity History</h3>
     <ol className={s.timeline}>
       {events.map(event => {
         const Icon = eventIcons[event.kind];
@@ -268,7 +268,7 @@ function Timeline({ events, moreEvents, load }: Pick<PanelProps, "events" | "mor
       })}
     </ol>
     {!events.length && <p className={s.hint}>No activity recorded yet.</p>}
-    {moreEvents && <button type="button" className={s.button} onClick={load}>Load earlier activity</button>}
+    {moreEvents && <button type="button" className={s.button} onClick={load}>Load Earlier Activity</button>}
   </section>;
 }
 
@@ -398,8 +398,8 @@ export function ListingPanel({
           {quickEdit && <small role="status">Saving…</small>}
         </div>
         <DialogTitle className={loading ? s.titlePlaceholder : undefined}>
-          {loading ? "Loading listing…" : loadError ? "Unable to open listing" :
-            draft ? listing ? "Edit listing" : "New listing" : listing?.name}
+          {loading ? "Loading listing…" : loadError ? "Unable To Open Listing" :
+            draft ? listing ? "Edit Listing" : "New Listing" : listing?.name}
         </DialogTitle>
         <DialogDescription className={loading ? s.addressPlaceholder : undefined} role={loadError ? "alert" : undefined}>
           {loading ? "Retrieving the latest property details." : loadError ||
@@ -408,7 +408,7 @@ export function ListingPanel({
         </DialogDescription>
       </header>
       {loading ? <LoadingListing/> : loadError ? <div className={s.body}>
-        <button type="button" className={s.primary} data-retry onClick={onRetry}>Try again</button>
+        <button type="button" className={s.primary} data-retry onClick={onRetry}>Try Again</button>
       </div> : <>
       {!draft && listing && <div className={s.nav}>
         <button type="button" aria-pressed={view === "onboarding"} onClick={() => { setView("onboarding"); setError(""); }} disabled={busy}>
@@ -424,11 +424,11 @@ export function ListingPanel({
         </button>
         {!listing.archived && <button type="button" className={s.button} disabled={busy} aria-label="Edit listing"
           onClick={() => { setError(""); setDraft(draftFor(listing, employee.id)); }}>
-          <Pencil size={14}/><span>Edit listing</span>
+          <Pencil size={14}/><span>Edit Listing</span>
         </button>}
       </div>}
       {stale ? <div className={s.alert} role="alert">This listing changed while you were editing.
-        <button type="button" onClick={() => requestExit("reload")}>Reload latest</button>
+        <button type="button" onClick={() => requestExit("reload")}>Reload Latest</button>
       </div> : error && !archive && <div className={s.alert} role="alert">{error}</div>}
       {draft ? <Editor input={draft.input} files={draft.files} setFiles={next => {
         setError("");
@@ -468,7 +468,7 @@ export function ListingPanel({
                 <div className={s.row}>
                   <small className={s.hint}>{listing.archived ? "Restore this listing to log activity." : note.length.toLocaleString() + " / 4,000"}</small>
                   <button type="submit" className={s.primary} disabled={!note.trim() || listing.archived}>
-                    <Check size={15}/>{kind === "Note" ? "Add note" : "Log " + kind.toLowerCase()}
+                    <Check size={15}/>{kind === "Note" ? "Add Note" : "Log " + kind}
                   </button>
                 </div>
               </form>}
@@ -495,14 +495,14 @@ export function ListingPanel({
             : archive && error && <div role="alert" className={s.alert}>{error}</div>}
           <div className={s.actions}>
             <button type="button" disabled={busy} className={s.button} onClick={() => { setConfirm(null); setError(""); }}>
-              {archive ? "Cancel" : "Keep editing"}
+              {archive ? "Cancel" : "Keep Editing"}
             </button>
             <button type="button" disabled={busy || !!staleArchive} className={s.primary}
               onClick={() => typeof confirm === "object" ? void run(async () => {
                 await onArchive();
                 exit("close");
               }) : exit(confirm)}>
-              {archive ? restoring ? "Confirm restore" : "Confirm archive" : "Discard changes"}
+              {archive ? restoring ? "Confirm Restore" : "Confirm Archive" : "Discard Changes"}
             </button>
           </div>
         </DialogContent>

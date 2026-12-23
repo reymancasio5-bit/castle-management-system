@@ -27,25 +27,25 @@ test("the top-right avatar opens the signed-in profile and links to editing", as
   const menu = await openProfileMenu(page);
   await expectTopRightMenu(page, menu);
   await expect(menu.locator(".profile-heading")).toContainText("Arfey Li");
-  await expect(menu.getByRole("combobox", { name: "Demo role" })).toHaveValue("Administrator");
-  await expect(menu.getByRole("button", { name: "User access" })).toBeVisible();
-  await expect(menu.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(menu.getByRole("combobox", { name: "Demo Role" })).toHaveValue("Administrator");
+  await expect(menu.getByRole("button", { name: "User Access" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Sign Out" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("profile-light.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(avatar).toBeFocused();
   await avatar.press("Enter");
   await expect(menu).toBeVisible();
-  await page.getByRole("heading", { name: "Organization overview" }).click({ position: { x: 8, y: 10 } });
+  await page.getByRole("heading", { name: "Organization Overview" }).click({ position: { x: 8, y: 10 } });
   await expect(menu).toBeHidden();
   await expect(avatar).toHaveAttribute("aria-expanded", "false");
   await avatar.click();
-  await menu.getByRole("button", { name: "My profile", exact: true }).click();
+  await menu.getByRole("button", { name: "My Profile", exact: true }).click();
   await expect(menu).toBeHidden();
   const profile = page.getByRole("dialog", { name: "Arfey Li" });
-  await profile.getByRole("button", { name: "Edit profile" }).click();
+  await profile.getByRole("button", { name: "Edit Profile" }).click();
   await expect(profile).toBeHidden();
-  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Arfey Li");
+  await expect(page.getByLabel("Display Name", { exact: true })).toHaveValue("Arfey Li");
 });
 
 test("the board profile menu follows the current theme and opens notification settings", async ({ page }, info) => {
@@ -64,14 +64,14 @@ test("the board profile menu follows the current theme and opens notification se
   await menu.getByRole("button", { name: "Notifications", exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(page).toHaveURL(/#castle\/settings\/notifications$/);
-  await expect(page.getByRole("heading", { name: "Notification preferences" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notification Preferences" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("an old portfolio bookmark opens the Castle overview", async ({ page }) => {
   await page.goto("/#portfolio/projects");
   await expect(page).toHaveURL(/#castle\/dashboard$/);
-  await expect(page.getByRole("heading", {name:"Organization overview"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Organization Overview"})).toBeVisible();
   await expect(page.getByRole("button", {name:"Overview", exact:true})).toHaveAttribute("aria-current", "page");
   await expect(page.getByText(/BrewedOps portfolio/i)).toHaveCount(0);
 });
@@ -85,7 +85,7 @@ for (const theme of ["Light","Dark"]) {
     await picker.getByRole("button",{name:theme,exact:true}).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme",theme.toLowerCase());
     await sidebar.getByRole("button",{name:"Overview",exact:true}).click();
-    await expect(page.getByRole("heading",{name:"Organization overview"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
     await expect(sidebar.getByRole("button",{name:/^(Light|Dark|Sign out|Settings)$/})).toHaveCount(0);
     await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
     const layout=()=>sidebar.evaluate(panel=>({
@@ -193,7 +193,7 @@ test("mobile navigation opens Projects and the profile menu opens Settings",asyn
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/");
-  await expect(page.getByRole("heading",{name:"Organization overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
   await expect(page.getByRole("separator",{name:"Resize navigation"})).toBeHidden();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.getByRole("button",{name:"Open navigation"}).click();
@@ -216,19 +216,19 @@ test("mobile navigation opens Projects and the profile menu opens Settings",asyn
   await menu.getByRole("button",{name:"Settings",exact:true}).click();
   await expect(menu).toBeHidden();
   await expect(page).toHaveURL(/#castle\/settings$/);
-  await expect(page.getByRole("heading",{name:"Workspace settings"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Workspace Settings"})).toBeVisible();
 });
 
 test("a restricted employee opens their overview for management URLs",async({page})=>{
   await page.goto("/#castle/team");
   await selectDemoRole(page,"Employee");
-  await expect(page.getByRole("heading",{name:"My overview"})).toBeVisible();
-  await expect(page.getByRole("button",{name:"User access",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"User Access",exact:true})).toHaveCount(0);
   const menu=await openProfileMenu(page);
   await expect(menu.locator(".profile-heading")).toContainText("Joey");
-  await expect(menu.getByRole("button",{name:/^(Team|User access|Organization)$/})).toHaveCount(0);
+  await expect(menu.getByRole("button",{name:/^(Team|User Access|Organization)$/})).toHaveCount(0);
   await expect(menu.getByRole("button",{name:"Settings",exact:true})).toBeVisible();
   await page.keyboard.press("Escape");
   await page.goto("/#castle/reports");
-  await expect(page.getByRole("heading",{name:"My overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
 });

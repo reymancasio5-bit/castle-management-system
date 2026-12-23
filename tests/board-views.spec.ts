@@ -52,7 +52,7 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
     await expect(page.getByRole("heading",{name:screen === "work" ? "Tasks" : "Projects",level:1})).toBeVisible();
     const names = page.locator(".bd-item-name");
     await expect(names.first()).toBeVisible();
-    await page.getByRole("button",{name:"Board menu"}).click();
+    await page.getByRole("button",{name:"Board Menu"}).click();
     await expect(page.getByRole("button",{name:/^Import\b/})).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.locator(".bd-tabs")).not.toContainText("Intake");
@@ -61,10 +61,10 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
   const tasks = await readWork("work");
   const projects = await readWork("projects");
   await page.goto("/#castle/board");
-  const dialog = page.getByRole("dialog",{name:"Import CSV or Excel"});
+  const dialog = page.getByRole("dialog",{name:"Import CSV Or Excel"});
   const upload = async () => {
     await page.getByRole("button",{name:"Import",exact:true}).click();
-    await dialog.getByLabel("Excel or CSV file").setInputFiles({
+    await dialog.getByLabel("Excel Or CSV File").setInputFiles({
       name: "assignments.csv", mimeType: "text/csv",
       buffer: Buffer.from([
         "Section,Title,Assignee,Project,Due date,Hours",
@@ -73,9 +73,9 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
         "New,Inspection,External reviewer,,2027-04-20,TBD",
       ].join("\n")),
     });
-    await dialog.getByLabel("Board name").fill("Intake");
+    await dialog.getByLabel("Board Name").fill("Intake");
   };
-  const confirm = dialog.getByRole("button",{name:"Import board"});
+  const confirm = dialog.getByRole("button",{name:"Import Board"});
   await upload();
   await dialog.getByRole("button",{name:"Cancel"}).click();
   await expect(page.getByRole("link",{name:"Intake",exact:true})).toHaveCount(0);
@@ -85,7 +85,7 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel("Map Hours").selectOption("new:text");
   await expect(dialog.getByRole("table").getByText("Invoice, round 2")).toBeVisible();
-  await dialog.getByLabel("Share with workspace").check();
+  await dialog.getByLabel("Share With Workspace").check();
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   await page.reload();

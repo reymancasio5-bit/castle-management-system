@@ -89,7 +89,7 @@ export function Avatar({ person }: { person: Employee | undefined }) {
 
 export function TaskRows({ tasks }: { tasks: Task[] }) {
   const { workspace, openTask } = useCastle();
-  if (!tasks.length) return <Empty title="No tasks to show"/>;
+  if (!tasks.length) return <Empty title="No Tasks To Show"/>;
   const projects = projectLabels(workspace.projects);
   return <div className="cw-task-rows">{tasks.map(task => <button key={task.id} type="button" className="cw-task-row" onClick={() => openTask(task.id)}>
     <span className="cw-task-text"><strong>{task.title}</strong><small>{projects.get(task.projectId)}</small></span><span className="cw-row-meta"><Status value={task.status}/><span className={isOverdue(task) ? "cw-overdue" : ""}>{task.status === "Done" && task.completedAt ? "Completed " + formatDay(task.completedAt) : "Due " + formatDay(task.dueDate)}</span></span><ArrowUpRight size={16}/>

@@ -93,7 +93,7 @@ export function CellEditor(props: Props) {
     </header>
     <p>{props.row.name}</p>
     <form onSubmit={save}>
-      {!!locations.length && <label>{type === "country" ? "Country or territory" : "Time zone"}
+      {!!locations.length && <label>{type === "country" ? "Country Or Territory" : "Time Zone"}
         <select name="location" required defaultValue={value}>
           <option value="">Choose…</option>
           {locations.map(item => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}
@@ -115,18 +115,18 @@ export function CellEditor(props: Props) {
         </div>
       </>}
       {type === "timeline" && <div className="bc-range">
-        <label>Start date<input type="date" required name="from" defaultValue={start}/></label>
-        <label>End date<input type="date" required name="to" defaultValue={end}/></label>
+        <label>Start Date<input type="date" required name="from" defaultValue={start}/></label>
+        <label>End Date<input type="date" required name="to" defaultValue={end}/></label>
       </div>}
       {type === "link" && <>
         <label>Address<input required type="url" name="url" defaultValue={selected[0]} placeholder="https://example.com" maxLength={8000}/></label>
-        <label>Display text<input name="title" defaultValue={selected[1]} maxLength={255}/></label>
+        <label>Display Text<input name="title" defaultValue={selected[1]} maxLength={255}/></label>
       </>}
       {type === "mirror" && <>
         <label>Source
           <select name="source" required defaultValue={selected[0] ?? connections.at(-1)?.id ?? ""}>
-            <option value="">Select a source</option>
-            {connections.length > 0 && <optgroup label="Connect boards columns">
+            <option value="">Select A Source</option>
+            {connections.length > 0 && <optgroup label="Connect Boards Columns">
               {connections.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
             </optgroup>}
             <optgroup label={props.row.task ? "Projects" : "Tasks"}>

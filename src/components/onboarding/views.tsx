@@ -53,8 +53,8 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
   return <div className={s.surface}>
     <table className={s.table} aria-label="Onboarding listings">
       <thead><tr>
-        <th>Listing</th><th>Stage</th><th>Assigned to</th><th>Checklist</th>
-        <th>Follow-up</th><th>Target launch</th><th className={s.contact}>Primary contact</th><th aria-label="Open"/>
+        <th>Listing</th><th>Stage</th><th>Assigned To</th><th>Checklist</th>
+        <th>Follow-up</th><th>Target Launch</th><th className={s.contact}>Primary Contact</th><th aria-label="Open"/>
       </tr></thead>
       <tbody>{data.listings.map(item => <tr key={item.id} onClick={() => open(item.id)}>
         <td><button className={s.property} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
@@ -68,7 +68,7 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
         <td><Assignee person={people.get(item.assigneeId)}/></td>
         <td><Progress item={item}/></td>
         <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>
-        <td><span className={s.mobileLabel}>Target launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
+        <td><span className={s.mobileLabel}>Target Launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
         <td className={s.contact}><span className={s.lines}>
           <span title={item.contactName}>{item.contactName || "—"}</span>
           <small title={item.contactEmail || item.contactPhone}>{item.contactEmail || item.contactPhone}</small>
@@ -133,8 +133,8 @@ export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
             {item.stage !== "Live" && (item.followUp || item.nextStep) && <FollowUp item={item} today={today}/>}
             <Assignee person={people.get(item.assigneeId)}/>
           </button>)}
-          {!count && <p>No listings</p>}
-          {count > items.length && <button className={s.showAll} onClick={() => showAll(stage)}>View all {count} <ArrowRight size={14}/></button>}
+          {!count && <p>No Listings</p>}
+          {count > items.length && <button className={s.showAll} onClick={() => showAll(stage)}>View All {count} <ArrowRight size={14}/></button>}
         </section>;
       })}
     </div>

@@ -75,7 +75,7 @@ export default function OnboardingScreen({ section }: {section?: string}) {
   return <section className={"bd-theme " + s.screen} aria-label="Onboarding Team">
     <header className={s.heading}>
       <h1>Onboarding Team</h1>
-      <button className={s.primary} disabled={!data} onClick={() => open("new")}><Plus size={17}/>New listing</button>
+      <button className={s.primary} disabled={!data} onClick={() => open("new")}><Plus size={17}/>New Listing</button>
     </header>
     <div className={s.tabs}>
       <button aria-pressed={!archive && query.view === "table"} onClick={() => apply({ view: "table", filter: archive ? "all" : query.filter })}><Table2/>Listings</button>
@@ -85,7 +85,7 @@ export default function OnboardingScreen({ section }: {section?: string}) {
       }}><Archive/>Archived{data && data.counts.archived > 0 && <span>{data.counts.archived}</span>}</button>
     </div>
     {list.isError && <div className={s.error} role="alert">
-      {data ? "Showing saved results. " : ""}{list.error.message} <button onClick={() => void list.refetch()}>Try again</button>
+      {data ? "Showing saved results. " : ""}{list.error.message} <button onClick={() => void list.refetch()}>Try Again</button>
     </div>}
     {!data && !list.isError && <LoadingListings/>}
     {data && <>
@@ -107,34 +107,34 @@ export default function OnboardingScreen({ section }: {section?: string}) {
         </div>
         <button className={s.toggle} aria-label="Filters and sort" aria-expanded={filtersOpen} aria-controls="listing-filters"
           onClick={() => setFiltersOpen(value => !value)}><SlidersHorizontal size={16}/>Filters{advanced > 0 && <span>{advanced}</span>}</button>
-        {hasFilters && <button className={s.clear} onClick={() => reset(true)}>Clear filters</button>}
+        {hasFilters && <button className={s.clear} onClick={() => reset(true)}>Clear Filters</button>}
         <div className={s.filters} id="listing-filters" data-open={filtersOpen}>
           {query.view === "table" && <label className={s.select} data-active={!!query.stage}><ListFilter size={16}/><select aria-label="Filter by stage" value={query.stage}
             onChange={event => apply({ stage: event.target.value as ListingQuery["stage"] })}>
-            <option value="">All stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}
+            <option value="">All Stages</option>{stages.map(stage => <option key={stage}>{stage}</option>)}
           </select></label>}
           <label className={s.select} data-active={!!query.assigneeId}><Users size={16}/><select aria-label="Filter by assignee" value={query.assigneeId}
             onChange={event => apply({ assigneeId: event.target.value })}>
-            <option value="">All assignees</option><option value={employee.id}>Assigned to me</option>
+            <option value="">All Assignees</option><option value={employee.id}>Assigned To Me</option>
             {data.people.filter(p => p.id !== employee.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="unassigned">Unassigned</option>
           </select></label>
           <label className={s.select} data-active={query.sort !== defaults.sort}><ArrowDownWideNarrow size={16}/><select aria-label="Sort listings" value={query.sort}
             onChange={event => apply({ sort: event.target.value as ListingQuery["sort"] })}>
-            <option value="recent">Last updated</option><option value="launch">Target launch</option>
-            <option value="followUp">Follow-up date</option><option value="name">Listing name</option>
+            <option value="recent">Last Updated</option><option value="launch">Target Launch</option>
+            <option value="followUp">Follow-up Date</option><option value="name">Listing Name</option>
           </select></label>
         </div>
       </div>
       <div aria-busy={list.isFetching} data-pending={list.isPlaceholderData} className={s.results}>
         {switchingView ? <LoadingListings/> : !data.listings.length ? <div className={s.empty}>
           <span>{filtered ? <Search/> : archive ? <Archive/> : <HousePlus/>}</span>
-          <h2>{query.page > 1 ? "No more listings" : filtered ? "No matching listings" : archive ? "No archived listings" : "Add your first listing"}</h2>
+          <h2>{query.page > 1 ? "No More Listings" : filtered ? "No Matching Listings" : archive ? "No Archived Listings" : "Add Your First Listing"}</h2>
           <p>{query.page > 1 ? "Return to the first page to see the current results." : filtered ? "Try a different search or clear the current filters."
             : archive ? "Archived properties and their activity history will appear here." : "Start with a property name and address. Add contacts and track each step through launch."}</p>
-          {query.page > 1 ? <button onClick={() => apply({ page: 1 })}>First page</button>
-            : filtered ? <button onClick={() => reset(true)}>Show all listings</button>
-            : !archive && <button onClick={() => open("new")}><Plus size={16}/>Add first listing</button>}
+          {query.page > 1 ? <button onClick={() => apply({ page: 1 })}>First Page</button>
+            : filtered ? <button onClick={() => reset(true)}>Show All Listings</button>
+            : !archive && <button onClick={() => open("new")}><Plus size={16}/>Add First Listing</button>}
         </div> : query.view === "table"
           ? <ListingTable data={data} open={open} page={data.criteria.page} changePage={page => apply({ page })} today={query.today} total={total}/>
           : <Pipeline data={data} open={open} today={query.today} move={move} showAll={stage => apply({ view: "table", stage })}/>}

@@ -19,6 +19,6 @@ export async function openSettings(page: Page) {
 
 export async function selectDemoRole(page: Page, role: Role) {
   const menu = await openProfileMenu(page);
-  await menu.getByRole("combobox", { name: "Demo role", exact: true }).selectOption(role);
+  await menu.getByRole("combobox", { name: "Demo Role", exact: true }).selectOption(role);
   await menu.waitFor({ state: "hidden" });
 }

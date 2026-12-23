@@ -9,20 +9,20 @@ const second = { name: "設備 – guest notes.txt", mimeType: "text/plain", buf
 
 test("attach at intake and edit, download exact contents after reload, cancel and confirm removal", async ({ page }, info) => {
   await page.goto(route);
-  await button(page, "New listing").click();
+  await button(page, "New Listing").click();
   const panel = page.getByRole("dialog");
-  await panel.getByLabel("Listing name").fill("Garden house");
-  await panel.getByLabel("Property address").fill("17 Garden Street");
+  await panel.getByLabel("Listing Name").fill("Garden house");
+  await panel.getByLabel("Property Address").fill("17 Garden Street");
   await picker(panel).setInputFiles([sample, second]);
   await expect(panel.getByText("2 files ready", { exact: false })).toBeVisible();
   await button(panel, "Remove " + second.name).click();
-  await button(panel, "Create listing").click();
+  await button(panel, "Create Listing").click();
   await button(panel, "Files").click();
   await expect(button(panel, "Download " + sample.name)).toBeVisible();
   await expect(button(panel, "Download " + second.name)).toHaveCount(0);
   await button(panel, "Edit listing").click();
   await picker(panel).setInputFiles(second);
-  await button(panel, "Save changes").click();
+  await button(panel, "Save Changes").click();
   await expect(button(panel, "Files")).toBeVisible();
   await page.reload();
   await button(panel, "Files").click();
@@ -37,7 +37,7 @@ test("attach at intake and edit, download exact contents after reload, cancel an
   await button(page, "Cancel").click();
   await expect(remove).toBeVisible();
   await remove.click();
-  await button(page, "Remove file").click();
+  await button(page, "Remove File").click();
   await expect(remove).toHaveCount(0);
   await button(panel, "Activity").click();
   await expect(panel).toContainText("Removed " + sample.name);
@@ -73,8 +73,8 @@ test("reject invalid files, accept a drop, retain files on archive, and fit narr
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({path:info.outputPath("listing-files-mobile.png"),animations:"disabled"});
   await button(panel, "Onboarding").click();
-  await button(panel, "Archive listing").click();
-  await button(page, "Confirm archive").click();
+  await button(panel, "Archive Listing").click();
+  await button(page, "Confirm Archive").click();
   await expect(panel).toHaveCount(0);
   await button(page, "Archived").click();
   await button(page, "Open Willow House").click();

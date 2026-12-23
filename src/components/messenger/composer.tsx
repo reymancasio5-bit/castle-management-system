@@ -129,8 +129,8 @@ function Editor({ viewerId, draftKey, contacts, reply, edit, onSend, onTyping, o
     <span className="sr-only" id={hint}>Enter to send, Shift+Enter for a new line.</span>
     {(edit || reply) && <div className={styles.context}>
       {edit ? <Pencil size={16}/> : <Reply size={18}/>}
-      <div><strong>{edit ? "Editing message" : "Replying to " + (sender ?? "a member")}</strong>
-        {reply && <span>{reply.deleted ? "Message deleted" : reply.body || reply.files[0]?.name || "Attachment"}</span>}
+      <div><strong>{edit ? "Editing Message" : "Replying to " + (sender ?? "a member")}</strong>
+        {reply && <span>{reply.deleted ? "Message Deleted" : reply.body || reply.files[0]?.name || "Attachment"}</span>}
       </div>
       <button type="button" className={styles.tool} aria-label={edit ? "Cancel edit" : "Cancel reply"}
         disabled={pending} onClick={cancel}><X size={17}/></button>
@@ -144,9 +144,9 @@ function Editor({ viewerId, draftKey, contacts, reply, edit, onSend, onTyping, o
           onChange={event => { attach(event.target.files); event.target.value = ""; }}/>
         <input hidden type="file" ref={docs} multiple aria-label="Choose files"
           onChange={event => { attach(event.target.files); event.target.value = ""; }}/>
-        <button type="button" className={styles.tool} aria-label="Attach files" title="Attach files" disabled={pending}
+        <button type="button" className={styles.tool} aria-label="Attach files" title="Attach Files" disabled={pending}
           onClick={() => docs.current?.click()}><Paperclip size={20}/></button>
-        <button type="button" className={styles.tool} aria-label="Add photos" title="Add photos" disabled={pending}
+        <button type="button" className={styles.tool} aria-label="Add photos" title="Add Photos" disabled={pending}
           onClick={() => photos.current?.click()}><ImagePlus size={21}/></button>
       </>}
       <div className={styles.field}>
@@ -171,6 +171,6 @@ function Editor({ viewerId, draftKey, contacts, reply, edit, onSend, onTyping, o
     {remaining < 250 && <small role="status" className={remaining < 0 ? styles.error : styles.count}>
       {remaining < 0 ? "Remove " + (-remaining) + " characters to send." : remaining + " characters left"}
     </small>}
-    {dragging && <div className={styles.drop}>Drop files here</div>}
+    {dragging && <div className={styles.drop}>Drop Files Here</div>}
   </form>;
 }

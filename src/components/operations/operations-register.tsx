@@ -80,14 +80,14 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
   return <section id="property-operations" className={styles.register} aria-label="Property operations" tabIndex={-1}>
     <header className={styles.heading}>
       <div>
-        <h2>Property operations</h2>
+        <h2>Property Operations</h2>
         <p>{plural(tasks.length, "task")} <span>·</span> {tasks.filter(t => t.status !== "Done").length} open <span>·</span> {plural(mistakes.length, "mistake")}</p>
       </div>
       {canWork && canProjects && <LiquidSwitch className={`ops-segment ${styles.views}`} aria-label="Operations views">
         <button aria-pressed={!quality} onClick={() => switchView(false)}><Icon icon={faListCheck}/>Task Register</button>
         <button aria-pressed={quality} onClick={() => switchView(true)}><Icon icon={faShieldHalved}/>Mistake Board</button>
       </LiquidSwitch>}
-      {(!quality || projects.length > 0) && <button className="ops-btn ops-primary" onClick={() => setEditing({})}><Icon icon={faPlus}/>{quality ? "Log mistake" : "Add task"}</button>}
+      {(!quality || projects.length > 0) && <button className="ops-btn ops-primary" onClick={() => setEditing({})}><Icon icon={faPlus}/>{quality ? "Log Mistake" : "Add Task"}</button>}
     </header>
     <div className={styles.filters}>
       <label className={styles.search}>
@@ -96,14 +96,14 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
           placeholder={quality ? "Search by cause, name or ID" : "Search by task, name or ID"} onChange={e => filter({ search: e.target.value })}/>
       </label>
       {role !== "Employee" && <select aria-label="Filter by member" value={selectedMember} onChange={e => filter({ member: e.target.value })}>
-        <option value="">All members</option>
+        <option value="">All Members</option>
         {members.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
       <select aria-label="Filter by status" value={filters.status} onChange={e => filter({ status: e.target.value })}>
-        <option value="">All statuses</option>
+        <option value="">All Statuses</option>
         {(quality ? ["Open", "Resolved"] : statuses).map(status => <option key={status}>{status}</option>)}
       </select>
-      {filtering && <button className="ops-inline" onClick={() => filter(initialFilters)}><Icon icon={faRotateLeft}/>Reset filters</button>}
+      {filtering && <button className="ops-inline" onClick={() => filter(initialFilters)}><Icon icon={faRotateLeft}/>Reset Filters</button>}
       <span aria-live="polite">{filtering && <>{count} of {quality ? plural(mistakes.length, "record") : plural(tasks.length, "task")}</>}</span>
     </div>
     {quality ? <section className={`ops-card ${styles.quality}`} aria-label="Quality and mistakes">
@@ -131,7 +131,7 @@ function MistakeRow({ item, project, onEdit }: { item: Mistake; project?: string
       <div className={styles.meta}>
         <span className={styles.person}><Avatar person={member}/>{member?.name}</span>
         <span className={styles.badge} data-tone={item.severity}>{item.severity} severity</span>
-        {item.repeat && <span className={styles.badge} data-tone="High">Repeat issue</span>}
+        {item.repeat && <span className={styles.badge} data-tone="High">Repeat Issue</span>}
         <span className={styles.badge} data-tone={item.status}>{item.status}</span>
       </div>
       <p>{item.detail}</p>
@@ -140,7 +140,7 @@ function MistakeRow({ item, project, onEdit }: { item: Mistake; project?: string
     <div className={styles.actions}>
       {item.link && <a href={item.link} target="_blank" rel="noopener noreferrer"><Icon icon={faArrowUpRightFromSquare}/>Link</a>}
       {item.evidenceLink && <a href={item.evidenceLink} target="_blank" rel="noopener noreferrer"><Icon icon={faFileCircleCheck}/>Evidence</a>}
-      <button className={styles.icon} aria-label="Edit mistake" title="Edit mistake" onClick={onEdit}><Icon icon={faPen}/></button>
+      <button className={styles.icon} aria-label="Edit mistake" title="Edit Mistake" onClick={onEdit}><Icon icon={faPen}/></button>
     </div>
   </article>;
 }

@@ -20,7 +20,7 @@ function mondayBook() {
 
 async function openImport(page: Page) {
   await page.getByRole("button",{name:"Import",exact:true}).click();
-  return page.getByRole("dialog",{name:"Import CSV or Excel",exact:true});
+  return page.getByRole("dialog",{name:"Import CSV Or Excel",exact:true});
 }
 
 async function expectBoard(page: Page, name: string) {
@@ -34,19 +34,19 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await selectDemoRole(page,"Employee");
   await expect(page.locator(".castle-sidebar").getByRole("button",{name:"My Work",exact:true})).toBeVisible();
   const dialog = await openImport(page);
-  await dialog.getByLabel("Excel or CSV file").setInputFiles({
+  await dialog.getByLabel("Excel Or CSV File").setInputFiles({
     name:"board.xlsx", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer:mondayBook(),
   });
   await expect(dialog.getByLabel("Worksheet")).toHaveValue("0");
-  await expect(dialog.getByLabel("Header row")).toHaveValue("3");
-  await expect(dialog.getByLabel("Board name")).toHaveValue("房源进度");
-  await expect(dialog.getByLabel("Share with workspace")).not.toBeChecked();
+  await expect(dialog.getByLabel("Header Row")).toHaveValue("3");
+  await expect(dialog.getByLabel("Board Name")).toHaveValue("房源进度");
+  await expect(dialog.getByLabel("Share With Workspace")).not.toBeChecked();
   await expect(dialog.getByText("monday.com · 2 items",{exact:true})).toBeVisible();
   await expect(dialog.getByLabel("Map Task")).toHaveValue("name");
   await expect(dialog.getByLabel("Map 分组")).toHaveValue("new:label");
   await expect(dialog.getByLabel("Map Board group")).toHaveValue("@group");
   await expect(dialog.getByLabel(/Link 1 update by item ID/)).toBeChecked();
-  await dialog.getByRole("button",{name:"Import board"}).click();
+  await dialog.getByRole("button",{name:"Import Board"}).click();
   await expect(dialog).toHaveCount(0);
   await expectBoard(page,"房源进度");
   const pending = page.getByRole("table",{name:"筹备中",exact:true});
@@ -56,26 +56,26 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await expect(live.getByLabel("分组",{exact:true})).toHaveValue("B");
   await expect(live.getByLabel("来源",{exact:true})).toHaveValue("转介绍");
   await pending.getByRole("button",{name:"Updates for 海边小屋"}).click();
-  await expect(page.getByRole("dialog",{name:"Item updates"})).toContainText("你好 🌍");
+  await expect(page.getByRole("dialog",{name:"Item Updates"})).toContainText("你好 🌍");
 });
 
 test("Plaky custom fields, dates and edits persist across reload, paging and search", async ({page}) => {
   await page.goto("/#castle/board");
   const dialog = await openImport(page);
-  await dialog.getByLabel("Excel or CSV file").setInputFiles({
+  await dialog.getByLabel("Excel Or CSV File").setInputFiles({
     name:"Listings.csv", mimeType:"text/csv",
     buffer:Buffer.from("Group,Item/Subitem Id,Title,Review,Due date,Details\n" +
       Array.from({length:115},(_,i) => 'Open,00' + i + ',房间' + i + ',' + (i === 114 ? "Done" : "Pending") + ',04/09/2026,"Line 1,\nLine 2"').join("\n")),
   });
   await expect(dialog.getByText("Plaky · 115 items",{exact:true})).toBeVisible();
-  await expect(dialog.getByLabel("Text encoding")).toHaveValue("auto");
-  await expect(dialog.getByLabel("Date order")).toHaveValue("dmy");
+  await expect(dialog.getByLabel("Text Encoding")).toHaveValue("auto");
+  await expect(dialog.getByLabel("Date Order")).toHaveValue("dmy");
   await expect(dialog.getByLabel("Map Group")).toHaveValue("@group");
   await expect(dialog.getByLabel("Map Title")).toHaveValue("name");
   await expect(dialog.getByLabel("Map Details")).toHaveValue("new:long-text");
   await expect(dialog.getByLabel("Map Review")).toHaveValue("new:label");
   await expect(dialog.getByLabel("Map Due date")).toHaveValue("new:date");
-  await dialog.getByRole("button",{name:"Import board"}).click();
+  await dialog.getByRole("button",{name:"Import Board"}).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
   await expectBoard(page,"Listings");
@@ -105,12 +105,12 @@ test("the board list switches boards independently of the main rail on desktop a
   await page.goto("/#castle/board");
   for (const name of ["Team intake", "跟进"]) {
     const dialog = await openImport(page);
-    await dialog.getByLabel("Excel or CSV file").setInputFiles({
+    await dialog.getByLabel("Excel Or CSV File").setInputFiles({
       name:"Board.csv", mimeType:"text/csv", buffer:Buffer.from("Title,Section,Person,Status\nHome,Open,李小明,Waiting"),
     });
-    await dialog.getByLabel("Board name").fill(name);
+    await dialog.getByLabel("Board Name").fill(name);
     await dialog.getByLabel("Map Person").selectOption("new:person-name");
-    await dialog.getByRole("button", {name:"Import board"}).click();
+    await dialog.getByRole("button", {name:"Import Board"}).click();
     await expectBoard(page,name);
   }
   const find = page.getByRole("searchbox",{name:"Find a board"});
@@ -129,10 +129,10 @@ test("the board list switches boards independently of the main rail on desktop a
   await expect(page.getByRole("button",{name:"Expand navigation"})).toBeVisible();
   await page.getByRole("button",{name:"Show board list"}).click();
   await expectBoard(page,"Team intake");
-  await page.getByRole("button",{name:"New item",exact:true}).click();
-  const form = page.getByRole("dialog",{name:"New item"});
-  await form.getByLabel("Item name").fill("夜间检查");
-  await form.getByRole("button",{name:"Add item"}).click();
+  await page.getByRole("button",{name:"New Item",exact:true}).click();
+  const form = page.getByRole("dialog",{name:"New Item"});
+  await form.getByLabel("Item Name").fill("夜间检查");
+  await form.getByRole("button",{name:"Add Item"}).click();
   await expect(page.getByRole("button",{name:"夜间检查",exact:true})).toBeVisible();
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Show boards"}).click();
@@ -159,10 +159,10 @@ if (process.env.CASTLE_TEST_EXPORTS) {
       expect((await (await initial).json()).mode).toBe("demo");
       for (const file of process.env.CASTLE_TEST_EXPORTS!.split(";")) {
         const dialog = await openImport(page);
-        await dialog.getByLabel("Excel or CSV file").setInputFiles(file);
-        const confirm = dialog.getByRole("button",{name:"Import board"});
+        await dialog.getByLabel("Excel Or CSV File").setInputFiles(file);
+        const confirm = dialog.getByRole("button",{name:"Import Board"});
         await expect(confirm).toBeEnabled({timeout:15000});
-        const name = await dialog.getByLabel("Board name").inputValue();
+        const name = await dialog.getByLabel("Board Name").inputValue();
         const summary = await dialog.locator("strong").first().innerText();
         expect(summary).toMatch(/ · \d+ items?$/);
         await confirm.click();

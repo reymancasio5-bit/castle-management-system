@@ -67,7 +67,7 @@ function Timer({column, value, onChange, readOnly}: Props) {
       {timer.text}
     </button>
     {!timer.running && !!timer.ms && !readOnly &&
-      <button type="button" title="Reset timer" onClick={() => onChange("")}><Icon icon={faRotateLeft}/></button>}
+      <button type="button" title="Reset Timer" onClick={() => onChange("")}><Icon icon={faRotateLeft}/></button>}
   </div>;
 }
 
@@ -119,7 +119,7 @@ export function CustomCell(props: Props) {
   </div>;
   if (type === "button" && row.project && !canDiscuss(row.project,employee)) return null;
   if (type === "button") return <div className="bc-cell"><button type="button" className="bc-detail"
-    onClick={() => row.task ? openTask(row.id) : openProject(row.id)}>Open item</button></div>;
+    onClick={() => row.task ? openTask(row.id) : openProject(row.id)}>Open Item</button></div>;
   if (type === "files") return <FileCell {...props} label={name}/>;
   if (type === "time-tracking") return <Timer {...props}/>;
   if (type === "checkbox") return <div className="bc-cell"><input type="checkbox" {...control} checked={value === "true"}
@@ -128,7 +128,7 @@ export function CustomCell(props: Props) {
     <input type="color" {...control} key={value} defaultValue={/^#[\da-f]{6}$/i.test(value) ? value : "#8e70e6"}
       onChange={e => onChange(e.target.value)}/>
     {value || "Select"}
-    {value && !readOnly && <button type="button" title="Clear color" onClick={() => onChange("")}><Icon icon={faXmark}/></button>}
+    {value && !readOnly && <button type="button" title="Clear Color" onClick={() => onChange("")}><Icon icon={faXmark}/></button>}
   </div>;
   if (type === "rating") return <div className="bc-cell bc-rating" aria-label={name} role="group">
     {[1,2,3,4,5].map(n => <button type="button" key={n} aria-label={n + (n === 1 ? " star" : " stars")}

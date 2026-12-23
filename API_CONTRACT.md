@@ -39,7 +39,18 @@ Check the current employee on each request, including uploads, downloads and cal
 
 Send the employee’s `accessRevision` as `revision`, defaulting to zero. Every handoff requires a different active recipient (`toId`) and the reviewed counts (`expected`). Count unfinished, unarchived tasks outside archived projects, including standalone tasks the member oversees. Count each task once. Include unfinished, unarchived projects they own and unarchived listings assigned to them before **Live**. Open listings require a recipient with onboarding access. If an Employee receives standalone work, the acting administrator takes over managerial oversight. Reload and review the counts again after HTTP 409 `STALE_ACCESS`.
 
-Only active accounts can sign in or receive new assignments. Deactivation and removal revoke sessions and reserve the member’s email address. Retain historical references and existing group conversations. Administrator roles and account statuses are protected. Administrators can receive work, but a handoff must originate from an Employee or Manager.
+Only active accounts can sign in or receive new assignments. Deactivation and removal revoke sessions and reserve the member’s email address. Retain historical references and existing group conversations. Administrator roles and account statuses are protected except for the explicit reversal of a previous promotion by a different administrator. Administrators can receive work, but a handoff must originate from an Employee or Manager.
+
+### SOP library
+
+Authenticated requests to `/api/sop` require the SOP page. An administrator or a member explicitly granted full SOP access can publish and remove documents. Writes require the normal same-origin and Castle request headers.
+
+- `GET` returns `{ documents, canManage }`, newest first. Each record includes `id`, `title`, `filename`, `source`, `size`, `uploadedBy` and `createdAt`.
+- `GET ?id=<uuid>` serves the stored PDF inline with private, no-store caching. Add `&download=1` for an attachment.
+- `POST` accepts a multipart `file` and optional `title`. PDFs and unprotected DOCX files up to 10 MiB are accepted. The server converts DOCX before publication, checks access again and stores the PDF (20 MiB maximum). Success returns HTTP 201 with `{ document }`.
+- `DELETE ?id=<uuid>` requires the JSON mutation headers and returns `{ ok: true }`.
+
+In demo mode only, `POST /api/sop/convert` converts a DOCX upload to a PDF response without storing it on the server. The browser manages the demo library.
 
 ### Notification status
 
@@ -167,6 +178,8 @@ Send the discriminator in a string field named `type`. The body also contains th
 | setPageAccess | employeeId, revision, pageAccess | Administrators replace one active non-administrator’s page overrides. Pass an empty object to restore defaults. |
 | setMemberTeam | employeeId, team, revision? | Administrators can assign an active member to a team or choose Unassigned. Preserve their role and project memberships. |
 | setMemberRole | employeeId, revision, role | Administrator only. Switch an active member between Employee and Manager. |
+| grantAdministrator | employeeId, revision, confirmed | An actual administrator can promote another active Employee or Manager when `confirmed` is `true` and the current revision matches. Grant the same protected administrator role, increment the revision and record a role change. Leave existing administrators and private conversation membership unchanged. |
+| revokeAdministrator | employeeId, revision, confirmed | Only a different administrator may reverse a promotion, with the current revision and `confirmed: true`. Restore the member’s server-stored `roleBeforeAdmin` and existing page permissions, increment the revision, record the change and end their sessions. Protect original administrators who have no earlier role. |
 | reassignWork | employeeId, revision, toId, expected: TransferCounts | Administrator only. Transfer all open work from an active or deactivated member without changing account status. |
 | deactivateMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Block access with an optional handoff. |
 | reactivateMember | employeeId, revision | Administrator only. Restore access for a deactivated member. |

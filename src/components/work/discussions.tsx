@@ -26,6 +26,6 @@ function DiscussionList({section=""}: {section?:string}) {
     <header><h1>Discussions</h1>
       {feed && <FilterSelect label="Project" value={feed.rowId} onChange={setSelected} options={projects}/>}
     </header>
-    {feed ? <Updates key={feed.rowId} feed={feed} updateId={updateId}/> : <Empty title="No project discussions available" message="When you join a project, its updates will appear here."/>}
+    {feed ? <Updates key={feed.rowId} feed={feed} updateId={updateId}/> : <Empty title="No Project Discussions Available" message="When you join a project, its updates will appear here."/>}
   </section>;
 }

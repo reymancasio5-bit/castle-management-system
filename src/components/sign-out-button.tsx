@@ -20,6 +20,6 @@ export function SignOutButton({ className }: { className?: string }) {
     }
   }
   return <button type="button" className={className} disabled={signingOut} onClick={signOut}>
-    <LogOut size={16} aria-hidden/>{signingOut ? "Signing out…" : "Sign out"}
+    <LogOut size={16} aria-hidden/>{signingOut ? "Signing out…" : "Sign Out"}
   </button>;
 }

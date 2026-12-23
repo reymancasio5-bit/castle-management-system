@@ -48,18 +48,18 @@ test("bulk project deletion counts archived tasks, preserves selection on cancel
   await expect(bulk).toHaveCount(0);
   await expect(toolbar(page)).toHaveCount(0);
   await page.reload();
-  await expect(button(page, "New project")).toBeVisible();
+  await expect(button(page, "New Project")).toBeVisible();
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
-  await button(page, "Board menu").click();
-  await button(page, "Archived projects").click();
-  await expect(dialog(page, "Archived projects")).toContainText("No archived projects.");
+  await button(page, "Board Menu").click();
+  await button(page, "Archived Projects").click();
+  await expect(dialog(page, "Archived Projects")).toContainText("No archived projects.");
   await page.keyboard.press("Escape");
   await page.goto("/#castle/work");
   await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
-  await button(page, "Board menu").click();
-  await button(page, "Archived tasks").click();
-  await expect(dialog(page, "Archived tasks")).toContainText("No archived tasks.");
+  await button(page, "Board Menu").click();
+  await button(page, "Archived Tasks").click();
+  await expect(dialog(page, "Archived Tasks")).toContainText("No archived tasks.");
 });
 
 test("a manager can delete an accessible project from its row menu without deleting other projects", async ({ page }) => {

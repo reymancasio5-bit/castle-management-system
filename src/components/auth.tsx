@@ -7,19 +7,19 @@ import { changeSession } from "@/lib/api";
 
 const forms = {
   setup: {
-    heading: "Set up Castle",
+    heading: "Set Up Castle",
     detail: "Create the first administrator account to manage your workspace and invite teammates.",
-    action: "Create administrator",
+    action: "Create Administrator",
   },
   login: {
-    heading: "Sign in to Castle",
+    heading: "Sign In To Castle",
     detail: "Enter your workspace email and password.",
-    action: "Sign in",
+    action: "Sign In",
   },
   join: {
     heading: "Join Castle",
     detail: "Enter the email address on your invitation and choose a password for your account.",
-    action: "Accept invitation",
+    action: "Accept Invitation",
   },
 };
 
@@ -61,8 +61,8 @@ export function AuthScreen(props: AuthScreenProps) {
       <p>{form.detail}</p>
       {type === "join" && props.currentUser && <p>Accepting will switch this browser from {props.currentUser} to your new account.</p>}
       <form className="ops-settings-form" method="post" onSubmit={submit}>
-        {type === "setup" && <label>Full name<input name="name" required maxLength={180} autoComplete="name" /></label>}
-        <label>Email address<input type="email" name="email" required autoComplete="username" autoCapitalize="none" /></label>
+        {type === "setup" && <label>Full Name<input name="name" required maxLength={180} autoComplete="name" /></label>}
+        <label>Email Address<input type="email" name="email" required autoComplete="username" autoCapitalize="none" /></label>
         <div className="auth-password">
           <label htmlFor="password">Password</label>
           <div>
@@ -76,14 +76,14 @@ export function AuthScreen(props: AuthScreenProps) {
           {type !== "login" && <small id="password-hint">Use 12–128 characters.</small>}
         </div>
         {type === "setup" && <div>
-          <label>Setup code<input name="code" type="password" required autoComplete="one-time-code" aria-describedby="code-hint" /></label>
+          <label>Setup Code<input name="code" type="password" required autoComplete="one-time-code" aria-describedby="code-hint" /></label>
           <small id="code-hint">Use the <code>CASTLE_SETUP_CODE</code> value from <code>.env.local</code>.</small>
         </div>}
         {error && <p role="alert" className="ops-error">{error}</p>}
         <button type="submit" disabled={busy} className="ops-btn ops-primary">
           {busy ? "Please wait…" : form.action}<ArrowRight size={17} aria-hidden />
         </button>
-        {type === "join" && <a className="ops-inline" href="#castle/dashboard">{props.currentUser ? "Return to workspace" : "Sign in instead"}</a>}
+        {type === "join" && <a className="ops-inline" href="#castle/dashboard">{props.currentUser ? "Return To Workspace" : "Sign In Instead"}</a>}
       </form>
     </section>
   </main>;

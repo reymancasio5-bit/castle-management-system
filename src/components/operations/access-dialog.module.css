@@ -70,7 +70,8 @@
 }
 .none { color: var(--secondary); font-size: .87rem; }
 .ack { display: flex; gap: 10px; font-size: .88rem; cursor: pointer; }
-.ack input { flex-shrink: 0; width: 17px; height: 17px; accent-color: var(--danger); margin-top: 2px; }
+.ack input { flex-shrink: 0; width: 17px; height: 17px; accent-color: #18745c; margin-top: 2px; }
+.ack:has(~ footer .destructive) input { accent-color: var(--danger); }
 .confirm footer { display: flex; gap: 9px; justify-content: flex-end; flex-wrap: wrap; margin-top: 5px; }
 .confirm footer button {
   font-size: .89rem;

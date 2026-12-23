@@ -103,9 +103,9 @@ function ItemForm({board, initial, row, onClose}: {
       setSaving(false);
     }
   }
-  return <Modal title={row ? "Rename item" : "New item"} onClose={onClose} busy={saving}>
+  return <Modal title={row ? "Rename Item" : "New Item"} onClose={onClose} busy={saving}>
     <form className="bd-form" onSubmit={event => {event.preventDefault(); void save();}}>
-      <label>Item name<input autoFocus required maxLength={32000} value={name} onChange={e => setName(e.target.value)}/></label>
+      <label>Item Name<input autoFocus required maxLength={32000} value={name} onChange={e => setName(e.target.value)}/></label>
       {!row && !!board.groups.length && <label>Group
         <select value={group} onChange={e => setGroup(e.target.value)}>
           {board.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
@@ -114,14 +114,14 @@ function ItemForm({board, initial, row, onClose}: {
       </label>}
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" disabled={saving} onClick={onClose}>Cancel</button>
-        <button className="bd-primary" disabled={saving || !name.trim()}>{row ? "Save" : "Add item"}</button></footer>
+        <button className="bd-primary" disabled={saving || !name.trim()}>{row ? "Save" : "Add Item"}</button></footer>
     </form>
   </Modal>;
 }
 
 function ItemUpdates({row, onClose}: {row:Item; onClose:()=>void}) {
   const updates = row.updates ?? [];
-  return <Modal title="Item updates" onClose={onClose}>
+  return <Modal title="Item Updates" onClose={onClose}>
     <div className={styles.discussion}><strong>{row.name}</strong>
       {updates.map((update, i) => update.parentIndex === undefined && <article key={i}>
         <p>{update.body}</p>
@@ -201,35 +201,35 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
   }, [board.id, board.columns, rows, failed, mutate]);
   return <>
     <div className={styles.tools}>
-      <button className="bd-primary" onClick={() => setForm({group:board.groups[0]?.id ?? ""})}><Plus size={15}/>New item</button>
+      <button className="bd-primary" onClick={() => setForm({group:board.groups[0]?.id ?? ""})}><Plus size={15}/>New Item</button>
       <label className="bd-search"><Search size={15}/><input type="search" aria-label="Search items" placeholder="Search"
         value={search} onChange={e => setSearch(e.target.value)}/></label>
       <Menu label="Filter" icon={faFilter} active={!!filter}>{close => <div className={styles.settings}>
         <label>Column<select value={field} onChange={e => setField(e.target.value)}>{options}</select></label>
         <label>Contains<input value={filter} onChange={e => setFilter(e.target.value)}/></label>
-        <button onClick={() => {setFilter(""); close();}}>Clear filter</button>
+        <button onClick={() => {setFilter(""); close();}}>Clear Filter</button>
       </div>}</Menu>
       <Menu label="Sort" icon={faArrowDownShortWide} active={!!sort}>{() => <div className={styles.settings}>
-        <label>Sort by<select value={sort?.column ?? ""} onChange={e => setSort(e.target.value ? {column:e.target.value, desc:false} : undefined)}>
-          <option value="">Original order</option>{options}
+        <label>Sort By<select value={sort?.column ?? ""} onChange={e => setSort(e.target.value ? {column:e.target.value, desc:false} : undefined)}>
+          <option value="">Original Order</option>{options}
         </select></label>
         {sort && <label>Direction<select value={sort.desc ? "desc" : "asc"} onChange={e => setSort({...sort, desc:e.target.value === "desc"})}>
           <option value="asc">Ascending</option><option value="desc">Descending</option>
         </select></label>}
       </div>}</Menu>
       <Menu label="Hide" icon={faEyeSlash} active={!!hidden.length}>{() => <>
-        <button onClick={() => setHidden([])}>Show all columns</button>
+        <button onClick={() => setHidden([])}>Show All Columns</button>
         {board.columns.slice(1).map(c => <label key={c.id} className="bd-check">
           <input type="checkbox" checked={!hidden.includes(c.id)} onChange={e =>
             setHidden(e.target.checked ? hidden.filter(id => id !== c.id) : [...hidden, c.id])}/>{c.name}
         </label>)}
       </>}</Menu>
-      <Menu label="Group by" icon={faLayerGroup} active={by !== "source"}>{close => <div className={styles.settings}>
-        <label>Group items by<select value={by} onChange={e => {setBy(e.target.value); close();}}>
-          <option value="source">Original groups</option><option value="none">No grouping</option>{options}
+      <Menu label="Group By" icon={faLayerGroup} active={by !== "source"}>{close => <div className={styles.settings}>
+        <label>Group Items By<select value={by} onChange={e => {setBy(e.target.value); close();}}>
+          <option value="source">Original Groups</option><option value="none">No Grouping</option>{options}
         </select></label>
       </div>}</Menu>
-      <button className="bd-tool" disabled={!matching.length} title="Export visible columns to CSV"
+      <button className="bd-tool" disabled={!matching.length} title="Export Visible Columns To CSV"
         onClick={() => exportCsv(board, chosen.length ? chosen : matching, columns)}>
         <Download size={15}/>{chosen.length ? "Export selected (" + chosen.length + ")" : "Export CSV"}
       </button>
@@ -273,8 +273,8 @@ function BoardTables({groups, windowed, query, filter, field, clear, ...props}: 
     });
   }
   return <div className={"bd-scroll " + styles.scroll} ref={ref} tabIndex={0} aria-label="Board table" role="region">
-    {!groups.length && <div className={styles.none}>No matching items
-      <button className="bd-tool" onClick={clear}>Clear search and filter</button>
+    {!groups.length && <div className={styles.none}>No Matching Items
+      <button className="bd-tool" onClick={clear}>Clear Search And Filter</button>
     </div>}
     <div className={view ? styles.window : undefined}
       style={view ? {height:layout.height, "--row-size":rowHeight + "px"} as CSSProperties : undefined}>

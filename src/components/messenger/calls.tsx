@@ -75,11 +75,11 @@ function Calls({ viewerId, incoming, children }: Props) {
   const controls = useMemo<Controls>(() => ({
     busy,
     indicator: hidden && <div className={styles.hiddenBar}>
-      <Control label="Show call" action={() => setHidden(false)}>
+      <Control label="Show Call" action={() => setHidden(false)}>
         {muted ? <MicOff/> : <Phone/>}
         {started && <Duration since={started}/>}
       </Control>
-      {display && <Control label="Stop sharing" className={styles.share} pressed
+      {display && <Control label="Stop Sharing" className={styles.share} pressed
         action={() => void session.current?.toggleScreen()}><ScreenShareOff/></Control>}
     </div>,
     startCall(chat, video) {
@@ -161,7 +161,7 @@ function Sound({ stream }: { stream: MediaStream }) {
   return <>
     <audio ref={ref} autoPlay onPlaying={() => setBlocked(false)}/>
     {blocked && <button type="button" className={styles.sound}
-      onClick={() => void ref.current?.play().catch(() => setBlocked(true))}><Volume2 size={16}/>Enable sound</button>}
+      onClick={() => void ref.current?.play().catch(() => setBlocked(true))}><Volume2 size={16}/>Enable Sound</button>}
   </>;
 }
 
@@ -188,7 +188,7 @@ function Stage({ view }: { view: CallView }) {
       </div>)}
       {display && <div className={styles.tile}>
         <Screen stream={display} display local/>
-        <span className={styles.caption}><ScreenShare size={14}/>Your screen</span>
+        <span className={styles.caption}><ScreenShare size={14}/>Your Screen</span>
       </div>}
     </div>}
     <div className={styles.people} data-count={Math.min(count, 5)}>
@@ -197,7 +197,7 @@ function Stage({ view }: { view: CallView }) {
         return <div className={styles.tile} key={person.id}>
           {connected && person.camera && person.media ? <Screen stream={person.media}/> :
             <div className={styles.fallback}><Avatar peer={person.peer}/>
-              {connected && video && <span>Camera off</span>}
+              {connected && video && <span>Camera Off</span>}
             </div>}
           {gallery && <span className={styles.caption}>
             {person.peer.name}{!connected && (person.state === "failed" ? " · Unavailable" : " · Connecting…")}
@@ -235,7 +235,7 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
   const shareLabel = display ? "Stop sharing" : view.choosingScreen ? "Choosing screen…" : "Share screen";
   const shareButton = <Control label={shareLabel} action={share} pressed={!!display}
     disabled={!display && !!view.choosingScreen} className={styles.share}>
-    {display ? <ScreenShareOff/> : <ScreenShare/>}{display && !small && <span>Stop sharing</span>}
+    {display ? <ScreenShareOff/> : <ScreenShare/>}{display && !small && <span>Stop Sharing</span>}
   </Control>;
   return <div className={styles.active} data-stage={stage} data-mode={mode} onKeyDown={event => {
     if (event.key === "Escape" && full) {
@@ -253,11 +253,11 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
         </span>
       </div>
       <div className={styles.window}>
-        <Control label="Hide call" action={hide}><EyeOff/></Control>
-        <Control label={small ? "Expand call" : "Minimize call"} action={() => setMode(small ? "normal" : "minimized")}>
+        <Control label="Hide Call" action={hide}><EyeOff/></Control>
+        <Control label={small ? "Expand Call" : "Minimize Call"} action={() => setMode(small ? "normal" : "minimized")}>
           {small ? <Square/> : <Minus/>}
         </Control>
-        <Control label={full ? "Restore call" : "Maximize call"} action={() => setMode(full ? "normal" : "maximized")}>
+        <Control label={full ? "Restore Call" : "Maximize Call"} action={() => setMode(full ? "normal" : "maximized")}>
           {full ? <Minimize/> : <Maximize/>}
         </Control>
       </div>
@@ -265,14 +265,14 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
     {stage && <Stage view={view}/>}
     {view.shareError && <p className={styles.warning} role="status">{view.shareError}</p>}
     <div className={styles.controls}>
-      {local && <Control label={view.muted ? "Unmute microphone" : "Mute microphone"} pressed={view.muted} action={mute}>
+      {local && <Control label={view.muted ? "Unmute Microphone" : "Mute Microphone"} pressed={view.muted} action={mute}>
         {view.muted ? <MicOff/> : <Mic/>}
       </Control>}
-      {video && local && <Control label={view.camera ? "Turn camera off" : "Turn camera on"} pressed={!view.camera} action={camera}>
+      {video && local && <Control label={view.camera ? "Turn Camera Off" : "Turn Camera On"} pressed={!view.camera} action={camera}>
         {view.camera ? <Video/> : <VideoOff/>}
       </Control>}
       {view.started && shareButton}
-      <Control label={groupName ? "Leave meeting" : "End call"} className={styles.end} action={end}><PhoneOff/></Control>
+      <Control label={groupName ? "Leave Meeting" : "End Call"} className={styles.end} action={end}><PhoneOff/></Control>
     </div>
   </div>;
 }

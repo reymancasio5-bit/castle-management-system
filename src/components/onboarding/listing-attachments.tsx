@@ -53,7 +53,7 @@ export function AttachmentPicker({ pending, choose, disabled }: {
         onChange={event => { select(event.currentTarget.files); event.currentTarget.value = ""; }}/>
       <Upload size={19} aria-hidden="true"/>
       <span>
-        <strong>{dragging ? "Drop files here" : "Choose files or drag them here"}</strong>
+        <strong>{dragging ? "Drop Files Here" : "Choose files or drag them here"}</strong>
         <small id={instructions}>
           Up to {listingUploadCount} files and {fileSize(listingUploadBytes)} total per upload.
           {pending && " Files upload when you save."}
@@ -69,7 +69,7 @@ export function AttachmentPicker({ pending, choose, disabled }: {
         {pending.map((file, index) => <li key={index}>
           <FileIcon name={file.name}/>
           <div><strong><bdi>{file.name}</bdi></strong><small>{fileSize(file.size)}</small></div>
-          <button type="button" aria-label={"Remove " + file.name} title="Remove from selection"
+          <button type="button" aria-label={"Remove " + file.name} title="Remove From Selection"
             onClick={() => { setError(""); choose(pending.filter((_, i) => i !== index)); }}>
             <X size={16}/>
           </button>
@@ -94,7 +94,7 @@ export function ListingAttachments({ files, archived, busy, attach, remove, down
   }
   return <section className={s.section}>
     <div className={s.row}>
-      <h3>Listing files</h3>
+      <h3>Listing Files</h3>
       {progress ? <span className={s.count} role="status">{progress}</span>
         : !!files.length && <span className={s.hint}>{fileSize(files.reduce((total, file) => total + file.size, 0))} total</span>}
     </div>
@@ -112,9 +112,9 @@ export function ListingAttachments({ files, archived, busy, attach, remove, down
                 {date.toLocaleDateString(undefined, { dateStyle: "medium" })}
               </time></small>
             </div>
-            <button type="button" aria-label={"Download " + file.name} title="Download file"
+            <button type="button" aria-label={"Download " + file.name} title="Download File"
               onClick={() => void perform("Downloading…", () => download(file))}><Download size={16}/></button>
-            {!archived && <button type="button" aria-label={"Remove " + file.name} title="Remove file"
+            {!archived && <button type="button" aria-label={"Remove " + file.name} title="Remove File"
               onClick={() => setRemoving(file.id)}><Trash2 size={16}/></button>}
           </li>;
         })}
@@ -130,7 +130,7 @@ export function ListingAttachments({ files, archived, busy, attach, remove, down
           <button type="button" className={s.removeFile} onClick={() => {
             setRemoving(undefined);
             void perform("Removing file…", () => remove(target.id));
-          }}>Remove file</button>
+          }}>Remove File</button>
         </div>
       </DialogContent>
     </Dialog>}

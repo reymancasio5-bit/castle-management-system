@@ -38,7 +38,7 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
       <p>Target date · {project.targetDate}</p>
     </div>
   </Modal>;
-  return <Modal title={project?"Edit project":"New project"} onClose={onClose}>
+  return <Modal title={project?"Edit Project":"New Project"} onClose={onClose}>
     <form className="bd-form" onSubmit={async e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
@@ -47,13 +47,13 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
         status:form.get("status") as TaskInput["status"],priority:form.get("priority") as TaskInput["priority"]};
       if(await run(project?{type:"updateProject",projectId:project.id,input}:{type:"createProject",input,groupId},project?"Project saved":"Project created"))onClose();
     }}>
-      <label>Project name<input autoFocus name="name" required maxLength={180} defaultValue={project?.name}/></label>
+      <label>Project Name<input autoFocus name="name" required maxLength={180} defaultValue={project?.name}/></label>
       <label>Description<textarea rows={2} name="description" defaultValue={project?.description}/></label>
       <div className="bd-filter-grid">
-        <label>Project owner<select value={owner} onChange={e=>setOwner(e.target.value)}>
+        <label>Project Owner<select value={owner} onChange={e=>setOwner(e.target.value)}>
           <MemberOptions people={workspace.employees} currentId={project?.ownerId}/>
         </select></label>
-        <label>Target date<input name="targetDate" type="date" required defaultValue={project?.targetDate||defaults.date||localDay()}/></label>
+        <label>Target Date<input name="targetDate" type="date" required defaultValue={project?.targetDate||defaults.date||localDay()}/></label>
         <label>Status<select name="status" defaultValue={project?.status||shared.status}>{statuses.map(s=><option key={s}>{s}</option>)}</select></label>
         <label>Priority<select name="priority" defaultValue={project?.priority||shared.priority}>{priorities.map(p=><option key={p}>{p}</option>)}</select></label>
       </div>
@@ -63,7 +63,7 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
           onChange={e=>setMembers(e.target.checked?[...members,p.id]:members.filter(id=>id!==p.id))}/>{p.name}{!isActiveMember(p) && " (inactive)"}
       </label>)}</div></fieldset>
       {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={onClose}>Cancel</button><button disabled={pending} className="bd-primary">{project?"Save changes":"Create project"}</button></footer>
+      <footer><button type="button" onClick={onClose}>Cancel</button><button disabled={pending} className="bd-primary">{project?"Save Changes":"Create Project"}</button></footer>
     </form>
   </Modal>;
 }
@@ -83,14 +83,14 @@ export function ColumnSettings({column,onSave,onClose}:Close & {column:BoardColu
         ...(column.options?{options:labels,...(colored?{colors:swatches}:{})}:{}),
         ...(column.type==="formula"?{formula:String(data.get("formula"))}:{})});
     }}>
-      <label>Column name<input autoFocus required maxLength={180} onFocus={e=>e.target.select()} value={name} onChange={e=>setName(e.target.value)}/></label>
-      <label>Width in pixels<input name="width" type="number" min={column.id==="name"?195:70} max={1600} required defaultValue={column.width}/></label>
+      <label>Column Name<input autoFocus required maxLength={180} onFocus={e=>e.target.select()} value={name} onChange={e=>setName(e.target.value)}/></label>
+      <label>Width In Pixels<input name="width" type="number" min={column.id==="name"?195:70} max={1600} required defaultValue={column.width}/></label>
       {column.options && <label>Labels, one per line<textarea rows={6} value={options} onChange={e=>setOptions(e.target.value)}/><small>Existing values remain until you change the cells.</small></label>}
       {colored && <div className="bd-filter-grid">{labels.map((label,i)=><label className="bd-check" key={i}>
         <input type="color" value={swatches[i]} onChange={e=>setColors(swatches.map((c,j)=>j===i?e.target.value:c))}/>{label}
       </label>)}</div>}
       {column.type==="formula" && <label>Formula<textarea name="formula" required maxLength={4000} placeholder="{Hours} * 2" defaultValue={column.formula}/><small>Use column names in braces, arithmetic, SUM, AVERAGE, MIN, MAX or ROUND.</small></label>}
-      <footer><button type="button" onClick={onClose}>Cancel</button><button className="bd-primary" disabled={!name.trim()||!!column.options&&!options.trim()}>Save column</button></footer>
+      <footer><button type="button" onClick={onClose}>Cancel</button><button className="bd-primary" disabled={!name.trim()||!!column.options&&!options.trim()}>Save Column</button></footer>
     </form>
   </Modal>;
 }
@@ -99,7 +99,7 @@ export function Rules({kind,onClose}:Close & {kind:BoardKind}) {
   const {workspace,employee}=useCastle();
   const {run,pending,error}=useWorkMutation();
   const [rules,set]=useState(workspace.boards[kind].rules);
-  return <Modal title="Board automations" onClose={onClose}>
+  return <Modal title="Board Automations" onClose={onClose}>
     <form className="bd-form" onSubmit={async e=>{
       e.preventDefault();
       if(await run({type:"setBoardRules",board:kind,rules},"Automations saved"))onClose();
@@ -108,14 +108,14 @@ export function Rules({kind,onClose}:Close & {kind:BoardKind}) {
       {rules.map(rule=>{
         const update=(patch:Partial<BoardRule>)=>set(rules.map(r=>r.id===rule.id?{...r,...patch}:r));
         return <fieldset key={rule.id}>
-          <div className="bd-between"><strong>When status changes to</strong><button type="button" aria-label="Remove automation" onClick={()=>set(rules.filter(r=>r.id!==rule.id))}><Icon icon={faTrash}/></button></div>
+          <div className="bd-between"><strong>When Status Changes To</strong><button type="button" aria-label="Remove automation" onClick={()=>set(rules.filter(r=>r.id!==rule.id))}><Icon icon={faTrash}/></button></div>
           <select aria-label="Trigger status" value={rule.when} onChange={e=>update({when:e.target.value as BoardRule["when"]})}>{statuses.map(s=><option key={s}>{s}</option>)}</select>
           <div className="bd-filter-grid">
             <label>Action<select value={rule.field} onChange={e=>{
               const field=e.target.value as BoardRule["field"];
               update({field,value:field==="priority"?"High":field==="person"?employee.id:"1"});
-            }}><option value="priority">Set priority</option><option value="date">Set deadline</option><option value="person">Assign to</option></select></label>
-            {rule.field==="date"?<label>Days from now<input type="number" required min={0} max={365} value={rule.value} onChange={e=>update({value:e.target.value})}/></label>:
+            }}><option value="priority">Set Priority</option><option value="date">Set Deadline</option><option value="person">Assign To</option></select></label>
+            {rule.field==="date"?<label>Days From Now<input type="number" required min={0} max={365} value={rule.value} onChange={e=>update({value:e.target.value})}/></label>:
               <label>Value<select value={rule.value} onChange={e=>update({value:e.target.value})}>
                 {rule.field==="person"?<MemberOptions people={workspace.employees} currentId={rule.value}/>:priorities.map(p=><option key={p}>{p}</option>)}
               </select></label>}
@@ -124,7 +124,7 @@ export function Rules({kind,onClose}:Close & {kind:BoardKind}) {
       })}
       <button type="button" onClick={()=>set([...rules,{id:crypto.randomUUID(),when:"Blocked",field:"priority",value:"High"}])}>+ Add automation</button>
       {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={onClose}>Cancel</button><button className="bd-primary" disabled={pending}>Save automations</button></footer>
+      <footer><button type="button" onClick={onClose}>Cancel</button><button className="bd-primary" disabled={pending}>Save Automations</button></footer>
     </form>
   </Modal>;
 }

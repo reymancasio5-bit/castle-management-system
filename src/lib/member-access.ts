@@ -78,7 +78,10 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
   if (actor.role !== "Administrator") throw new CastleError("Only administrators can manage access.", "FORBIDDEN", 403);
   const person = state.employees.find(p => p.id === command.employeeId);
   if (!person) throw new CastleError("This member could not be found.", "NOT_FOUND", 404);
-  if (command.type !== "setMemberTeam" && (person.role === "Administrator" || actor.id === person.id)) {
+  // Only a promotion stores a prior role. Founding and legacy administrators
+  // have none and stay protected. The acting administrator always retains access.
+  const reversal = command.type === "revokeAdministrator" && person.role === "Administrator" && person.roleBeforeAdmin;
+  if (command.type !== "setMemberTeam" && (actor.id === person.id || (person.role === "Administrator" && !reversal))) {
     throw new CastleError("Administrator accounts are protected.", "FORBIDDEN", 403);
   }
   if (person.accessStatus === "removed" || (command.revision !== undefined && command.revision !== (person.accessRevision ?? 0))) stale();
@@ -116,12 +119,20 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
       log("Team changed", person.team + " → " + command.team);
       person.team = command.team;
       break;
-    case "setMemberRole":
-      if (person.role === command.role) return;
-      log("Role changed", person.role + " → " + command.role);
-      if (person.title === person.role) person.title = command.role;
-      person.role = command.role;
+    case "grantAdministrator":
+    case "revokeAdministrator":
+    case "setMemberRole": {
+      const role = command.type === "grantAdministrator" ? "Administrator" :
+        command.type === "revokeAdministrator" ? reversal : command.role;
+      if (!role) stale();
+      if (person.role === role) return;
+      log("Role changed", person.role + " → " + role);
+      if (person.role !== "Administrator" && role === "Administrator") person.roleBeforeAdmin = person.role;
+      else delete person.roleBeforeAdmin;
+      if (person.title === person.role) person.title = role;
+      person.role = role;
       break;
+    }
     case "deactivateMember":
       person.accessStatus = "deactivated";
       log("Deactivated", "Sign-in blocked and sessions ended");

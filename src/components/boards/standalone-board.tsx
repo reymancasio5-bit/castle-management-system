@@ -27,7 +27,7 @@ function BoardList({boards, selected, onSelect, onImport}: {
       <input type="search" aria-label="Find a board" placeholder="Find a board" value={search} onChange={e => setSearch(e.target.value)}/>
     </label>
     <div className={styles.section}><strong>Content</strong>
-      <button className="bd-tool" aria-label="Import another board" title="Import a board" onClick={onImport}><Plus size={17}/></button>
+      <button className="bd-tool" aria-label="Import another board" title="Import A Board" onClick={onImport}><Plus size={17}/></button>
     </div>
     <nav aria-label="Boards" className={styles.list}>
       {[true, false].map(shared => {
@@ -35,14 +35,14 @@ function BoardList({boards, selected, onSelect, onImport}: {
         if (!group.length) return null;
         return <details open key={String(shared)}>
           <summary><ChevronDown size={14}/>{shared ? <FolderOpen size={16}/> : <LockKeyhole size={15}/>}
-            {shared ? "Workspace boards" : "Private boards"}</summary>
+            {shared ? "Workspace Boards" : "Private Boards"}</summary>
           {group.map(board => <a key={board.id} title={board.name} href={"#castle/board/" + board.id}
             aria-current={board.id === selected ? "page" : undefined} onClick={() => onSelect(board.id)}>
             <Columns3 size={15}/><span>{board.name}</span>
           </a>)}
         </details>;
       })}
-      {!matching.length && <p>{boards.length ? "No matching boards" : "No boards yet"}</p>}
+      {!matching.length && <p>{boards.length ? "No Matching Boards" : "No Boards Yet"}</p>}
     </nav>
   </>;
 }
@@ -76,33 +76,33 @@ export default function StandaloneBoards({section}: {section?: string}) {
   return <div className={"bd-theme " + styles.layout}>
     {!collapsed && <aside className={styles.sidebar}>
       <div className={styles.section}><h2>Boards</h2>
-        <button className="bd-tool" title="Hide board list" aria-label="Hide board list" onClick={toggle}><ChevronsLeft size={18}/></button>
+        <button className="bd-tool" title="Hide Board List" aria-label="Hide board list" onClick={toggle}><ChevronsLeft size={18}/></button>
       </div>
       {list}
     </aside>}
     <div className={styles.main}>
       <header className={styles.heading}>
-        {collapsed && <button className={"bd-tool " + styles.desktop} title="Show board list" aria-label="Show board list" onClick={toggle}>
+        {collapsed && <button className={"bd-tool " + styles.desktop} title="Show Board List" aria-label="Show board list" onClick={toggle}>
           <ChevronsRight size={18}/>
         </button>}
         <button className={"bd-tool " + styles.mobile} aria-label="Show boards" onClick={() => setDialog("boards")}><PanelLeft size={18}/></button>
         <h1 title={board?.name}>{board?.name ?? "Board"}</h1>
-        {board && canRename && <Menu compact label="Board options" icon={faEllipsis}>{dismiss =>
-          <button onClick={() => {dismiss(); setDialog("rename");}}>Rename board</button>}
+        {board && canRename && <Menu compact label="Board Options" icon={faEllipsis}>{dismiss =>
+          <button onClick={() => {dismiss(); setDialog("rename");}}>Rename Board</button>}
         </Menu>}
         {board && <button className={"bd-tool " + styles.import} onClick={openImport}><FileUp size={16}/>Import</button>}
       </header>
       {board ? <>
-        <div className={styles.view}><strong><Table2 size={15}/>Main table</strong>
+        <div className={styles.view}><strong><Table2 size={15}/>Main Table</strong>
           <span>{board.rows.length} {board.rows.length === 1 ? "item" : "items"}</span>
-          <span className={styles.access} title={board.shared ? "All workspace members can edit" : "Only the owner and administrators can access this board"}>
+          <span className={styles.access} title={board.shared ? "All Workspace Members Can Edit" : "Only the owner and administrators can access this board"}>
             {board.shared ? <><Users size={14}/>Workspace</> : <><LockKeyhole size={14}/>Private</>}
           </span>
         </div>
         <StandaloneTable board={board} key={board.id}/>
       </> : <section className={styles.empty}>
         <Table2 size={42} strokeWidth={1.4}/>
-        <h2>Import your first board</h2>
+        <h2>Import Your First Board</h2>
         <p>Choose an Excel workbook or CSV from monday.com, Plaky or another spreadsheet. Review the groups and columns before saving.</p>
         <button className="bd-primary bd-tool" onClick={openImport}><FileUp size={16}/>Import</button>
       </section>}
@@ -113,7 +113,7 @@ export default function StandaloneBoards({section}: {section?: string}) {
       window.location.hash = "castle/board/" + id;
       close();
     }}/>}
-    {dialog === "rename" && canRename && <NamePrompt title="Rename board" label="Board name" initial={board.name} onClose={close}
+    {dialog === "rename" && canRename && <NamePrompt title="Rename Board" label="Board Name" initial={board.name} onClose={close}
       onSave={name => {void mutate({type:"renameBoard", boardId:board.id, name}).then(close).catch(() => {});}}/>}
   </div>;
 }

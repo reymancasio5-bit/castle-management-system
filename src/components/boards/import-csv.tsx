@@ -108,12 +108,12 @@ export function ImportCsv({onClose, onImported}: Props) {
     }
   }
 
-  return <Modal title="Import CSV or Excel" className={styles.dialog} busy={!!busy} onClose={onClose}>
+  return <Modal title="Import CSV Or Excel" className={styles.dialog} busy={!!busy} onClose={onClose}>
     <form className={"bd-form " + styles.form} onSubmit={event => { event.preventDefault(); void save(); }}>
       <div className={styles.scroll}>
         <div className={styles.file}>
           <FileSpreadsheet size={26} aria-hidden/>
-          <label>Excel or CSV file
+          <label>Excel Or CSV File
             <input type="file" accept=".xlsx,.csv,.tsv,.txt" disabled={!!busy}
               onChange={e => void readFile(e.target.files?.[0], "auto")}/>
           </label>
@@ -121,7 +121,7 @@ export function ImportCsv({onClose, onImported}: Props) {
             Review the columns before creating a new board. Tasks and projects stay unchanged.</p>}
         </div>
         <div className={styles.controls}>
-          {file && !/\.xlsx$/i.test(file.name) && <label>Text encoding
+          {file && !/\.xlsx$/i.test(file.name) && <label>Text Encoding
             <select disabled={!!busy} value={encoding} onChange={e => void readFile(file, e.target.value)}>
               <option value="auto">Automatic</option><option value="utf-8">UTF-8</option>
               <option value="gb18030">GB18030 / GBK</option><option value="big5">Big5</option>
@@ -133,14 +133,14 @@ export function ImportCsv({onClose, onImported}: Props) {
               {sheets.map((s, i) => <option value={i} key={i}>{s.name}</option>)}
             </select>
           </label>}
-          {file && sheets.length > 0 && <label>Header row
+          {file && sheets.length > 0 && <label>Header Row
             <input type="number" min={1} max={sheets[sheetIndex].rows.length} required disabled={!!busy} value={header}
               onChange={e => setHeader(e.target.value)}
               onBlur={() => {
                 if (header !== String((sheet?.headerIndex ?? -1)+1)) selectSheet(sheets, sheetIndex, file.name, header ? +header-1 : undefined);
               }}/>
           </label>}
-          {options && <label>Date order
+          {options && <label>Date Order
             <select disabled={!!busy} value={options.dateOrder} onChange={e => change({dateOrder: e.target.value === "mdy" ? "mdy" : "dmy"})}>
               <option value="dmy">Day / Month / Year</option><option value="mdy">Month / Day / Year</option>
             </select>
@@ -154,11 +154,11 @@ export function ImportCsv({onClose, onImported}: Props) {
             {!!sheet.skippedSummaries && <span>{sheet.skippedSummaries} summary {sheet.skippedSummaries === 1 ? "row" : "rows"} excluded</span>}
           </div>
           <div className={styles.board}>
-            <label>Board name<input required maxLength={180} disabled={!!busy} value={options.name}
+            <label>Board Name<input required maxLength={180} disabled={!!busy} value={options.name}
               onChange={e => change({name: e.target.value})}/></label>
             <div>
               <label className="bd-check"><input type="checkbox" disabled={!!busy} checked={options.shared}
-                onChange={e => change({shared: e.target.checked})}/>Share with workspace</label>
+                onChange={e => change({shared: e.target.checked})}/>Share With Workspace</label>
               <p>{options.shared ? "Everyone in the workspace can view and edit this board." : "Only you and administrators can view and edit this board."}</p>
             </div>
           </div>
@@ -179,7 +179,7 @@ export function ImportCsv({onClose, onImported}: Props) {
             </div>
           </>}
           <details open className={styles.mapping}>
-            <summary>Match columns</summary>
+            <summary>Match Columns</summary>
             <div className={styles.list}>
               {sheet.headers.map((label, i) => {
                 const example = sheet.rows.find(row => row[i])?.[i];
@@ -188,10 +188,10 @@ export function ImportCsv({onClose, onImported}: Props) {
                   <small title={example}>{options.mapping[i] === "name" ? "Required on every row" : example ? "e.g. " + example : "Empty"}</small>
                   <select aria-label={"Map " + label} value={options.mapping[i]} disabled={!!busy}
                     onChange={e => mapColumn(i, e.target.value)}>
-                    <option value="">Skip column</option>
-                    <option value="name">Item name</option>
-                    <option value={groupField}>Board group</option>
-                    <optgroup label="Column type">
+                    <option value="">Skip Column</option>
+                    <option value="name">Item Name</option>
+                    <option value={groupField}>Board Group</option>
+                    <optgroup label="Column Type">
                       {Object.entries(newTypes).map(([value, text]) => <option key={value} value={"new:" + value}>{text}</option>)}
                     </optgroup>
                   </select>
@@ -207,7 +207,7 @@ export function ImportCsv({onClose, onImported}: Props) {
         <small role="status">{busy === "saving" ? "Saving board…" : busy ? "Reading file…" :
           mode === "demo" ? "Demo · Saved in this browser only" : plan ? plan.command.columns.length + " new columns" : ""}</small>
         <button type="button" disabled={!!busy} onClick={onClose}>Cancel</button>
-        <button className="bd-primary" disabled={!!busy || !plan || header !== String((sheet?.headerIndex ?? -1)+1)}>Import board</button>
+        <button className="bd-primary" disabled={!!busy || !plan || header !== String((sheet?.headerIndex ?? -1)+1)}>Import Board</button>
       </footer>
     </form>
   </Modal>;

@@ -180,13 +180,13 @@ function TemplateLibrary({columns, onTemplate, term}: Pick<CenterProps,"columns"
     {term ? <h3>{templates}</h3> : <>
       <p>Save a custom column for reuse on Tasks or Projects. Templates stay in this browser for {employee.name} and include only column settings. Cell values stay on the original board.</p>
       {custom.length ? <div className="column-template-save">
-        <label>Custom column
+        <label>Custom Column
           <select value={source} onChange={e => {setSource(e.target.value); setMessage("");}}>
             {custom.map(c => <option value={c.id} key={c.id}>{c.name} · {columnTitle(c.type)}</option>)}
           </select>
         </label>
         <button type="button" disabled={!chosen} onClick={saveTemplate}>
-          {chosen && saved.some(t => same(t, chosen)) ? "Update template" : "Save template"}
+          {chosen && saved.some(t => same(t, chosen)) ? "Update Template" : "Save Template"}
         </button>
       </div> : <p>Add a custom column to this board first to save its settings here.</p>}
     </>}
@@ -207,11 +207,11 @@ function TemplateLibrary({columns, onTemplate, term}: Pick<CenterProps,"columns"
           </div>
           <footer>
             {confirm === t ? <>
-              <button type="button" onClick={() => store(loadTemplates(key).filter(c => !same(c,t)), t.name + " removed from My templates.")}>Confirm delete</button>
+              <button type="button" onClick={() => store(loadTemplates(key).filter(c => !same(c,t)), t.name + " removed from My templates.")}>Confirm Delete</button>
               <button type="button" onClick={() => setConfirm(undefined)}>Cancel</button>
             </> : <>
-              <button type="button" onClick={() => onTemplate({...t, id:crypto.randomUUID()})}>Add to board</button>
-              <button type="button" aria-label="Delete template" title="Delete template" onClick={() => setConfirm(t)}><FontAwesomeIcon icon={faTrash}/></button>
+              <button type="button" onClick={() => onTemplate({...t, id:crypto.randomUUID()})}>Add To Board</button>
+              <button type="button" aria-label="Delete template" title="Delete Template" onClick={() => setConfirm(t)}><FontAwesomeIcon icon={faTrash}/></button>
             </>}
           </footer>
         </article>;
@@ -245,12 +245,12 @@ export function ColumnCenter({ onAdd, onClose, columns, onTemplate }: CenterProp
           onClick={() => { setCategory(name); setQuery(""); }}>{name}</button>)}
       </nav>
       <section key={term || category} aria-label="Available columns">
-        <h3>{term ? "Search results" : category}</h3>
+        <h3>{term ? "Search Results" : category}</h3>
         <div className="column-catalog">
           {choices.map(p => <article key={p.name}>
             <span style={{ backgroundColor: p.color }}><FontAwesomeIcon icon={p.icon} /></span>
             <div><h4>{p.name}</h4><p>{p.description}</p></div>
-            <button type="button" onClick={() => onAdd(p.types)}>Add to board</button>
+            <button type="button" onClick={() => onAdd(p.types)}>Add To Board</button>
           </article>)}
         </div>
         {!!term && !choices.length && <p className="column-no-match" role="status"><FontAwesomeIcon icon={faWandMagicSparkles}/> No matching standard columns.</p>}

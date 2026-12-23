@@ -165,22 +165,22 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
       <div className="bd-headcell">
         <button title={"Edit "+c.name} onClick={()=>setEditing(c)}>{c.name}{sort && <Icon icon={sort.desc?faArrowDown:faArrowUp}/>}</button>
         <Menu compact label={c.name+" column menu"} icon={faEllipsis}>{close=><div className="bd-column-menu">
-          <button onClick={()=>{close();setEditing(c);}}><Icon icon={faPen}/>Edit column</button>
+          <button onClick={()=>{close();setEditing(c);}}><Icon icon={faPen}/>Edit Column</button>
           {c.id!=="name" && <button onClick={()=>{close();setChanging(c);}} aria-haspopup="dialog">
             <span className="bd-type-badge" style={{backgroundColor:preset?.color}} title={preset?.name}>
               <Icon icon={preset?.icon ?? faTableColumns}/>
-            </span>Change column type<Icon icon={faAngleRight} className="bd-menu-next"/>
+            </span>Change Column Type<Icon icon={faAngleRight} className="bd-menu-next"/>
           </button>}
-          <button onClick={()=>{close();addColumn(c.id);}}><Icon icon={faCirclePlus}/>Add column to the right</button>
+          <button onClick={()=>{close();addColumn(c.id);}}><Icon icon={faCirclePlus}/>Add Column To The Right</button>
           <hr/>
-          <button onClick={()=>{close();change({sort:[{key:c.id,desc:false}]});}}><Icon icon={faArrowDownAZ}/>Sort ascending</button>
-          <button onClick={()=>{close();change({sort:[{key:c.id,desc:true}]});}}><Icon icon={faArrowDownZA}/>Sort descending</button>
+          <button onClick={()=>{close();change({sort:[{key:c.id,desc:false}]});}}><Icon icon={faArrowDownAZ}/>Sort Ascending</button>
+          <button onClick={()=>{close();change({sort:[{key:c.id,desc:true}]});}}><Icon icon={faArrowDownZA}/>Sort Descending</button>
           {i!==0 && <>
             <hr/>
             <button onClick={()=>{close();change({pinned:toggle(settings.pinned,c.id)});}}><Icon icon={frozen?faThumbtackSlash:faThumbtack}/>{frozen?"Unfreeze":"Freeze"} column</button>
-            <button onClick={()=>{close();change({hidden:[...settings.hidden,c.id]});}}><Icon icon={faEyeSlash}/>Hide column</button>
-            {index>1 && <button onClick={()=>{close();reorder(c.id,index-1);}}><Icon icon={faArrowLeft}/>Move left</button>}
-            {index<columns.length-1 && <button onClick={()=>{close();reorder(c.id,index+1);}}><Icon icon={faArrowRight}/>Move right</button>}
+            <button onClick={()=>{close();change({hidden:[...settings.hidden,c.id]});}}><Icon icon={faEyeSlash}/>Hide Column</button>
+            {index>1 && <button onClick={()=>{close();reorder(c.id,index-1);}}><Icon icon={faArrowLeft}/>Move Left</button>}
+            {index<columns.length-1 && <button onClick={()=>{close();reorder(c.id,index+1);}}><Icon icon={faArrowRight}/>Move Right</button>}
           </>}
           {!c.builtin && <hr/>}
           {!c.builtin && <button onClick={()=>{
@@ -188,18 +188,18 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             let name=c.name.slice(0,170)+" copy",n=2;
             while(columns.some(col=>col.name===name))name=c.name.slice(0,165)+" copy "+n++;
             void run({type:"duplicateBoardColumn",board:kind,columnId:c.id,name,copyValues:true},"Column duplicated");
-          }}><Icon icon={faCopy}/>Duplicate column</button>}
+          }}><Icon icon={faCopy}/>Duplicate Column</button>}
           {!linked && <button className="bd-remove-column" onClick={()=>{
             close();
             if(window.confirm("Delete "+c.name+" and all its values from this board?"))saveColumns(columns.filter(col=>col.id!==c.id));
-          }}><Icon icon={faTrash}/>Delete column</button>}
+          }}><Icon icon={faTrash}/>Delete Column</button>}
         </div>}</Menu>
         <span className="bd-resizer" onPointerDown={e=>startResize(e,c)} onDragStart={e=>{e.stopPropagation();e.preventDefault();}}/>
       </div>
     </th>;
   }
   return <>
-    {!rows.length && !!all.length && <div className="bd-empty">No matching {kind} <button onClick={()=>change({search:"",status:"",person:"",priority:"",deadline:"",project:"",rules:[]})}>Clear filters</button></div>}
+    {!rows.length && !!all.length && <div className="bd-empty">No matching {kind} <button onClick={()=>change({search:"",status:"",person:"",priority:"",deadline:"",project:"",rules:[]})}>Clear Filters</button></div>}
     <div className="bd-scroll">
       {[...groupRows].map(([key,items],groupIndex)=>{
         const group=manual?board.groups.find(g=>g.id===key):undefined;
@@ -220,15 +220,15 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             </button>
             <small>{items.length} {items.length===1?item:kind}</small>
             {group && <Menu compact icon={faEllipsis} label={title+" group menu"}>{close=><>
-              <button onClick={()=>{close();setRenameGroup(group);}}>Rename group</button>
+              <button onClick={()=>{close();setRenameGroup(group);}}>Rename Group</button>
               <label className="bd-check">Color<input type="color" defaultValue={group.color} onBlur={e=>void saveGroups(board.groups.map(g=>g.id===key?{...g,color:e.target.value}:g))}/></label>
               {[-1,1].map(dir=><button key={dir} disabled={!board.groups[groupIndex+dir]} onClick={()=>{
                 close();
                 const next=board.groups.slice();
                 next.splice(groupIndex+dir,0,...next.splice(groupIndex,1));
                 void saveGroups(next);
-              }}>{dir===-1?"Move up":"Move down"}</button>)}
-              <button onClick={()=>{close();if(window.confirm("Remove group? Its items will become ungrouped."))void saveGroups(board.groups.filter(g=>g.id!==key));}}>Remove group</button>
+              }}>{dir===-1?"Move Up":"Move Down"}</button>)}
+              <button onClick={()=>{close();if(window.confirm("Remove group? Its items will become ungrouped."))void saveGroups(board.groups.filter(g=>g.id!==key));}}>Remove Group</button>
             </>}</Menu>}
           </div>
           {!collapsed.includes(collapsedKey) && <table aria-label={title+" "+kind}>
@@ -244,7 +244,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                   select([...next]);
                 }}/></th>
               {visible.map(header)}
-              <th><button className="bd-tool" title="Add column" aria-label="Add column" onClick={()=>addColumn()}><Icon icon={faPlus}/></button></th>
+              <th><button className="bd-tool" title="Add Column" aria-label="Add column" onClick={()=>addColumn()}><Icon icon={faPlus}/></button></th>
             </tr></thead>
             <tbody>{items.map(row=>{
               const count=row.task?.subtasks.length??related.filter(t=>t.values.project===row.id).length;
@@ -258,14 +258,14 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                       <span className="bd-grip" draggable={row.editable} onDragStart={e=>e.dataTransfer.setData("castle-row",row.id)}><Icon icon={faGripVertical}/></span>
                       {canExpand && <button className="bd-expand" aria-label={"Subitems for "+row.name} aria-expanded={expanded.includes(row.id)} onClick={()=>expand(toggle(expanded,row.id))}><Icon icon={expanded.includes(row.id)?faAngleDown:faAngleRight}/>{count||""}</button>}
                       <button className="bd-item-name" title={row.name} onClick={()=>open(row.id)}>{row.name}</button>
-                      {showUpdates && <button className="bd-updates" title="Open updates" aria-label={"Updates for "+row.name}
+                      {showUpdates && <button className="bd-updates" title="Open Updates" aria-label={"Updates for "+row.name}
                         onClick={()=>open(row.id)}><Icon icon={faCommentDots}/>{updates > 0 && <span>{updates}</span>}</button>}
                       <Menu compact icon={faEllipsis} label={"Actions for "+row.name}>{close=><>
-                        {showUpdates && <button onClick={()=>{close();open(row.id);}}>Open updates</button>}
-                        {!showUpdates && !row.editable && <button onClick={()=>{close();open(row.id);}}>Project details</button>}
+                        {showUpdates && <button onClick={()=>{close();open(row.id);}}>Open Updates</button>}
+                        {!showUpdates && !row.editable && <button onClick={()=>{close();open(row.id);}}>Project Details</button>}
                         {row.editable && <>
                           <button onClick={()=>{close();setRename(row);}}>Rename</button>
-                          {row.project && <button onClick={()=>{close();editProject(row);}}>Edit project</button>}
+                          {row.project && <button onClick={()=>{close();editProject(row);}}>Edit Project</button>}
                           <button onClick={()=>{close();bulk("duplicate",[row.id]);}}>Duplicate</button>
                           {role!=="Employee" && <button onClick={()=>{close();bulk("archive",[row.id]);}}>Archive</button>}
                           {role!=="Employee" && <button className="bd-delete" aria-haspopup="dialog"
@@ -293,11 +293,11 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
           </table>}
         </section>;
       })}
-      <button className="bd-addgroup" onClick={addGroup}><Icon icon={faPlus}/> Add new group</button>
+      <button className="bd-addgroup" onClick={addGroup}><Icon icon={faPlus}/> Add New Group</button>
     </div>
     {changing && <ChangeType kind={kind} column={changing} close={()=>setChanging(undefined)} onFormula={()=>setFormulaSource(changing.id)}/>}
     {editing && <ColumnSettings column={editing} onClose={closeSettings} onSave={c=>{saveColumns(columns.map(old=>old.id===c.id?c:old));closeSettings();}}/>}
     {rename && <NamePrompt title={"Rename "+item} initial={rename.name} onClose={()=>setRename(undefined)} onSave={name=>{void edit(rename.id,"name",name);setRename(undefined);}}/>}
-    {renameGroup && <NamePrompt title="Rename group" initial={renameGroup.name} onClose={()=>setRenameGroup(undefined)} onSave={name=>{void saveGroups(board.groups.map(g=>g.id===renameGroup.id?{...g,name}:g));setRenameGroup(undefined);}}/>}
+    {renameGroup && <NamePrompt title="Rename Group" initial={renameGroup.name} onClose={()=>setRenameGroup(undefined)} onSave={name=>{void saveGroups(board.groups.map(g=>g.id===renameGroup.id?{...g,name}:g));setRenameGroup(undefined);}}/>}
   </>;
 }

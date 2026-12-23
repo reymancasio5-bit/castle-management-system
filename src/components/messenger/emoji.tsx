@@ -43,11 +43,11 @@ function Picker({ choose, close }: { choose: (glyph: string) => void; close: () 
         </button>;
       })}
     </div>
-    <strong className={styles.title}>{query ? "Search results" : categories[category][0]}</strong>
+    <strong className={styles.title}>{query ? "Search Results" : categories[category][0]}</strong>
     <div className={styles.grid} ref={grid} onKeyDown={move}>
       {glyphs.map((glyph, index) => <button key={glyph} type="button" tabIndex={index ? -1 : 0}
         aria-label={glyph} onClick={() => choose(glyph)}>{glyph}</button>)}
-      {!glyphs.length && <p role="status">No matching emoji</p>}
+      {!glyphs.length && <p role="status">No Matching Emoji</p>}
     </div>
   </>;
 }

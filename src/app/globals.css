@@ -5,13 +5,13 @@
   --ink: #0e2142;
   --secondary: #435473;
   --muted: #5e6c88;
-  --back: #f4f3ec;
-  --panel: #fcfbf7;
-  --side: #faf9f3;
-  --line: #d5d8dd;
+  --back: #f3f6fa;
+  --panel: #fff;
+  --side: #fafdff;
+  --line: #d7e0eb;
   --accent: #0066cc;
   --green: #16745c;
-  --active: #e5e7e4;
+  --active: #deebfc;
   --sidebar-w: var(--sidebar-preference, clamp(240px, 18vw, 280px));
   --header-h: 52px;
 }
@@ -54,7 +54,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .help-float>i {position:relative;display:grid;place-items:center;width:calc(82 * var(--u));height:calc(82 * var(--u));border:2px solid #111723;border-radius:50%;background:white;box-shadow:0 12px 40px #13273c30}
 .help-float img {border-radius:50%;object-fit:contain;width:76%;height:76%}
 .help-float b {position:absolute;right:0;top:0;width:24%;height:24%;border:3px solid #a4d6ba;background:#31a572;border-radius:50%}
-.dialog-shade {position:fixed;inset:0;background:#101d304d;backdrop-filter:blur(3px);z-index:50}
+.dialog-shade {position:fixed;inset:0;background:linear-gradient(124deg,#101d305a,#16243a72);z-index:50}
 .castle-dialog {position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(540px,calc(100vw - 32px));max-height:88svh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:23px;box-shadow:0 30px 110px #12213e32;padding:32px;z-index:51}
 .castle-dialog h2 {font-size:27px;font-weight:680;letter-spacing:-.04em;margin:10px 30px 8px 0;line-height:1.2}
 .castle-dialog [id^="radix-"]:is(p),.castle-dialog>p:not(.eyebrow) {color:var(--muted);line-height:1.5}
@@ -244,7 +244,12 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   z-index: -2;
   pointer-events: none;
   border-radius: inherit;
-  background: var(--active);
+  background: linear-gradient(116deg, color-mix(in srgb,#49b7c4 10%,var(--active)),var(--active) 68%,color-mix(in srgb,#628de2 12%,var(--active)));
+  box-shadow:inset 0 1px 1px #fff3, inset 0 0 0 1px #558ec41c;
+}
+.nav-group button.selected > svg { color:light-dark(#0e5ead,#8bbfff);fill:color-mix(in srgb,currentColor 10%,transparent) }
+.workspace-shell .workspace-header {
+  background: linear-gradient(115deg, var(--side), color-mix(in srgb, var(--side) 96%, #71cbfa));
 }
 
 .nav-group button::before {
@@ -263,13 +268,13 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     transition: clip-path 360ms cubic-bezier(.2,.75,.2,1);
   }
 
-  :root { --flow: cubic-bezier(.22,.76,.26,1); }
+  :root { --flow: cubic-bezier(.18,.8,.22,1); }
 
   :where(button, a, input, select, textarea, option, summary, .cw-search,
     .ops-icon-tile, .cw-status, .cw-checklist span, .cw-avatar) {
-    transition: color 160ms ease, background-color 180ms ease, border-color 180ms ease,
-      box-shadow 220ms ease, opacity 160ms ease, translate 220ms var(--flow),
-      scale 200ms var(--flow), border-radius 260ms var(--flow);
+    transition: color 180ms ease, background-color 220ms ease, border-color 220ms ease,
+      box-shadow 240ms var(--flow), opacity 160ms ease, translate 240ms var(--flow),
+      scale 260ms var(--flow), border-radius 320ms var(--flow);
   }
   :where(body, .sidebar, .workspace-header, .profile-menu, .castle-dialog, .ops-card, .ops-stat, .ops-segment, .board-shell, .theme-picker,
     .cw-surface, .cw-dialog, .cw-switch, .cw-panel-head) {
@@ -277,6 +282,29 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   }
   button > svg, .cw-person-card .cw-between svg, .project-glyph, .help-float > i {
     transition: scale 160ms var(--flow), transform 240ms var(--flow), color 180ms ease;
+  }
+  :where(button:enabled, a[href], summary):active {
+    scale:.975;
+    transition-duration:85ms;
+  }
+  :is(.nav-group button, .sidebar-toggle, .dialog-close, .bd-tool, .profile-links button):enabled:active {
+    border-radius:19px;
+    background-color:color-mix(in srgb, var(--accent) 14%, transparent);
+    scale:.96 1.015;
+  }
+  :is(.profile-menu, [role=menu], .bd-pop):not([hidden]) {
+    animation:flow-reveal 220ms var(--flow);
+  }
+  @media (width > 1100px) {
+    .workspace-shell:not(:has(.sidebar-resizer:active)) .castle-sidebar {
+      transition:width 325ms var(--flow), padding 325ms var(--flow),background-color 220ms ease;
+    }
+    .workspace-shell:not(:has(.sidebar-resizer:active)) :is(.main-content,.workspace-header) {
+      transition:margin-left 325ms var(--flow), background-color 220ms ease, color 180ms ease;
+    }
+    .castle-sidebar[data-collapsed=false] :is(.nav-label,.castle-logo,.copyright) {
+      animation:flow-reveal 250ms 55ms var(--flow) backwards;
+    }
   }
   :is(.ops-btn, .cw-btn, .action-button, .ops-round, .dialog-close,
     .cw-iconbtn, .ops-composer button, .workspace-header > button,
@@ -316,18 +344,18 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   .workspace-shell .main-content {
     position: relative;
     isolation: isolate;
-    animation: screen-arrive 340ms cubic-bezier(.2,.75,.2,1);
+    animation: screen-arrive 325ms var(--flow);
   }
 
   .workspace-shell .main-content::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;
-    height: min(70svh, 560px);
+    height: min(46svh, 380px);
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%);
-    animation: screen-wash 500ms ease-out both;
+    background: radial-gradient(ellipse at top left, color-mix(in srgb, #238fde 15%, transparent), transparent 70%);
+    animation: screen-wash 440ms ease-out both;
   }
 
   .nav-group button:focus-visible::before {
@@ -375,6 +403,11 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     }
   }
 
+}
+
+@keyframes flow-reveal {
+  from { opacity:0; translate:0 -5px; scale:.985 .96 }
+  to { opacity:1; translate:0 0; scale:1 }
 }
 
 @keyframes icon-settle {

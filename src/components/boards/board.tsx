@@ -42,7 +42,7 @@ export function Board({kind}:{kind:BoardKind}) {
   const {run,pending,error}=useWorkMutation(true);
   const board=workspace.boards[kind];
   const {columns}=board;
-  const tasks=kind==="tasks", item=tasks?"task":"project", title=tasks?(role==="Employee"?"My work":"Tasks"):"Projects";
+  const tasks=kind==="tasks", item=tasks?"task":"project", title=tasks?(role==="Employee"?"My Work":"Tasks"):"Projects";
   const allRows=boardRows(workspace,employee,false,kind);
   const all=allRows[kind],related=tasks?allRows.projects:allRows.tasks;
   const canCreate=tasks || role!=="Employee";
@@ -229,45 +229,45 @@ export function Board({kind}:{kind:BoardKind}) {
     if(panel!=="renameView")switchTo(views.length-1);
     close();
   }
-  const savedViewButton=<button onClick={()=>setPanel("view")}>Save as new view</button>;
+  const savedViewButton=<button onClick={()=>setPanel("view")}>Save As New View</button>;
   const addGroup=()=>setPanel("group");
   const archived=panel==="archive"?boardRows(workspace,employee,true,kind)[kind]:[];
   return <section className="bd-root bd-theme">
     <header className="bd-heading">
       <h1>{title}</h1>
-      <Menu compact label="Board menu" icon={faAngleDown}>{dismiss=><>
-        <button onClick={()=>{dismiss();change(emptySettings);}}>Reset current view</button>
+      <Menu compact label="Board Menu" icon={faAngleDown}>{dismiss=><>
+        <button onClick={()=>{dismiss();change(emptySettings);}}>Reset Current View</button>
         <button onClick={()=>{dismiss();download();}}><Icon icon={faFileArrowDown}/>Export CSV</button>
         {role!=="Employee" && <>
-          <button onClick={()=>{dismiss();setPanel("archive");}}><Icon icon={faBoxArchive}/>Archived {kind}</button>
+          <button onClick={()=>{dismiss();setPanel("archive");}}><Icon icon={faBoxArchive}/>Archived {tasks ? "Tasks" : "Projects"}</button>
         </>}
       </>}</Menu>
       <div className="bd-right">
         {role!=="Employee" && <button className="bd-tool" onClick={()=>setPanel("rules")}><Icon icon={faRobot}/>Automate{board.rules.length?" / "+board.rules.length:""}</button>}
         {employee.role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
-        <button className="bd-tool" title="Copy board link" aria-label="Copy board link" onClick={async()=>{
+        <button className="bd-tool" title="Copy Board Link" aria-label="Copy board link" onClick={async()=>{
           try{await navigator.clipboard.writeText(location.href);notify("Board link copied");}catch{notify("Copy the board address from your browser.");}
         }}><Icon icon={faLink}/></button>
       </div>
     </header>
     <div className="bd-tabs">
-      {modes.map(name=><button key={name} aria-pressed={!current&&name===view} onClick={()=>tab(name)}>{name}</button>)}
+      {modes.map(name=><button key={name} aria-pressed={!current&&name===view} onClick={()=>tab(name)}>{name==="Main table"?"Main Table":name}</button>)}
       {prefs.views.map((v,i)=><button key={v.name} aria-pressed={i===viewIndex} onClick={()=>tab(v.mode,i)}>{v.name}</button>)}
-      <Menu compact label="View options" icon={faEllipsis}>{dismiss=><div className="bd-view-menu" onClick={dismiss}>
+      <Menu compact label="View Options" icon={faEllipsis}>{dismiss=><div className="bd-view-menu" onClick={dismiss}>
         {savedViewButton}
         {current && <>
-          <button onClick={()=>setPanel("renameView")}>Rename view</button>
-          <button onClick={()=>{if(window.confirm("Remove this saved view?")){save({...prefs,views:prefs.views.filter((_,i)=>i!==viewIndex)});tab("Main table");}}}>Delete view</button>
+          <button onClick={()=>setPanel("renameView")}>Rename View</button>
+          <button onClick={()=>{if(window.confirm("Remove this saved view?")){save({...prefs,views:prefs.views.filter((_,i)=>i!==viewIndex)});tab("Main table");}}}>Delete View</button>
         </>}
       </div>}</Menu>
-      <button title="Add view" aria-label="Add view" onClick={()=>setPanel("view")}><Icon icon={faPlus}/></button>
+      <button title="Add View" aria-label="Add view" onClick={()=>setPanel("view")}><Icon icon={faPlus}/></button>
     </div>
     <div className="bd-bar">
       {canCreate && <div className="bd-new">
-        <button className="bd-primary" onClick={()=>create()}>New {item}</button>
-        <Menu compact icon={faAngleDown} label="New options">{dismiss=><>
-          <button onClick={()=>{dismiss();create();}}>New {item}</button>
-          <button onClick={()=>{dismiss();addGroup();}}>New group</button>
+        <button className="bd-primary" onClick={()=>create()}>New {tasks?"Task":"Project"}</button>
+        <Menu compact icon={faAngleDown} label="New Options">{dismiss=><>
+          <button onClick={()=>{dismiss();create();}}>New {tasks?"Task":"Project"}</button>
+          <button onClick={()=>{dismiss();addGroup();}}>New Group</button>
         </>}</Menu>
       </div>}
       <label className="bd-search"><Icon icon={faMagnifyingGlass}/><input placeholder="Search" aria-label={"Search "+kind} value={settings.search} onChange={e=>change({search:e.target.value})}/></label>
@@ -298,8 +298,8 @@ export function Board({kind}:{kind:BoardKind}) {
             </label>;
           })}
         </div>}</Menu>
-        <Menu icon={faArrowRight} label="Move to" disabled={pending}>{dismiss=><div className="bd-bulk-fields">
-          {!!board.groups.length && <label>Move to group
+        <Menu icon={faArrowRight} label="Move To" disabled={pending}>{dismiss=><div className="bd-bulk-fields">
+          {!!board.groups.length && <label>Move To Group
             <select value="choose" onChange={e=>{
               const value=e.target.value;
               dismiss();
@@ -310,12 +310,12 @@ export function Board({kind}:{kind:BoardKind}) {
               {board.groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}
             </select>
           </label>}
-          <button onClick={()=>{dismiss();setPanel("moveGroup");}}><Icon icon={faPlus}/>Move to new group</button>
+          <button onClick={()=>{dismiss();setPanel("moveGroup");}}><Icon icon={faPlus}/>Move To New Group</button>
         </div>}</Menu>
         {role!=="Employee" && <button className="bd-delete" disabled={pending} aria-haspopup="dialog"
           onClick={()=>void bulk("delete",selected)}><Icon icon={faTrash}/>Delete</button>}
       </div>
-      <button onClick={()=>select([])} aria-label="Clear selection" title="Clear selection"><Icon icon={faXmark}/></button>
+      <button onClick={()=>select([])} aria-label="Clear selection" title="Clear Selection"><Icon icon={faXmark}/></button>
     </div>}
     {view==="Main table"?<BoardTable kind={kind} rows={filtered} all={all} related={related} visible={visible} settings={{...settings,groupBy}}
       change={change} selected={selected} select={select} display={display} edit={edit} open={open} create={create} canCreate={canCreate}
@@ -327,8 +327,8 @@ export function Board({kind}:{kind:BoardKind}) {
     {(panel==="new"||panel==="edit") && <ItemForm kind={kind} defaults={panel==="edit"?{}:defaults} project={panel==="edit"?project:undefined} onClose={close}/>}
     {panel==="subtask" && hasPage(employee,"work") && <TaskForm projectId={defaults.project} onClose={close}/>}
     {panel==="rules" && <Rules kind={kind} onClose={close}/>}
-    {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save as new view":"Rename view"} label="View name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
-    {(panel==="group"||panel==="moveGroup") && <NamePrompt title={panel==="moveGroup"?"Move to new group":"New group"} label="Group name" submit={panel==="moveGroup"?"Create and move":"Add group"} onClose={close} onSave={async name=>{
+    {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save As New View":"Rename View"} label="View Name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
+    {(panel==="group"||panel==="moveGroup") && <NamePrompt title={panel==="moveGroup"?"Move To New Group":"New Group"} label="Group Name" submit={panel==="moveGroup"?"Create And Move":"Add Group"} onClose={close} onSave={async name=>{
       const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};
       if(await run({type:"setBoardGroups",board:kind,groups:[...board.groups,group]})){
         if(panel==="moveGroup")await moveSelection(group.id);
@@ -338,7 +338,7 @@ export function Board({kind}:{kind:BoardKind}) {
     }}/>}
     {confirmation && <RowConfirmation target={confirmation} rows={all}
       onClose={()=>setConfirmation(undefined)} onSaved={()=>{setConfirmation(undefined);select([]);}}/>}
-    {panel==="archive" && <Modal title={"Archived "+kind} onClose={close}>
+    {panel==="archive" && <Modal title={tasks ? "Archived Tasks" : "Archived Projects"} onClose={close}>
       {!archived.length && <p>No archived {kind}.</p>}
       {archived.map(row=><div className="bd-between" key={row.id}>{row.name}<button className="bd-tool" disabled={pending} onClick={()=>void run({type:"archiveRows",board:kind,ids:[row.id],archived:false},"Restored")}>Restore</button></div>)}
       {error && <p role="alert">{error}</p>}

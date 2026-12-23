@@ -38,7 +38,7 @@ function PersonalWorkload({ tasks }: { tasks: Task[] }) {
   const weekEnd = dayOffset(7);
   const hours = open.reduce((total, task) => total + task.effort, 0);
   return <dl className={styles.estimates}>
-    <div><dt>Estimated work</dt><dd>{+hours.toFixed(2)}h</dd></div>
+    <div><dt>Estimated Work</dt><dd>{+hours.toFixed(2)}h</dd></div>
     <div><dt>Due in the next 7 days</dt><dd>{open.filter(t => t.dueDate >= today && t.dueDate <= weekEnd).length}</dd></div>
     <div><dt>Overdue</dt><dd>{open.filter(t => isOverdue(t, today)).length}</dd></div>
   </dl>;
@@ -62,7 +62,7 @@ function Throughput({ tasks, filtered, member, onMember }: Pick<RegisterProps, "
   return <section className={`ops-card ${styles.throughput}`} aria-label="Daily task throughput">
     <div className={styles.timeline}>
       <div className={styles.sectionTitle}>
-        <h3>Daily task throughput</h3>
+        <h3>Daily Task Throughput</h3>
         {!!filtered.length && <div className={styles.pager}>
           {(index > 0 || hasEarlier) && <button className={styles.icon} disabled={!hasEarlier} aria-label="Earlier assignments" onClick={() => setWeek(index + 1)}><Icon icon={faChevronLeft}/></button>}
           <span aria-live="polite">{range}</span>
@@ -88,8 +88,8 @@ function Throughput({ tasks, filtered, member, onMember }: Pick<RegisterProps, "
       </div> : <Empty>No daily assignments match these filters.</Empty>}
     </div>
     <div className={styles.workloads}>
-      <h3>{role === "Employee" ? "My workload" : "Team workload"}</h3>
-      <small>{!activeMembers.length ? "No tasks assigned to active members." : role === "Employee" ? "All assigned tasks" : "Select a member to filter tasks"}</small>
+      <h3>{role === "Employee" ? "My Workload" : "Team Workload"}</h3>
+      <small>{!activeMembers.length ? "No tasks assigned to active members." : role === "Employee" ? "All Assigned Tasks" : "Select a member to filter tasks"}</small>
       <div className={styles.memberList}>
         {activeMembers.map(p => {
           const summary = <>
@@ -118,7 +118,7 @@ function TaskActions({ task, onEdit }: { task: Task; onEdit: (id: string) => voi
         <Icon icon={/evidence|proof|closure/i.test(column.name) ? faFileCircleCheck : faArrowUpRightFromSquare}/>
       </a>;
     })}
-    <button className={styles.icon} aria-label={`Edit ${task.title}`} title="Edit task" onClick={() => onEdit(task.id)}><Icon icon={faPen}/></button>
+    <button className={styles.icon} aria-label={`Edit ${task.title}`} title="Edit Task" onClick={() => onEdit(task.id)}><Icon icon={faPen}/></button>
   </div>;
 }
 
@@ -128,7 +128,7 @@ export function TaskRegister({ tasks, filtered, rows, projects, pager, member, o
   const active = filtered.filter(task => task.status !== "Done");
   const people = new Map(workspace.employees.map(p => [p.id, p]));
   const person = (task: Task) => <span className={styles.person}><Avatar person={people.get(task.assigneeId)}/>{people.get(task.assigneeId)?.name}</span>;
-  const status = (task: Task) => <button className={styles.status} title="Open task progress" aria-label={task.title + " · " + task.status} onClick={() => openTask(task.id)}>
+  const status = (task: Task) => <button className={styles.status} title="Open Task Progress" aria-label={task.title + " · " + task.status} onClick={() => openTask(task.id)}>
     <Status value={task.status}/>
   </button>;
   const title = (task: Task) => <button className={styles.taskName} onClick={() => openTask(task.id)}>{task.title}</button>;
@@ -138,7 +138,7 @@ export function TaskRegister({ tasks, filtered, rows, projects, pager, member, o
     {!!filtered.length && <section aria-label="Active queue">
       <div className={styles.sectionTitle}>
         <h3>Active queue <span>{active.length}</span></h3>
-        {active.length > 6 && <button className="ops-inline" onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show all " + active.length}</button>}
+        {active.length > 6 && <button className="ops-inline" onClick={() => setExpanded(!expanded)}>{expanded ? "Show Fewer" : "Show All " + active.length}</button>}
       </div>
       <div className={styles.queue}>
         {(expanded ? active : active.slice(0, 6)).map(task => <article className={styles.queueItem} key={task.id}>
@@ -157,7 +157,7 @@ export function TaskRegister({ tasks, filtered, rows, projects, pager, member, o
       <div className={styles.sectionTitle}><h3>Task Register <span>{filtered.length}</span></h3>{pager}</div>
       {rows.length ? <table aria-label="Task register">
         <thead><tr>
-          <th>ID</th><th>Date</th><th>Assigned to</th><th>Task / Deliverable</th><th>Status</th><th>Completed</th><th>Actions</th>
+          <th>ID</th><th>Date</th><th>Assigned To</th><th>Task / Deliverable</th><th>Status</th><th>Completed</th><th>Actions</th>
         </tr></thead>
         <tbody>{rows.map(task => <tr key={task.id}>
           <td title={task.id}>#{shortId(task.id)}</td>

@@ -2,14 +2,14 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function openPicker(page: Page, column: string) {
   await page.getByRole("button", { name: column + " column menu", exact: true }).first().click();
-  await page.getByRole("button", { name: "Change column type", exact: true }).click();
-  return page.getByRole("dialog", { name: "Change column type" });
+  await page.getByRole("button", { name: "Change Column Type", exact: true }).click();
+  return page.getByRole("dialog", { name: "Change Column Type" });
 }
 
 async function choose(picker: Locator, type: string) {
   await picker.getByRole("searchbox", { name: "Search column types" }).fill(type);
   await picker.getByRole("radio", { name: type, exact: true }).check();
-  await picker.getByRole("button", { name: "Change type", exact: true }).click();
+  await picker.getByRole("button", { name: "Change Type", exact: true }).click();
   await expect(picker).toHaveCount(0);
 }
 
@@ -17,7 +17,7 @@ test("sorting and freezing follow the column while Calendar edits the underlying
   await page.goto("/#castle/work");
   const menu = page.getByRole("button",{name:"Due date column menu",exact:true}).first();
   await menu.click();
-  await page.getByRole("button",{name:"Sort descending", exact:true}).click();
+  await page.getByRole("button",{name:"Sort Descending", exact:true}).click();
   const first = page.locator("tr[data-row]").first();
   await expect(first).toHaveAttribute("data-row","t3");
   await menu.click();
@@ -35,7 +35,7 @@ test("sorting and freezing follow the column while Calendar edits the underlying
   await date.fill(next);
   await date.press("Enter");
   await expect(date).toHaveValue(next);
-  await page.getByRole("button",{name:"Main table",exact:true}).click();
+  await page.getByRole("button",{name:"Main Table",exact:true}).click();
   await choose(await openPicker(page,"Due date"),"Date");
   await expect(page.getByLabel("Due date for Statement Task")).toHaveValue(next);
 });
@@ -47,12 +47,12 @@ test("Due date menu shows icons and swaps the column type without changing the t
   const original = await deadline.inputValue();
   await page.getByRole("button", {name:"Due date column menu", exact:true}).first().click();
   const menu = page.getByRole("region", {name:"Due date column menu options"});
-  await expect(menu.getByRole("button", {name:"Edit column", exact:true})).toBeVisible();
+  await expect(menu.getByRole("button", {name:"Edit Column", exact:true})).toBeVisible();
   await expect(menu.locator("button:not(:has(svg[data-icon]))")).toHaveCount(0);
   await page.screenshot({path:info.outputPath("column-menu.png"), animations:"disabled"});
-  await menu.getByRole("button", {name:"Change column type", exact:true}).click();
-  const picker = page.getByRole("dialog", {name:"Change column type"});
-  await expect(picker.getByRole("button", {name:"Change type", exact:true})).toBeDisabled();
+  await menu.getByRole("button", {name:"Change Column Type", exact:true}).click();
+  const picker = page.getByRole("dialog", {name:"Change Column Type"});
+  await expect(picker.getByRole("button", {name:"Change Type", exact:true})).toBeDisabled();
   await expect(picker.locator('svg[data-icon="calendar"]').first()).toBeVisible();
   await expect(picker.locator('svg[data-icon="font"]').first()).toBeVisible();
   await picker.screenshot({path:info.outputPath("column-picker.png"), animations:"disabled"});
@@ -78,7 +78,7 @@ test("a Projects custom column supports cancelling and changing type in dark mod
   await page.getByRole("button", {name:"Column Center", exact:true}).click();
   const center = page.getByRole("dialog", {name:"Column Center"});
   const card = center.getByRole("article").filter({has:page.getByRole("heading", {name:"Text", exact:true})});
-  await card.getByRole("button", {name:"Add to board"}).click();
+  await card.getByRole("button", {name:"Add To Board"}).click();
   const row = page.locator('tr[data-row="p1"]');
   const value = row.getByRole("textbox", {name:"Text", exact:true});
   await value.fill("42");

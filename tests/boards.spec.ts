@@ -7,24 +7,24 @@ test("a rule applies to an inline status change and groups, archive and restore 
   await page.screenshot({path:info.outputPath("board.png")});
   await page.getByRole("button",{name:"Automate"}).click();
   await page.getByRole("button",{name:"Add automation"}).click();
-  await page.getByRole("button",{name:"Save automations"}).click();
+  await page.getByRole("button",{name:"Save Automations"}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await row.getByLabel("Status for Statement Task").selectOption("Blocked");
   await expect(row.getByLabel("Priority for Statement Task")).toHaveValue("High");
-  await page.getByRole("button",{name:"Add new group"}).click();
-  await page.getByLabel("Group name").fill("Finance");
-  await page.getByRole("button",{name:"Add group",exact:true}).click();
+  await page.getByRole("button",{name:"Add New Group"}).click();
+  await page.getByLabel("Group Name").fill("Finance");
+  await page.getByRole("button",{name:"Add Group",exact:true}).click();
   await row.getByLabel("Select Statement Task").check();
-  await page.getByRole("button",{name:"Move to",exact:true}).click();
-  await page.getByLabel("Move to group").selectOption({label:"Finance"});
+  await page.getByRole("button",{name:"Move To",exact:true}).click();
+  await page.getByLabel("Move To Group").selectOption({label:"Finance"});
   await expect(page.getByRole("table",{name:"Finance tasks"})).toContainText("Statement Task");
   await row.getByRole("button",{name:"Actions for Statement Task"}).click();
   await page.getByRole("button",{name:"Archive",exact:true}).click();
   const confirm=page.getByRole("dialog",{name:"Archive 1 task?",exact:true});
   await confirm.getByRole("button",{name:"Archive",exact:true}).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole("button",{name:"Board menu"}).click();
-  await page.getByRole("button",{name:"Archived tasks"}).click();
+  await page.getByRole("button",{name:"Board Menu"}).click();
+  await page.getByRole("button",{name:"Archived Tasks"}).click();
   await page.getByRole("button",{name:"Restore"}).click();
   await expect(row).toHaveCount(1);
   await page.reload();
@@ -63,8 +63,8 @@ test("the floating selection bar keeps the board in place and confirms a bulk ar
   await confirm.getByRole("button",{name:"Archive",exact:true}).click();
   await expect(bar).toHaveCount(0);
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
-  await page.getByRole("button",{name:"Board menu"}).click();
-  await page.getByRole("button",{name:"Archived projects"}).click();
+  await page.getByRole("button",{name:"Board Menu"}).click();
+  await page.getByRole("button",{name:"Archived Projects"}).click();
   const restore=page.getByRole("button",{name:"Restore",exact:true});
   await expect(restore).toHaveCount(2);
   await restore.first().click();
@@ -101,10 +101,10 @@ test("task selection stays fixed while scrolling and actions target the checked 
   await expect(page.getByLabel("Priority for Statement Task")).toHaveValue("High");
   await expect(bar).toHaveCount(0);
   await checkbox.check();
-  await bar.getByRole("button",{name:"Move to"}).click();
-  await page.getByRole("button",{name:"Move to new group"}).click();
-  await page.getByLabel("Group name").fill("Review queue");
-  await page.getByRole("button",{name:"Create and move"}).click();
+  await bar.getByRole("button",{name:"Move To"}).click();
+  await page.getByRole("button",{name:"Move To New Group"}).click();
+  await page.getByLabel("Group Name").fill("Review queue");
+  await page.getByRole("button",{name:"Create And Move"}).click();
   const group=page.getByRole("table",{name:"Review queue tasks"});
   await expect(group).toContainText("Statement Task");
   await checkbox.check();
@@ -114,13 +114,13 @@ test("task selection stays fixed while scrolling and actions target the checked 
 
 test("a new project can be filtered in a saved view and opened",async({page})=>{
   await page.goto("/#castle/projects");
-  await page.getByRole("button",{name:"New project",exact:true}).click();
-  await page.getByLabel("Project name").fill("Coastal listings");
-  await page.getByRole("button",{name:"Create project"}).click();
+  await page.getByRole("button",{name:"New Project",exact:true}).click();
+  await page.getByLabel("Project Name").fill("Coastal listings");
+  await page.getByRole("button",{name:"Create Project"}).click();
   await expect(page.locator(".bd-item-name")).toHaveCount(3);
   await page.getByLabel("Search projects").fill("Coastal");
   await page.getByRole("button",{name:"Add view",exact:true}).click();
-  await page.getByLabel("View name").fill("Beach houses");
+  await page.getByLabel("View Name").fill("Beach houses");
   await page.getByRole("button",{name:"Save",exact:true}).click();
   await page.reload();
   await page.getByRole("button",{name:"Beach houses"}).click();
@@ -158,7 +158,7 @@ test("the mobile table scrolls without widening the page and the column catalog 
 test("quick add opens an editable row with the group's status and a checklist",async({page})=>{
   await page.goto("/#castle/work");
   const table=page.getByRole("table",{name:"To Do tasks"});
-  await table.getByRole("button",{name:"Add task",exact:false}).click();
+  await table.getByRole("button",{name:"Add Task",exact:false}).click();
   await table.getByLabel("New task name").fill("Check owner statement");
   await table.getByLabel("Quick assignee").selectOption({label:"Joey"});
   await table.getByLabel("New task name").press("Enter");

@@ -238,7 +238,7 @@ body .bd-group .bd-cover select {opacity:0;position:absolute;inset:0}
 .bd-menu button[aria-pressed=true] {background:var(--bd-selected);color:var(--bd-selected-text)}
 .bd-menu button[aria-pressed=true]::after {content:"✓";margin-left:auto}
 .bd-modal {margin:auto;width:min(510px,calc(100vw - 24px));max-height:90dvh;padding:23px}
-.bd-modal::backdrop {background:var(--bd-shade);backdrop-filter:blur(3px)}
+.bd-modal::backdrop {background:var(--bd-shade)}
 .bd-modal header,.bd-between {display:flex;align-items:center;justify-content:space-between;gap:10px}
 .bd-modal header {margin-bottom:18px}
 .bd-modal h2 {font-size:21px;font-weight:600;letter-spacing:-.5px}

@@ -98,7 +98,7 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
   return <div id={id} className={styles.panel} ref={panel} role="dialog" aria-label="Notifications" tabIndex={-1}>
     <div className={styles.heading}>
       <h2>Notifications</h2>
-      <button aria-label="Notification settings" title="Notification settings"
+      <button aria-label="Notification settings" title="Notification Settings"
         onClick={() => { close(); window.location.hash = "castle/settings/notifications"; }}>
         <Settings size={17} aria-hidden/>
       </button>
@@ -114,7 +114,7 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
       </div>
       <button className={styles.markAll} aria-disabled={!unread.length || !!pending} aria-busy={pending === "all"}
         onClick={() => { if (unread.length && !pending) void mark(); }}>
-        {pending === "all" ? <LoaderCircle size={16} aria-hidden/> : <CheckCheck size={16} aria-hidden/>}Mark all as read
+        {pending === "all" ? <LoaderCircle size={16} aria-hidden/> : <CheckCheck size={16} aria-hidden/>}Mark All As Read
       </button>
     </div>
     <div key={String(unreadOnly)} className={styles.list} aria-busy={!!pending}>
@@ -131,10 +131,10 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
             if (unreadOnly) unreadFilter.current?.focus({ preventScroll: true });
             void mark(item);
           }} onOpen={() => open(item)}/>)}</ul>
-        {visible.length > limit && <button className={styles.more} onClick={() => setLimit(limit + batchSize)}>Show more</button>}
+        {visible.length > limit && <button className={styles.more} onClick={() => setLimit(limit + batchSize)}>Show More</button>}
       </> : <div className={styles.empty} role="status">
         <span>{unreadOnly ? <Check size={23}/> : <Bell size={22}/>}</span>
-        <strong>{chat?.unread ? "No other notifications" : unreadOnly ? "You’re all caught up." : "No notifications yet"}</strong>
+        <strong>{chat?.unread ? "No Other Notifications" : unreadOnly ? "You’re all caught up." : "No Notifications Yet"}</strong>
         <p>{unreadOnly ? "You’ve read all your work notifications." : "Assignments, mentions, reminders and review requests will appear here."}</p>
       </div>}
     </div>

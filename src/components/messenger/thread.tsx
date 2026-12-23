@@ -27,15 +27,15 @@ function Details({ chat, close }: { chat: Conversation; close: () => void }) {
     finally { setPending(false); }
   }
   return <aside className={s.details} aria-label="Conversation details">
-    <div className={s.topline}><h3>Chat details</h3><button className={s.tool} aria-label="Close details" onClick={close}><X size={18}/></button></div>
+    <div className={s.topline}><h3>Chat Details</h3><button className={s.tool} aria-label="Close details" onClick={close}><X size={18}/></button></div>
     <button className={s.preference} disabled={pending} onClick={() => void save({ pinned: !chat.pinned })}>
-      {chat.pinned ? <PinOff size={17}/> : <Pin size={17}/>}{chat.pinned ? "Unpin chat" : "Pin chat"}
+      {chat.pinned ? <PinOff size={17}/> : <Pin size={17}/>}{chat.pinned ? "Unpin Chat" : "Pin Chat"}
     </button>
     <button className={s.preference} disabled={pending} onClick={() => void save({ muted: !chat.muted })}>
-      {chat.muted ? <Bell size={17}/> : <BellOff size={17}/>}{chat.muted ? "Unmute messages" : "Mute messages"}
+      {chat.muted ? <Bell size={17}/> : <BellOff size={17}/>}{chat.muted ? "Unmute Messages" : "Mute Messages"}
     </button>
     <button className={s.preference} aria-label="Archived messages" onClick={() => { close(); open(chat.id, full, true); }}>
-      <Archive size={17}/>Archived messages<span className={s.archiveCount}>{chat.archivedCount}</span>
+      <Archive size={17}/>Archived Messages<span className={s.archiveCount}>{chat.archivedCount}</span>
     </button>
     <ChatActions chat={chat}/>
     <h4>Members · {chat.memberIds.length}</h4>
@@ -135,9 +135,9 @@ function Timeline({ chat, search, archived, onReply, onEdit, onRemove }: {
       }}>
       <div ref={content}>
         {pages?.at(-1)?.hasMore && <button className={s.more} disabled={history.isFetching} onClick={() => void earlier()}>
-          {history.isFetching ? "Loading…" : "Load earlier messages"}
+          {history.isFetching ? "Loading…" : "Load Earlier Messages"}
         </button>}
-        {history.isError && <p className={s.note}>Couldn’t load message history. <button onClick={() => void refetch()}>Try again</button></p>}
+        {history.isError && <p className={s.note}>Couldn’t load message history. <button onClick={() => void refetch()}>Try Again</button></p>}
         {!pages && !history.isError && <p className={s.note}>Loading messages…</p>}
         {pages && !items.length && (search ? <p className={s.note}>No messages match your search.</p> :
           archived ? <p className={s.note}>No archived messages in this chat.</p> :
@@ -225,7 +225,7 @@ export function Thread({ chat }: { chat: Conversation }) {
         </span>
       </button>
       {meeting && !busy ?
-        <button className={s.join} title={meeting.video ? "Join video meeting" : "Join voice meeting"}
+        <button className={s.join} title={meeting.video ? "Join Video Meeting" : "Join Voice Meeting"}
           aria-label="Join meeting" onClick={() => startCall(chat, meeting.video)}>
           {meeting.video ? <Video size={16}/> : <Phone size={16}/>}Join
         </button> :
@@ -235,14 +235,14 @@ export function Thread({ chat }: { chat: Conversation }) {
           <button className={s.call} title={videoAction} aria-label={videoAction} disabled={cannotCall}
             onClick={() => startCall(chat, true)}><Video size={20}/></button>
         </>}
-      <button className={s.tool} title="Find messages" aria-label="Find messages" aria-expanded={panel === "search"}
+      <button className={s.tool} title="Find Messages" aria-label="Find messages" aria-expanded={panel === "search"}
         onClick={() => { closePanel(); if (panel !== "search") setPanel("search"); }}><Search size={18}/></button>
-      <button className={s.tool} title="Chat details" aria-label="Chat details" aria-expanded={panel === "info"}
+      <button className={s.tool} title="Chat Details" aria-label="Chat details" aria-expanded={panel === "info"}
         onClick={() => { closePanel(); if (panel !== "info") setPanel("info"); }}><Info size={18}/></button>
     </header>
     {archived && <div className={s.archiveBar}>
-      <Archive size={16}/><strong>Archived messages</strong>
-      <button type="button" onClick={() => open(chat.id)}>Back to chat</button>
+      <Archive size={16}/><strong>Archived Messages</strong>
+      <button type="button" onClick={() => open(chat.id)}>Back To Chat</button>
     </div>}
     {panel === "search" && <form className={s.find} onSubmit={e => { e.preventDefault(); setTerm(search.trim()); }}>
       <Search size={16}/><input autoFocus aria-label="Search this chat" placeholder={archived ? "Search archived messages" : "Search messages or file names"}

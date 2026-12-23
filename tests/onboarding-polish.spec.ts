@@ -64,7 +64,7 @@ test("search, keyboard navigation and the detail drawer preserve the listing vie
   await expectSingleResult(page);
   await willow.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Willow House", exact: true });
-  await expect(drawer.getByRole("heading", { name: "Launch checklist" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Launch Checklist" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("drawer.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -109,7 +109,7 @@ test("a single listing needs no pagination on desktop or on a narrow dark screen
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expectSingleResult(page);
-  await expect(button(page, "New listing")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "New Listing")).toBeInViewport({ ratio: 1 });
   await expect(searchBox(page)).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("mobile.png"), animations: "disabled" });
@@ -125,10 +125,10 @@ test("a single listing needs no pagination on desktop or on a narrow dark screen
   await expect(stage).toBeHidden();
   await filters.click();
   await stage.selectOption("Live");
-  await expect(page.getByRole("heading", { name: "No matching listings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No Matching Listings" })).toBeVisible();
   await filters.click();
   await expect(stage).toBeHidden();
-  await button(page, "Clear filters").click();
+  await button(page, "Clear Filters").click();
   await expectSingleResult(page);
   await page.setViewportSize({ width: 320, height: 720 });
   await filters.click();

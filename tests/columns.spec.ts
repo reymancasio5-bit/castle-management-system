@@ -7,7 +7,7 @@ async function addColumn(page: Page, name: string) {
   const card = center.getByRole("article").filter({
     has: page.getByRole("heading", {name, exact: true}),
   });
-  await card.getByRole("button", {name: "Add to board"}).click();
+  await card.getByRole("button", {name: "Add To Board"}).click();
   await expect(center).toHaveCount(0);
 }
 
@@ -23,10 +23,10 @@ for (const [area, id] of [["work","t1"], ["projects","p1"]]) {
     await page.reload();
     await expect(text).toHaveValue("Riverside");
     await page.getByRole("button", {name:"Text column menu", exact:true}).first().click();
-    await page.getByRole("button", {name:"Edit column", exact:true}).click();
+    await page.getByRole("button", {name:"Edit Column", exact:true}).click();
     const settings = page.getByRole("dialog", {name:"Edit Text column"});
-    await settings.getByLabel("Column name").fill("Property");
-    await settings.getByRole("button", {name:"Save column"}).click();
+    await settings.getByLabel("Column Name").fill("Property");
+    await settings.getByRole("button", {name:"Save Column"}).click();
     await expect(row.getByRole("textbox", {name:"Property", exact:true})).toHaveValue("Riverside");
     await page.goto("/#castle/" + (area === "work" ? "projects" : "work"));
     await expect(page.locator(".bd-group tr[data-row]").first()).toBeVisible();
@@ -44,7 +44,7 @@ test("formula columns recalculate when a numeric source changes", async ({page})
   await addColumn(page, "Formula");
   const settings = page.getByRole("dialog", {name:"Edit Formula column"});
   await settings.getByLabel(/^Formula/).fill("ROUND({Numbers} * 2, 2)");
-  await settings.getByRole("button", {name:"Save column"}).click();
+  await settings.getByRole("button", {name:"Save Column"}).click();
   await expect(row.getByText("25", {exact:true})).toBeVisible();
   await amount.fill("10");
   await amount.press("Enter");
@@ -63,11 +63,11 @@ test("dropdowns keep multiple labels and timelines validate dates", async ({page
   await addColumn(page, "Timeline");
   await row.getByRole("button", {name:"Timeline", exact:true}).click();
   const timeline = page.getByRole("dialog", {name:"Timeline"});
-  await timeline.getByLabel("Start date").fill("2027-02-02");
-  await timeline.getByLabel("End date").fill("2027-02-01");
+  await timeline.getByLabel("Start Date").fill("2027-02-02");
+  await timeline.getByLabel("End Date").fill("2027-02-01");
   await timeline.getByRole("button", {name:"Save", exact:true}).click();
   await expect(timeline.getByRole("alert")).toContainText("end date");
-  await timeline.getByLabel("End date").fill("2027-02-03");
+  await timeline.getByLabel("End Date").fill("2027-02-03");
   await timeline.getByRole("button", {name:"Save", exact:true}).click();
   await expect(row.getByRole("button", {name:"Timeline", exact:true})).toContainText("2027-02-03");
   await page.reload();
@@ -83,16 +83,16 @@ test("duplicating a column copies visible values while templates share only sett
   await cell.fill("Current task only");
   await cell.press("Enter");
   await page.getByRole("button",{name:"Text column menu",exact:true}).first().click();
-  await page.getByRole("button",{name:"Duplicate column"}).click();
+  await page.getByRole("button",{name:"Duplicate Column"}).click();
   await expect(row.getByRole("textbox",{name:"Text copy",exact:true})).toHaveValue("Current task only");
   const center=page.getByRole("button",{name:"Column Center",exact:true});
   await center.click();
   await page.getByRole("button",{name:"My templates"}).click();
-  await page.getByRole("button",{name:"Save template"}).click();
+  await page.getByRole("button",{name:"Save Template"}).click();
   await page.getByRole("button",{name:"Close Column Center"}).click();
   await page.goto("/#castle/projects");
   await center.click();
   await page.getByRole("button",{name:"My templates"}).click();
-  await page.getByRole("button",{name:"Add to board"}).click();
+  await page.getByRole("button",{name:"Add To Board"}).click();
   await expect(page.locator('tr[data-row="p1"]').getByRole("textbox",{name:"Text",exact:true})).toHaveValue("");
 });

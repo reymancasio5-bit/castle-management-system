@@ -40,18 +40,18 @@ export function ColumnTypePicker({column, onChange, onClose, pending, error, pre
     if (selected && !pending && await onChange(type)) onClose();
   }
 
-  return <ColumnDialog title="Change column type" className={s.picker} onClose={() => {if (!pending) onClose();}}>
+  return <ColumnDialog title="Change Column Type" className={s.picker} onClose={() => {if (!pending) onClose();}}>
     <header>
       <div>
-        <h2>Change column type</h2>
+        <h2>Change Column Type</h2>
         <p title={column.name}>{column.name}</p>
       </div>
       <button type="button" aria-label="Close" disabled={pending} onClick={onClose}><Icon icon={faXmark}/></button>
     </header>
     <div className={s.preview} aria-live="polite">
-      <span>{current && <TypeIcon preset={current}/>}<span><small>Current type</small>{current?.name ?? column.type}</span></span>
+      <span>{current && <TypeIcon preset={current}/>}<span><small>Current Type</small>{current?.name ?? column.type}</span></span>
       <Icon icon={faArrowRight}/>
-      <span>{selected && <TypeIcon preset={selected}/>}<span><small>New type</small>{selected?.name ?? "Choose a type"}</span></span>
+      <span>{selected && <TypeIcon preset={selected}/>}<span><small>New Type</small>{selected?.name ?? "Choose a type"}</span></span>
     </div>
     <label className={s.search}>
       <Icon icon={faMagnifyingGlass}/>
@@ -64,13 +64,13 @@ export function ColumnTypePicker({column, onChange, onClose, pending, error, pre
         return <label key={value} title={preset.description}>
           <TypeIcon preset={preset}/>
           {preset.name}
-          {previousTypes.includes(value) && <span className={s.restore} title="Restore saved values"><Icon icon={faClockRotateLeft}/></span>}
+          {previousTypes.includes(value) && <span className={s.restore} title="Restore Saved Values"><Icon icon={faClockRotateLeft}/></span>}
           <input type="radio" name="column-type" value={value} aria-label={preset.name} checked={type===value} disabled={pending}
             onChange={() => setType(value)}/>
         </label>;
       })}
       {!choices.length && <p role="status">No matching column types.
-        <button type="button" onClick={() => {setQuery(""); search.current?.focus();}}>Clear search</button>
+        <button type="button" onClick={() => {setQuery(""); search.current?.focus();}}>Clear Search</button>
       </p>}
     </div>
     <footer>
@@ -84,7 +84,7 @@ export function ColumnTypePicker({column, onChange, onClose, pending, error, pre
       <div>
         <button type="button" onClick={onClose} disabled={pending}>Cancel</button>
         <button type="button" className={s.confirm} disabled={!selected || pending} onClick={confirm}>
-          {pending ? "Changing…" : "Change type"}
+          {pending ? "Changing…" : "Change Type"}
         </button>
       </div>
     </footer>

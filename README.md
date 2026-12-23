@@ -4,7 +4,7 @@ Castle includes a PostgreSQL backend in the Next.js app. Sign in to manage proje
 
 ## Run locally
 
-Use Node.js 22.18 or later and npm. For an installation with an existing `.env.local` and database, run the commands below from the project directory. Install dependencies with `npm ci` first on a fresh checkout.
+Use Node.js 24.22.1 or a newer 24.x release and npm for Word conversion. For an installation with an existing `.env.local` and database, run the commands below from the project directory. Install dependencies with `npm ci` first on a fresh checkout.
 
 ```sh
 npm run db:migrate
@@ -49,11 +49,17 @@ The bell replaces the Inbox page and keeps your current screen in place. In Post
 
 Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
 
-## Manage user access
+## Manage User Access
 
-As an administrator, open **User access → Active users** to change a member’s team or switch them between Employee and Manager. Castle checks the new permissions on the next request and refreshes the member’s workspace during notification sync. Administrator accounts are protected from role changes, deactivation and removal.
+As an administrator, open **User Access → Active Users**. Choose **Manage → Change Role** to switch an active member between Employee and Manager.
 
-Choose **Page access** beside an active member to review ten workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save changes** to apply the selection. Changes appear in **Access history**. Use the reset arrow beside a page or **Reset to defaults** to return to role and team rules.
+To add another administrator, choose **Manage → Make Administrator** for the intended member. Verify the name and email, check the confirmation box and select **Make Administrator**. Both accounts will have full workspace administration, including private boards. Private messages remain restricted to conversation participants. Existing administrators retain their access.
+
+To reverse a promotion, another administrator can choose **Manage → Remove Admin Access** and confirm. This restores the previous role and page settings, then signs the member out on all devices. The original administrator is protected, and nobody can remove their own administrator access.
+
+Castle checks the new permissions on the next request and refreshes the member’s workspace during notification sync.
+
+Choose **Page Access** beside an active member to review workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save Changes** to apply the selection. Changes appear in **Access History**. Use the reset arrow beside a page or **Reset To Defaults** to return to role and team rules.
 
 Full access to Tasks, Projects or Discussions covers that page across the workspace. Review this before granting access. Project updates use Discussions permissions. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
 
@@ -62,6 +68,14 @@ Full access to Tasks, Projects or Discussions covers that page across the worksp
 - **Remove** permanently closes the account. Transfer any open work before or during removal. Past assignments, discussions and group chats remain available to authorized members. Castle keeps the email address reserved after deactivation or removal.
 
 Check **Pending invitations** for outstanding links and **Access history** to see who changed access and when. Run `npm run db:migrate` before updating an existing PostgreSQL installation. Migration `008_access_history.sql` imports each existing invitation’s original creation date and last known status. Earlier status changes have no recorded dates.
+
+## Standard Operating Procedures
+
+Open **SOP → Upload SOP** to publish a PDF or Word file (`.docx`, up to 10 MB). Review the title, then choose **Upload** or **Convert & Upload**. The server converts Word files locally and stores only the resulting PDF and document details. Complex layouts can reflow. Upload a PDF directly when exact page layout matters. Use the reader to search the library by title, turn pages, zoom, expand the reading area or download the PDF.
+
+Active members can read and download procedures by default. Administrators can publish and delete them. In **User Access → Manage → Page Access**, check **SOP** to delegate those actions, clear it to block the page or reset it to restore view-only access.
+
+PostgreSQL installations need migration `011_sop_documents.sql`. Include the SOP table in database backups. Demo uploads stay in that browser's local storage and demo conversions run on the demo server. To run the converter, keep production dependencies in the server working directory and allow Node.js to launch its local worker.
 
 ## Castle Messenger
 

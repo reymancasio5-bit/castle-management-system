@@ -7,11 +7,11 @@ const firstStep = "Confirm owner agreement and contact details";
 
 test("intake validates required fields and duplicate addresses without losing a draft", async ({ page }) => {
   await page.goto(route);
-  await button(page, "New listing").click();
-  const form = dialog(page, "New listing");
-  const create = button(form, "Create listing");
-  const name = form.getByLabel("Listing name", { exact: true });
-  const address = form.getByLabel("Property address", { exact: true });
+  await button(page, "New Listing").click();
+  const form = dialog(page, "New Listing");
+  const create = button(form, "Create Listing");
+  const name = form.getByLabel("Listing Name", { exact: true });
+  const address = form.getByLabel("Property Address", { exact: true });
   await create.click();
   await expect(name).toBeFocused();
   await name.fill("Linden House");
@@ -21,7 +21,7 @@ test("intake validates required fields and duplicate addresses without losing a 
   await create.click();
   await expect(form.getByRole("alert")).toContainText("An active listing already uses this address");
   await button(form, "Cancel").click();
-  await button(dialog(page, "Discard changes?"), "Keep editing").click();
+  await button(dialog(page, "Discard changes?"), "Keep Editing").click();
   await expect(name).toHaveValue("Linden House");
   await address.fill("39 Linden Lane, Toronto");
   await create.click();
@@ -51,31 +51,31 @@ test("the pipeline, checklist, owner contact and activity history reflect saved 
   await expect(check).toBeChecked();
   await expect(detail.getByRole("progressbar")).toHaveAttribute("value", "1");
   await button(detail, "Edit listing").click();
-  const edit = dialog(page, "Edit listing");
-  await edit.getByLabel("Contact name", { exact: true }).fill("Jordan Reed");
+  const edit = dialog(page, "Edit Listing");
+  await edit.getByLabel("Contact Name", { exact: true }).fill("Jordan Reed");
   await edit.getByLabel("Email", { exact: true }).fill("jordan@example.com");
   await edit.getByLabel("Phone", { exact: true }).fill("+1 416 555 0116");
-  await edit.getByLabel("Follow-up date").fill("2030-05-09");
-  await edit.getByLabel("Target launch").fill("2030-05-16");
+  await edit.getByLabel("Follow-up Date").fill("2030-05-09");
+  await edit.getByLabel("Target Launch").fill("2030-05-16");
   await edit.getByLabel("Listing URL").fill("https://example.com/loft");
-  await edit.getByLabel("Next step").fill("Review the gallery with the owner");
+  await edit.getByLabel("Next Step").fill("Review the gallery with the owner");
   await edit.getByLabel("Blocker").fill("Waiting for photos");
-  await button(edit, "Save changes").click();
+  await button(edit, "Save Changes").click();
   await expect(detail).toContainText("Waiting for photos");
   await expect(detail.getByRole("link", { name: "jordan@example.com" })).toHaveAttribute("href", "mailto:jordan@example.com");
   await expect(detail.getByRole("link", { name: "+1 416 555 0116" })).toHaveAttribute("href", "tel:+14165550116");
-  await expect(detail.getByRole("link", { name: "Open listing" })).toHaveAttribute("href", "https://example.com/loft");
+  await expect(detail.getByRole("link", { name: "Open Listing" })).toHaveAttribute("href", "https://example.com/loft");
   await page.screenshot({ path: info.outputPath("onboarding-detail.png"), animations: "disabled" });
 
   await button(detail, "Activity").click();
   const composer = detail.getByLabel("Activity details");
-  await expect(button(detail, "Add note")).toBeDisabled();
+  await expect(button(detail, "Add Note")).toBeDisabled();
   await composer.fill("Photographer booked for Friday");
-  await button(detail, "Add note").click();
+  await button(detail, "Add Note").click();
   await expect(composer).toHaveValue("");
   await button(detail, "Call").click();
   await composer.fill("Owner confirmed access");
-  await button(detail, "Log call").click();
+  await button(detail, "Log Call").click();
   const entries = detail.getByRole("listitem");
   await expect(entries.first()).toContainText("Owner confirmed access");
   await expect(entries.nth(1)).toContainText("Photographer booked for Friday");
@@ -99,10 +99,10 @@ test("archive is reversible, read-only and preserves listing history", async ({ 
   const open = button(page, "Open Willow House");
   const detail = dialog(page, "Willow House");
   await open.click();
-  await button(detail, "Archive listing").click();
+  await button(detail, "Archive Listing").click();
   await button(dialog(page, "Archive listing?"), "Cancel").click();
-  await button(detail, "Archive listing").click();
-  await button(dialog(page, "Archive listing?"), "Confirm archive").click();
+  await button(detail, "Archive Listing").click();
+  await button(dialog(page, "Archive listing?"), "Confirm Archive").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(open).toHaveCount(0);
   await button(page, "Archived").click();
@@ -110,8 +110,8 @@ test("archive is reversible, read-only and preserves listing history", async ({ 
   await expect(button(detail, "Edit listing")).toHaveCount(0);
   await expect(detail.getByLabel("Stage", { exact: true })).toBeDisabled();
   await expect(detail.getByRole("checkbox", { name: firstStep })).toBeDisabled();
-  await button(detail, "Restore listing").click();
-  await button(dialog(page, "Restore listing?"), "Confirm restore").click();
+  await button(detail, "Restore Listing").click();
+  await button(dialog(page, "Restore listing?"), "Confirm Restore").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
   await open.click();
@@ -133,18 +133,18 @@ test("mobile dark mode keeps both listing views and the editor usable", async ({
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await page.screenshot({ path: info.outputPath("onboarding-mobile.png"), animations: "disabled" });
-  await button(page, "New listing").click();
-  const form = dialog(page, "New listing");
-  await form.getByLabel("Listing name", { exact: true }).fill("Rose Cottage");
+  await button(page, "New Listing").click();
+  const form = dialog(page, "New Listing");
+  await form.getByLabel("Listing Name", { exact: true }).fill("Rose Cottage");
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 720 });
-    await expect(button(form, "Create listing")).toBeInViewport({ ratio: 1 });
-    await expect(form.getByLabel("Listing name", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(button(form, "Create Listing")).toBeInViewport({ ratio: 1 });
+    await expect(form.getByLabel("Listing Name", { exact: true })).toBeInViewport({ ratio: 1 });
     expect(await form.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   }
   await page.screenshot({ path: info.outputPath("onboarding-intake-mobile.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
-  await button(dialog(page, "Discard changes?"), "Discard changes").click();
+  await button(dialog(page, "Discard changes?"), "Discard Changes").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(button(page, "Open Rose Cottage")).toHaveCount(0);
   const last = button(page, "Open Queen West Studio");

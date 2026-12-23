@@ -64,7 +64,7 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
       </button>
     </div>
     {changesAccess && <small role="status">Saving {granted ? "grants" : "removes"} access to Onboarding Team.</small>}
-    {team !== current && person.pageAccess?.onboarding !== undefined && <small role="status">
+    {team !== current && person.role !== "Administrator" && person.pageAccess?.onboarding !== undefined && <small role="status">
       The Onboarding Team page will stay {granted ? "available" : "blocked"} by this user’s page settings.
     </small>}
     {error && <small className={styles.error} role="alert">{error}</small>}
@@ -90,7 +90,7 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
         <input type="search" aria-label="Search members" placeholder="Search by name, email or role" value={search} onChange={event => setSearch(event.target.value)} />
       </label>
       <select aria-label="Filter by team" value={team} onChange={event => setTeam(event.target.value)}>
-        <option value="">All teams</option>
+        <option value="">All Teams</option>
         {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
       </select>
       <small role="status">{members.length} of {people.length} {people.length === 1 ? "user" : "users"}</small>
@@ -98,7 +98,7 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
     <div className={styles.directory}>
       {members.length ? <>
         <div className={styles.columns} aria-hidden>
-          <span>User</span><span>{inactive ? "Role" : "Role and pages"}</span><span>Team</span><span>Access</span>
+          <span>User</span><span>{inactive ? "Role" : "Role And Pages"}</span><span>Team</span><span>Access</span>
         </div>
         <ul className={styles.members}>
           {members.map(person => <li key={person.id}>
@@ -111,16 +111,17 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
             </div>
             <div className={styles.role}>
               <span>{person.role}</span>
-              {!inactive && (person.role === "Administrator" ? <small>All pages</small> :
-                <button className={styles.pages} aria-label={"Page access for " + person.name} aria-haspopup="dialog"
+              {!inactive && (person.role === "Administrator" ? <small>All Pages</small> :
+                <button className={styles.pages} aria-label={"Page Access for " + person.name} aria-haspopup="dialog"
                   onClick={() => setSelected({id:person.id, pages:true})}>
-                  <ListChecks size={15} aria-hidden />Page access
+                  <ListChecks size={15} aria-hidden />Page Access
                   <span>{pageIds.filter(id => hasPage(person, id)).length}/{pageIds.length}</span>
                 </button>)}
             </div>
             {inactive ? <span className={styles.oldTeam}>{teamLabel(person.team)}</span> :
               <MemberTeamEditor key={person.team} person={person} teams={teams} />}
-            {person.role === "Administrator" ? <small className={styles.protected} title="Administrator access is protected">
+            {person.role === "Administrator" && (!person.roleBeforeAdmin || person.id === employee.id) ?
+              <small className={styles.protected} title="Administrator access is protected">
               <ShieldCheck size={16} aria-hidden />Protected</small> :
               <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected({id:person.id})}>Manage</button>}
           </li>)}
@@ -137,10 +138,10 @@ export function AccessScreen({ section }: { section?: string }) {
   const active = workspace.employees.filter(isActiveMember);
   const inactive = workspace.employees.filter(p => p.accessStatus === "deactivated");
   const tabs = [
-    { key: "", label: "Active users", icon: UsersRound, count: active.length },
-    { key: "invite", label: "Pending invitations", icon: Mail, count: workspace.invitations.filter(i => i.status === "Pending").length },
-    { key: "deactivated", label: "Deactivated users", icon: UserRoundMinus, count: inactive.length },
-    { key: "history", label: "Access history", icon: History },
+    { key: "", label: "Active Users", icon: UsersRound, count: active.length },
+    { key: "invite", label: "Pending Invitations", icon: Mail, count: workspace.invitations.filter(i => i.status === "Pending").length },
+    { key: "deactivated", label: "Deactivated Users", icon: UserRoundMinus, count: inactive.length },
+    { key: "history", label: "Access History", icon: History },
   ];
   const current = tabs.find(t => t.key === section)?.key ?? "";
   function invite() {
@@ -148,8 +149,8 @@ export function AccessScreen({ section }: { section?: string }) {
     window.requestAnimationFrame(() => document.getElementById("invite-name")?.focus());
   }
   return <div className={"ops-page " + styles.page}>
-    <PageHeading label="Administration" title="User access" action={
-      <button className="ops-btn ops-primary" onClick={invite}><UserPlus size={17} aria-hidden />Invite a user</button>
+    <PageHeading label="Administration" title="User Access" action={
+      <button className="ops-btn ops-primary" onClick={invite}><UserPlus size={17} aria-hidden />Invite A User</button>
     }>Manage roles, teams and page access for {workspace.settings.organization}.</PageHeading>
     <div className={styles.tabs} role="group" aria-label="User access sections">
       {tabs.map(({ key, label, icon: Icon, count }) => <a key={key} href={"#castle/access" + (key ? "/" + key : "")}
@@ -216,34 +217,34 @@ function Invitations() {
   }
   return <>
     <div className="ops-grid">
-      <section className="ops-card"><SectionTitle icon={Send} title="New invitation" />
+      <section className="ops-card"><SectionTitle icon={Send} title="New Invitation" />
         <form className={`ops-settings-form ${styles.invite}`} onSubmit={invite}>
-          <label>Full name<input name="name" id="invite-name" required maxLength={180} autoComplete="off" /></label>
-          <label>Email address<input name="email" type="email" required autoComplete="off" /></label>
-          <label>Access type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
+          <label>Full Name<input name="name" id="invite-name" required maxLength={180} autoComplete="off" /></label>
+          <label>Email Address<input name="email" type="email" required autoComplete="off" /></label>
+          <label>Access Type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
           <p className={styles.hint}>{accessSummary[role]}</p>
           <label>Team<select name="team" value={team} onChange={event => setTeam(event.target.value)}>
             {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
           </select></label>
           {team === ONBOARDING_TEAM && <p className={styles.hint} role="status">This team grants access to the Onboarding Team page.</p>}
-          <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Initial Project<select name="project"><option value="">Assign Later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
           {localAuth && <p className="ops-muted text-sm">After creating the invitation, copy its link and send it privately to the recipient. Castle doesn’t send an email.</p>}
-          <button className="ops-btn ops-primary" disabled={busy}>Create invitation</button>
+          <button className="ops-btn ops-primary" disabled={busy}>Create Invitation</button>
         </form>
       </section>
-      <section className="ops-card"><SectionTitle icon={Mail} title="Pending invitations" />
+      <section className="ops-card"><SectionTitle icon={Mail} title="Pending Invitations" />
         {localAuth && pending.length > 0 &&
           <p className="ops-muted text-sm">Links work once and expire after seven days. Each copy creates a new link and cancels the previous one for that invitation.</p>}
         {accepted && <article className="invite-row" role="status">
-          <strong>{accepted.name} · Accepted</strong><a className="ops-inline" href="#castle/access">View active users</a>
+          <strong>{accepted.name} · Accepted</strong><a className="ops-inline" href="#castle/access">View Active Users</a>
         </article>}
         {!pending.length && !accepted && <Empty>No pending invitations.</Empty>}
         {pending.map(i => <article key={i.id} className="invite-row">
           <strong>{i.name}</strong><span>{i.email}</span>
           <small>{i.role} · {teamLabel(i.team ?? defaultTeam)} · {i.status} · {prettyDate(i.createdAt)}</small>
-          {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open demo invitation</a>}
-            {localAuth && <button className="ops-inline" disabled={busy} onClick={() => void copyLink(i.id)}><Copy size={15} aria-hidden/>Copy invitation link</button>}
+          {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open Demo Invitation</a>}
+            {localAuth && <button className="ops-inline" disabled={busy} onClick={() => void copyLink(i.id)}><Copy size={15} aria-hidden/>Copy Invitation Link</button>}
             <button className="ops-inline" disabled={busy} onClick={() => void revoke(i.id)}>Revoke</button></div>}
           {i.status === "Pending" && manualCopy?.id === i.id && <>
             <small role="status">Clipboard unavailable. Select and copy the invitation link.</small>
@@ -278,8 +279,8 @@ export function InvitationLanding({ invitationId }: { invitationId: string }) {
       <p>{accessSummary[invite.role]}</p>
       {invite.team && invite.team !== UNASSIGNED_TEAM && <p>Your team will be <strong>{teamLabel(invite.team)}</strong>.</p>}
       {mode === "demo" && <small>Local demo · This tab will open your invited workspace.</small>}
-      <button className="ops-btn ops-primary" disabled={busy} onClick={() => void accept()}>Accept invitation</button>
-    </> : <><h1>Invitation unavailable</h1><p>{invite ? `This invitation has been ${invite.status.toLowerCase()}.` : "Ask your administrator for a new invitation. Demo invitations open only in the browser where they were created."}</p></>}
+      <button className="ops-btn ops-primary" disabled={busy} onClick={() => void accept()}>Accept Invitation</button>
+    </> : <><h1>Invitation Unavailable</h1><p>{invite ? `This invitation has been ${invite.status.toLowerCase()}.` : "Ask your administrator for a new invitation. Demo invitations open only in the browser where they were created."}</p></>}
     {error && <p role="alert">{error}</p>}
   </section></main>;
 }

@@ -49,7 +49,7 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
     "aria-describedby": errors[name] ? `${formId}-${name}-error` : undefined,
   });
   const message = (name: keyof TaskInput) => errors[name]?.message ? <small id={`${formId}-${name}-error`} role="alert" className="cw-field-error">{errors[name]?.message}</small> : null;
-  return <Drawer title={task ? "Edit task" : "Create a task"} label="Task editor" onClose={onClose} compact>
+  return <Drawer title={task ? "Edit Task" : "Create A Task"} label="Task Editor" onClose={onClose} compact>
     <form className="cw-form" noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => void submit(event)}>
       <label className="cw-field"><span>Title</span><input autoFocus maxLength={180} placeholder="What needs to be done?" {...field("title","Title")} {...register("title")}/>{message("title")}</label>
       <label className="cw-field"><span>Description</span><textarea rows={3} placeholder="Describe the expected result" {...field("description","Description")} {...register("description")}/>{message("description")}</label>
@@ -66,10 +66,10 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
       </select>{message("assigneeId")}</label>
       <label className="cw-field"><span>Priority</span><select {...field("priority","Priority")} {...register("priority")}>{taskPriorities.map(p => <option key={p}>{p}</option>)}</select>{message("priority")}</label>
       <label className="cw-field"><span>Status</span><select {...field("status","Status")} {...register("status")}>{statuses.map(s => <option key={s}>{s}</option>)}</select>{message("status")}</label>
-      <label className="cw-field"><span>Due date</span><input type="date" {...field("dueDate","Due date")} {...register("dueDate")}/>{message("dueDate")}</label>
-      <label className="cw-field"><span>Estimated hours</span><input type="number" step="0.5" min="0.5" {...field("effort","Estimated hours")} {...register("effort", { valueAsNumber: true })}/>{message("effort")}</label></div>
+      <label className="cw-field"><span>Due Date</span><input type="date" {...field("dueDate","Due date")} {...register("dueDate")}/>{message("dueDate")}</label>
+      <label className="cw-field"><span>Estimated Hours</span><input type="number" step="0.5" min="0.5" {...field("effort","Estimated hours")} {...register("effort", { valueAsNumber: true })}/>{message("effort")}</label></div>
       {error && <p className="cw-error" role="alert">{error}</p>}
-      <div className="cw-actions"><button className="cw-btn" type="button" onClick={onClose}>Cancel</button><button className="cw-btn cw-primary" disabled={isSubmitting} type="submit">{isSubmitting ? "Saving…" : task ? "Save changes" : "Create task"}</button></div>
+      <div className="cw-actions"><button className="cw-btn" type="button" onClick={onClose}>Cancel</button><button className="cw-btn cw-primary" disabled={isSubmitting} type="submit">{isSubmitting ? "Saving…" : task ? "Save Changes" : "Create Task"}</button></div>
     </form>
   </Drawer>;
 }

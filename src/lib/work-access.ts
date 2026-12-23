@@ -57,7 +57,8 @@ function commandPage(command: Command): PageId | undefined {
     case "createMistake": case "updateMistake": case "deleteMistake": return "dashboard";
     case "importBoard": case "editBoardItem": case "addBoardItem": case "renameBoard": return "board";
     case "inviteUser": case "acceptInvitation": case "revokeInvitation": case "updateSettings":
-    case "setMemberTeam": case "setMemberRole": case "setPageAccess": case "deactivateMember":
+    case "setMemberTeam": case "setMemberRole": case "grantAdministrator": case "revokeAdministrator":
+    case "setPageAccess": case "deactivateMember":
     case "reactivateMember": case "removeMember": case "reassignWork":
     case "readNotification": case "unreadNotification": case "readAll": return;
     default: {

@@ -15,7 +15,7 @@
   --link: #87c2ff;
   --warn: #ffaca4;
 }
-.shade.shade { background: #0d1d373d; backdrop-filter: blur(2px); }
+.shade.shade { background: #0d1d3755; }
 :global(html[data-theme=dark]) .shade.shade { background: #05092182; }
 .panel.panel[data-state] {
   inset: 0 0 auto auto;

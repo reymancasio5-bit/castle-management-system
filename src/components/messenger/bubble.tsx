@@ -63,11 +63,11 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
       </span>}
       <div className={styles.content}>
         {!own && groupChat && !grouped && <strong className={styles.sender}>{name(senderId)}</strong>}
-        {deleted ? <p className={styles.deleted}><CircleSlash size={13}/>Message deleted</p> : <>
+        {deleted ? <p className={styles.deleted}><CircleSlash size={13}/>Message Deleted</p> : <>
           <div className={styles.bubble}>
             {reply && <blockquote className={styles.quote}>
               <strong>{name(reply.senderId)}</strong>
-              <span>{reply.deleted ? "Message deleted" : reply.body || "Attachment"}</span>
+              <span>{reply.deleted ? "Message Deleted" : reply.body || "Attachment"}</span>
             </blockquote>}
             {!!files.length && <MessageFiles files={files}/>}
             {body && <p dir="auto">{messageText(body)}</p>}
@@ -92,11 +92,11 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
             {!deleted && !archived && !unavailableName && <>
               <EmojiButton reaction onSelect={react} disabled={pending}/>
               <button type="button" title="Reply" aria-label="Reply" onClick={onReply}><Reply size={16}/></button>
-              {own && <button type="button" title="Edit message" aria-label="Edit message" onClick={onEdit}><Pencil size={15}/></button>}
+              {own && <button type="button" title="Edit Message" aria-label="Edit message" onClick={onEdit}><Pencil size={15}/></button>}
             </>}
             {!deleted && <button type="button" aria-label={archiveLabel} title={archiveLabel} disabled={pending}
               onClick={() => void update(onArchive)}><ArchiveIcon size={15}/></button>}
-            <DeleteButton label="Delete message" allowEveryone={own && !deleted && !unavailableName}
+            <DeleteButton label="Delete Message" allowEveryone={own && !deleted && !unavailableName}
               className={styles.destructive} remove={onDelete}><Trash2 size={15}/></DeleteButton>
           </div>
         </footer>

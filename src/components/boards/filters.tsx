@@ -27,18 +27,18 @@ export function Filters({kind,columns,settings:s,change}:Props) {
       </button>)}
     </>}</Menu>
     <Menu label="Filter" icon={faFilter} active={!!(s.priority||s.project||s.status||s.deadline||s.rules.length)}>{()=> <div className="bd-filters">
-      <div className="bd-between"><strong>Filter {kind}</strong><button onClick={()=>change(clear)}>Clear filters</button></div>
+      <div className="bd-between"><strong>Filter {kind}</strong><button onClick={()=>change(clear)}>Clear Filters</button></div>
       <div className="bd-filter-grid">
-        <label>Status<select value={s.status} onChange={e=>change({status:e.target.value})}><option value="">All statuses</option>{taskStatuses.map(x=><option key={x}>{x}</option>)}</select></label>
-        <label>Priority<select value={s.priority} onChange={e=>change({priority:e.target.value})}><option value="">All priorities</option>{taskPriorities.map(x=><option key={x}>{x}</option>)}</select></label>
-        <label>Deadline<select value={s.deadline} onChange={e=>change({deadline:e.target.value})}><option value="">Any deadline</option>{deadlineFilters.map(x=><option key={x}>{x}</option>)}</select></label>
+        <label>Status<select value={s.status} onChange={e=>change({status:e.target.value})}><option value="">All Statuses</option>{taskStatuses.map(x=><option key={x}>{x}</option>)}</select></label>
+        <label>Priority<select value={s.priority} onChange={e=>change({priority:e.target.value})}><option value="">All Priorities</option>{taskPriorities.map(x=><option key={x}>{x}</option>)}</select></label>
+        <label>Deadline<select value={s.deadline} onChange={e=>change({deadline:e.target.value})}><option value="">Any Deadline</option>{deadlineFilters.map(x=><option key={x}>{x}</option>)}</select></label>
         {kind==="tasks" && <label>Project<select value={s.project} onChange={e=>change({project:e.target.value})}>
-          <option value="">All projects</option>
+          <option value="">All Projects</option>
           <option value={noProjectFilter}>{noProjectLabel}</option>
           {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>}
       </div>
-      {s.rules.length>1 && <select aria-label="Combine conditions" value={s.any?"any":"all"} onChange={e=>change({any:e.target.value==="any"})}><option value="all">All conditions</option><option value="any">Any condition</option></select>}
+      {s.rules.length>1 && <select aria-label="Combine conditions" value={s.any?"any":"all"} onChange={e=>change({any:e.target.value==="any"})}><option value="all">All Conditions</option><option value="any">Any Condition</option></select>}
       {s.rules.map((rule,i)=>{
         function update(patch:Partial<typeof rule>){change({rules:s.rules.map((r,j)=>j===i?{...r,...patch}:r)});}
         return <div key={i} className="bd-condition">
@@ -51,7 +51,7 @@ export function Filters({kind,columns,settings:s,change}:Props) {
       <button onClick={()=>change({rules:[...s.rules,{key:"name",op:"contains",value:""}]})}>+ Add condition</button>
     </div>}</Menu>
     <Menu label="Sort" icon={faArrowDownWideShort} active={!!s.sort.length}>{()=> <div className="bd-sorts">
-      <div className="bd-between"><strong>Sort by</strong><button onClick={()=>change({sort:[]})}>Clear sort</button></div>
+      <div className="bd-between"><strong>Sort By</strong><button onClick={()=>change({sort:[]})}>Clear Sort</button></div>
       {s.sort.map((rule,i)=>{
         const update=(patch:Partial<typeof rule>)=>change({sort:s.sort.map((r,j)=>i===j?{...r,...patch}:r)});
         return <div key={i} className="bd-condition">
@@ -63,10 +63,10 @@ export function Filters({kind,columns,settings:s,change}:Props) {
       {columns.some(c=>!s.sort.some(r=>r.key===c.id)) && <button onClick={()=>change({sort:[...s.sort,{key:columns.find(c=>!s.sort.some(r=>r.key===c.id))!.id,desc:false}]})}>+ Add sort</button>}
     </div>}</Menu>
     <Menu label="Hide" icon={faEyeSlash} active={!!s.hidden.length}>{()=> <>
-      <button onClick={()=>change({hidden:[]})}>Show all columns</button>
+      <button onClick={()=>change({hidden:[]})}>Show All Columns</button>
       {columns.slice(1).map(c=><label className="bd-check" key={c.id}><input type="checkbox" checked={!s.hidden.includes(c.id)} onChange={e=>change({hidden:e.target.checked?s.hidden.filter(id=>id!==c.id):[...s.hidden,c.id]})}/>{c.name}</label>)}
     </>}</Menu>
-    <Menu label="Group by" icon={faLayerGroup} active={s.groupBy!=="status"}>{close=><>
+    <Menu label="Group By" icon={faLayerGroup} active={s.groupBy!=="status"}>{close=><>
       {[{id:"manual",name:"Board groups"},{id:"none",name:"No grouping"},...columns].map(c=>
         <button key={c.id} aria-pressed={c.id===s.groupBy} onClick={()=>{change({groupBy:c.id});close();}}>{c.name}</button>)}
     </>}</Menu>

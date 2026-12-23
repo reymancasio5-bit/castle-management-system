@@ -204,7 +204,7 @@ function Calendar({rows, columns, kind, onEdit, onOpen, onCreate, canCreate}: Vi
         setField(event.target.value);
         setMonth(monthStart(rows,event.target.value));
       }}>
-        <option value="date">{kind === "tasks" ? "Due date" : "Target date"}</option>
+        <option value="date">{kind === "tasks" ? "Due Date" : "Target Date"}</option>
         {dates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>}
       <button onClick={() => setAgenda(!agenda)}><Icon icon={agenda ? faCalendarDays : faList}/> {agenda ? "Month" : "Agenda"}</button>
@@ -263,13 +263,13 @@ function Timeline({rows, columns, kind, onOpen, onEdit}: ViewProps) {
   return <>
     <div className={styles.controls}>
       {!fit && <MonthNavigation month={month} change={setMonth}/>}
-      <button onClick={() => setFit(!fit)}>{fit ? "View by month" : "Fit all dates"}</button>
+      <button onClick={() => setFit(!fit)}>{fit ? "View By Month" : "Fit All Dates"}</button>
       {custom.length > 0 && <select aria-label="Timeline column" value={field} onChange={e => {
         setField(e.target.value);
         setFit(true);
         setMonth(monthStart(rows,e.target.value));
       }}>
-        <option value="date">Created to {kind === "tasks" ? "due" : "target"} date</option>
+        <option value="date">Created To {kind === "tasks" ? "Due" : "Target"} Date</option>
         {custom.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>}
       {fit && scheduled.length > 0 && <span>{iso(start+1)} – {iso(end-1)}</span>}
@@ -343,7 +343,7 @@ function Dashboard({rows,kind,onOpen}: ViewProps) {
       </button>)}
     </div>
     <section className={styles.panel}>
-      <h3>Status breakdown</h3>
+      <h3>Status Breakdown</h3>
       <div className={styles.breakdown}>
         <div className={styles.donut} style={{background: total ? "conic-gradient(" + gradient.join(",") + ")" : undefined}}>
           <div><strong>{Math.round(percent(metrics[3].items.length))}%</strong>done</div>
@@ -356,7 +356,7 @@ function Dashboard({rows,kind,onOpen}: ViewProps) {
       </div>
     </section>
     <section className={styles.panel}>
-      <h3>{kind === "tasks" ? "Tasks by assignee" : "Projects by owner"}</h3>
+      <h3>{kind === "tasks" ? "Tasks By Assignee" : "Projects By Owner"}</h3>
       {!workload.length && <p>No assignments to show.</p>}
       {workload.map(({label,items,person}) => <button className={styles.owner} key={label}
         onClick={() => choose(label)} aria-pressed={selected.label === label}>

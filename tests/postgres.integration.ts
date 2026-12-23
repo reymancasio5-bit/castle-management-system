@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
 import { packList, readAttachments } from "../src/lib/workspace-lists";
 import { verifyOnboarding } from "./postgres-onboarding";
+import { verifySop } from "./sop-postgres";
 import { verifyMessenger } from "./messenger.integration";
 import { verifyMemberAccess } from "./postgres-access";
 
@@ -149,6 +150,7 @@ async function verify() {
   await rejected(await post("auth", { ...join, email: other.email, token: revokedToken }));
   console.log("Single-use invitations, revocation, membership and role checks passed.");
 
+  await verifySop(url.origin, admin, member);
   await verifyOnboarding({ origin: url.origin, admin, member, ownerId, visible, workspace, rejected });
 
   const task: TaskInput = {
@@ -606,6 +608,33 @@ async function verify() {
     console.log("Independent board imports, Unicode, rollback and scoped edits passed.");
   };
   await checkBoardImport();
+
+  const currentAdmin = await workspace(admin);
+  const toAdmin = { type: "grantAdministrator", employeeId: managerId, confirmed: true,
+    revision: currentAdmin.employees.find(person => person.id === managerId)!.accessRevision ?? 0 } as const;
+  await rejected(await post("commands", toAdmin, managerSession), 403);
+  await rejected(await post("commands", { ...toAdmin, confirmed: false }, admin), 400);
+  await workspace(admin, toAdmin);
+  const coAdmin = await workspace(managerSession);
+  for (const id of [managerId, ownerId]) {
+    assert.equal(coAdmin.employees.find(p => p.id === id)?.role, "Administrator");
+  }
+  assert.deepEqual(coAdmin.boards.standalone, currentAdmin.boards.standalone);
+  assert.deepEqual(coAdmin.invitations, currentAdmin.invitations);
+  await checkNotificationStatus(managerSession, coAdmin);
+  const audit = await fetch(url.origin + "/api/access", {
+    method: "POST", body: JSON.stringify({ type: "history" }),
+    headers: { origin: url.origin, cookie: managerSession, "Content-Type": "application/json", "X-Castle-Request": "workspace" },
+  });
+  assert.equal(audit.status, 200);
+  assert.equal((await audit.json()).events[0].detail, "Manager → Administrator");
+  const toManager = { ...toAdmin, type: "revokeAdministrator", revision: toAdmin.revision + 1 } as const;
+  await rejected(await post("commands", toManager, managerSession), 403);
+  await rejected(await post("commands", { ...toManager, employeeId: ownerId }, managerSession), 403);
+  const restoredRoles = await workspace(admin, toManager);
+  assert.equal(restoredRoles.employees.find(p => p.id === managerId)?.role, "Manager");
+  await rejected(await get(managerSession), 401, "SIGN_IN_REQUIRED");
+  console.log("Second administrator promotion, access to private boards, protected owner and role restoration passed.");
 
   assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
   console.log("Atomic task deletion, project access, shared files and update cleanup passed.");

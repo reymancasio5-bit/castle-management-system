@@ -12,22 +12,22 @@ test("team assignment grants access without promoting employees and revocation b
   await expect(page.getByRole("status").filter({ hasText:"Team updated for Joey" })).toBeVisible();
   await page.screenshot({path:info.outputPath("teams.png"),animations:"disabled"});
   await selectDemoRole(page, "Employee");
-  await expect(page.getByRole("heading", {name:"My overview"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"My Overview"})).toBeVisible();
   await crm.click();
   await expect(page.getByRole("button",{name:"Open Willow House"})).toBeVisible();
-  await expect(page.getByRole("button",{name:"User access",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"User Access",exact:true})).toHaveCount(0);
   await selectDemoRole(page, "Administrator");
-  await page.getByRole("navigation").getByRole("button",{name:"User access"}).click();
+  await page.getByRole("navigation").getByRole("button",{name:"User Access"}).click();
   await picker.selectOption("Unassigned");
   await save.click();
   await expect(page.getByRole("status").filter({ hasText:"Team updated for Joey" })).toBeVisible();
   await selectDemoRole(page, "Employee");
   await expect(crm).toHaveCount(0);
   await page.goto("/#castle/onboarding/sample-0");
-  await expect(page.getByRole("heading", {name:"My overview"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"My Overview"})).toBeVisible();
   await expect(page.getByText("Willow House")).toHaveCount(0);
   await selectDemoRole(page, "Manager");
-  await expect(page.getByRole("heading",{name:"Team overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Team Overview"})).toBeVisible();
   await expect(crm).toHaveCount(0);
 });
 
@@ -39,7 +39,7 @@ test("listing filters, drag movement and desktop layout", async ({ page }, info)
   await page.screenshot({path:info.outputPath("listings.png"),animations:"disabled"});
   await page.getByRole("button", {name:/Follow-ups due/}).click();
   await expect(page.locator("tbody tr")).toHaveCount(2);
-  await page.getByRole("button", {name:"Clear filters"}).click();
+  await page.getByRole("button", {name:"Clear Filters"}).click();
   await expect(page.locator("tbody tr")).toHaveCount(7);
   await page.getByRole("button",{name:"Pipeline",exact:true}).click();
   const lane = page.getByRole("region", {name:"Listing pipeline"}).locator("section").filter({hasText:"Listing setup"});

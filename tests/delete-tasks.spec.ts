@@ -27,9 +27,9 @@ test("selecting tasks supports cancel and a confirmed permanent deletion", async
   await page.reload();
   await expect(page.locator("tr[data-row]")).toHaveCount(1);
   await expect(page.locator(".bd-item-name")).toHaveText("Cleaning Coordination Task");
-  await page.getByRole("button", { name: "Board menu" }).click();
-  await page.getByRole("button", { name: "Archived tasks" }).click();
-  await expect(page.getByRole("dialog", { name: "Archived tasks" })).toContainText("No archived tasks.");
+  await page.getByRole("button", { name: "Board Menu" }).click();
+  await page.getByRole("button", { name: "Archived Tasks" }).click();
+  await expect(page.getByRole("dialog", { name: "Archived Tasks" })).toContainText("No archived tasks.");
 });
 
 test("the toolbar fits small screens in dark mode and employees cannot delete tasks", async ({ page }, info) => {
@@ -53,7 +53,7 @@ test("the toolbar fits small screens in dark mode and employees cannot delete ta
   await expect(first).toBeChecked();
   await page.setViewportSize({ width: 1280, height: 760 });
   await selectDemoRole(page, "Employee");
-  await expect(page.getByRole("heading", { name: "My work" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My Work" })).toBeVisible();
   await first.check();
   await expect(toolbar).toBeVisible();
   await expect(remove).toHaveCount(0);

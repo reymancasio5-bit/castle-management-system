@@ -45,8 +45,8 @@ export function DeleteButton({ label, className, children, conversation, allowEv
         {error && <p role="alert" className={s.error}>{error}</p>}
         <footer>
           <button type="button" disabled={pending} onClick={() => setAction(undefined)}>Cancel</button>
-          <button type="button" disabled={pending} onClick={() => void confirm(false)}>Delete for me</button>
-          {allowEveryone && <button type="button" disabled={pending} onClick={() => void confirm(true)}>Delete for everyone</button>}
+          <button type="button" disabled={pending} onClick={() => void confirm(false)}>Delete For Me</button>
+          {allowEveryone && <button type="button" disabled={pending} onClick={() => void confirm(true)}>Delete For Everyone</button>}
         </footer>
       </DialogContent>
     </Dialog>}

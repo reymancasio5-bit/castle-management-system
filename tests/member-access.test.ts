@@ -3,6 +3,7 @@ import test from "node:test";
 import { commandSchema, workspaceSchema, type Command, type Workspace } from "../src/lib/domain";
 import { checkListingCount } from "../src/lib/member-access";
 import { createSeed } from "../src/lib/seed";
+import { fullPage, hasPage, pageIds } from "../src/lib/page-access";
 import { isActiveMember } from "../src/lib/teams";
 import { acceptVerifiedInvitation, applyWorkspaceCommand as apply, scopedWorkspace } from "../src/lib/workspace";
 import { packList } from "../src/lib/workspace-lists";
@@ -43,6 +44,59 @@ test("only administrators can manage access and protected accounts cannot be cha
     assert(!commandSchema.safeParse(invalid).success);
   }
   assert.equal(state.accessHistory, undefined);
+});
+
+test("only an administrator can explicitly grant a second active account full protected access", () => {
+  const state = createSeed();
+  const manager = person(state, "e2");
+  manager.pageAccess = { board: false, messages: false, onboarding: false, reports: false, projects: false, sop: false };
+  const grant = { type: "grantAdministrator", employeeId: manager.id, revision: 0, confirmed: true } as const;
+  for (const invalid of [{ confirmed: false }, { confirmed: undefined }, { revision: undefined }, { demoActorId: "e1" }]) {
+    assert(!commandSchema.safeParse({ ...grant, ...invalid }).success);
+  }
+  for (const actor of [manager.id, "e3"]) assert.throws(() => apply(state, actor, grant), { status: 403 });
+  assert.throws(() => apply(state, "e1", { ...grant, employeeId: "e1" }), { status: 403 });
+  assert.throws(() => apply(state, "e1", { ...grant, revision: 1 }), stale);
+  const inactive = apply(state, "e1", { ...deactivate, employeeId: manager.id });
+  assert.throws(() => apply(inactive, "e1", { ...grant, revision: 1 }), stale);
+  const changed = workspaceSchema.parse(apply(state, "e1", grant));
+  const admin = person(changed, manager.id);
+  assert.deepEqual(admin, { ...manager, role: "Administrator", roleBeforeAdmin: manager.role, accessRevision: 1 });
+  assert.deepEqual(person(changed, "e1"), person(state, "e1"));
+  assert.equal(changed.employees.filter(p => p.role === "Administrator").length, 2);
+  assert(pageIds.every(page => hasPage(admin, page) && fullPage(admin, page)));
+  assert.equal(changed.accessHistory?.[0].detail, "Manager → Administrator");
+  assert.equal(changed.accessHistory?.[0].actorId, "e1");
+  assert.equal(changed.accessHistory?.[0].targetId, manager.id);
+  const first = scopedWorkspace(changed, "e1");
+  const second = scopedWorkspace(changed, manager.id);
+  assert.deepEqual(first.projects, second.projects);
+  assert.deepEqual(first.tasks, second.tasks);
+  assert.deepEqual(first.invitations, second.invitations);
+  assert(second.notifications.every(n => n.recipientId === manager.id));
+  assert.equal(person(second, "e1").emailNotifications, undefined);
+  const edited = apply(changed, manager.id, { type: "setPageAccess", ...target, pageAccess: { reports: true } });
+  assert.equal(person(edited).pageAccess?.reports, true);
+  for (const [actor, employeeId] of [["e1", manager.id], [manager.id, "e1"]]) {
+    const revision = person(changed, employeeId).accessRevision ?? 0;
+    for (const command of [promote, deactivate, remove]) {
+      assert.throws(() => apply(changed, actor, { ...command, employeeId, revision }), { status: 403 });
+    }
+  }
+  assert(!person(scopedWorkspace(changed, "e3"), manager.id).roleBeforeAdmin);
+  const revoke = { ...grant, revision: 1, type: "revokeAdministrator" } as const;
+  assert(!commandSchema.safeParse({ ...revoke, confirmed: false }).success);
+  assert(!commandSchema.safeParse({ ...revoke, role: "Manager" }).success);
+  assert.throws(() => apply(changed, manager.id, revoke), { status: 403 });
+  assert.throws(() => apply(changed, manager.id, { ...revoke, employeeId: "e1", revision: 0 }), { status: 403 });
+  assert.throws(() => apply(changed, "e3", revoke), { status: 403 });
+  assert.throws(() => apply(changed, "e1", { ...revoke, revision: 0 }), stale);
+  const restored = apply(changed, "e1", revoke);
+  assert.deepEqual(person(restored, manager.id), { ...manager, accessRevision: 2 });
+  assert.equal(restored.accessHistory?.[0].detail, "Administrator → Manager");
+  assert(!hasPage(person(restored, manager.id), "board"));
+  assert.throws(() => apply(restored, "e1", { ...revoke, revision: 2 }), stale);
+  assert.throws(() => apply(restored, manager.id, promote), { status: 403 });
 });
 
 test("roles take effect immediately, preserve custom job titles and reject stale edits", () => {

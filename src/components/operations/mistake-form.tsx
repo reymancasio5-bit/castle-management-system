@@ -67,28 +67,28 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
     }
   }
 
-  return <Drawer title={mistake ? "Edit mistake" : "Log mistake"} label="Mistake board" onClose={onClose} compact>
+  return <Drawer title={mistake ? "Edit Mistake" : "Log Mistake"} label="Mistake Board" onClose={onClose} compact>
     <form className="cw-form" onSubmit={save}>
       <div className="cw-field-grid">
         <label className="cw-field"><span>Project</span>
           <select required value={project?.id ?? ""} onChange={e => setProjectId(e.target.value)}>
-            {!project && <option value="">Choose a project</option>}
+            {!project && <option value="">Choose A Project</option>}
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        <label className="cw-field"><span>Responsible member</span>
+        <label className="cw-field"><span>Responsible Member</span>
           <select required value={selectedMember} onChange={e => setMemberId(e.target.value)}>
-            {!selectedMember && <option value="">Choose a member</option>}
+            {!selectedMember && <option value="">Choose A Member</option>}
             <MemberOptions people={members} currentId={currentId}/>
           </select>
         </label>
       </div>
-      <label className="cw-field"><span>Root cause detail</span>
+      <label className="cw-field"><span>Root Cause Detail</span>
         <textarea name="detail" rows={3} required maxLength={8000} defaultValue={mistake?.detail}
           placeholder="What went wrong and why?" />
       </label>
       <div className="cw-field-grid">
-        <label className="cw-field"><span>Date found</span>
+        <label className="cw-field"><span>Date Found</span>
           <input type="date" name="dateFound" required defaultValue={mistake?.dateFound ?? localDay()} />
         </label>
         <label className="cw-field"><span>Severity</span>
@@ -101,7 +101,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
             <option>Open</option><option>Resolved</option>
           </select>
         </label>
-        <label className="cw-field"><span>Repeat issue</span>
+        <label className="cw-field"><span>Repeat Issue</span>
           <select name="repeat" defaultValue={mistake?.repeat ? "yes" : "no"}>
             <option value="no">No</option><option value="yes">Yes</option>
           </select>
@@ -119,7 +119,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
         {mistake && <button className="cw-btn cw-overdue" style={{ marginRight: "auto" }} type="button" disabled={busy} onClick={remove}>Delete</button>}
         <button className="cw-btn" type="button" disabled={busy} onClick={onClose}>Cancel</button>
         <button className="cw-btn cw-primary" type="submit" disabled={busy || !projects.length}>
-          {mistake ? "Save changes" : "Log mistake"}
+          {mistake ? "Save Changes" : "Log Mistake"}
         </button>
       </div>
     </form>

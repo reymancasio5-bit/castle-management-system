@@ -35,7 +35,7 @@ export function QuickAdd({kind,defaults,settings,onDetails}:{
   };
   const groupId=defaults.manual || undefined;
   const close=()=>{setOpen(false);setName("");setSelection(undefined);};
-  if(!open)return <button className="bd-quickbtn" onClick={()=>setOpen(true)}>+ Add {item}</button>;
+  if(!open)return <button className="bd-quickbtn" onClick={()=>setOpen(true)}>+ Add {tasks ? "Task" : "Project"}</button>;
   return <form className="bd-quick" onKeyDown={e=>{if(e.key==="Escape")close();}} onSubmit={async e=>{
     e.preventDefault();
     if(!name.trim() || pending || !valid)return;
@@ -49,7 +49,7 @@ export function QuickAdd({kind,defaults,settings,onDetails}:{
   }}>
     <input autoFocus value={name} onChange={e=>setName(e.target.value)} aria-label={"New "+item+" name"} placeholder={"Enter "+item+" name"} required maxLength={180}/>
     {role!=="Employee" && <select name="person" required value={valid?person:""} onChange={e=>setSelection(e.target.value)} aria-label={tasks?"Quick assignee":"Quick owner"}>
-      {!valid && <option value="" disabled>Choose a member</option>}
+      {!valid && <option value="" disabled>Choose A Member</option>}
       <MemberOptions people={workspace.employees}/>
     </select>}
     {tasks && <select name="project" aria-label="Quick project" defaultValue={defaultProjectId(projects,defaults.project||settings.project)??""}>
@@ -63,7 +63,7 @@ export function QuickAdd({kind,defaults,settings,onDetails}:{
       onDetails({...defaults,person:String(data.get("person")??person),date:String(data.get("date")),
         ...(tasks?{project:String(data.get("project")||noProjectFilter)}:{})});
       close();
-    }} title="Full form" aria-label="Full form"><Icon icon={faArrowUpRightFromSquare}/></button>}
+    }} title="Full Form" aria-label="Full form"><Icon icon={faArrowUpRightFromSquare}/></button>}
     <button type="button" className="bd-tool" aria-label="Cancel quick add" onClick={close}><Icon icon={faXmark}/></button>
     {error && <span role="alert">{error}</span>}
   </form>;

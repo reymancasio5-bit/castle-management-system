@@ -19,7 +19,7 @@
   overscroll-behavior: contain;
   scrollbar-color: var(--bd-scroll) transparent;
 }
-.bc-dialog::backdrop { background: var(--bd-shade); backdrop-filter: blur(3px) }
+.bc-dialog::backdrop { background: var(--bd-shade) }
 body:has(.bc-dialog[open]) { overflow: hidden }
 .bc-dialog button { color: inherit; border-radius: 5px }
 .bc-dialog button:enabled:hover { background-color: var(--bd-hover) }

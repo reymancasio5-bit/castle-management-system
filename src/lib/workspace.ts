@@ -103,7 +103,10 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
     const profile = { ...person };
     delete profile.emailNotifications;
     delete profile.desktopNotifications;
-    if (viewer.role !== "Administrator") delete profile.pageAccess;
+    if (viewer.role !== "Administrator") {
+      delete profile.pageAccess;
+      delete profile.roleBeforeAdmin;
+    }
     return profile;
   });
   // Changes in team membership must not reveal unrelated accounts via old likes or read receipts.

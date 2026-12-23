@@ -6,7 +6,7 @@ import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Castle | Management workspace",
+  title: "Castle | Management Workspace",
   description: "Manage team workloads, project progress and workspace access.",
 };
 export default function RootLayout({children}:{children:ReactNode}) {

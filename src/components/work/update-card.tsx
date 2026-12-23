@@ -47,7 +47,7 @@ export function FileLinks({files, list=false}: {files?: Attachment[]; list?: boo
   if (!files?.length) return null;
   return <div className={list ? s.attachments : s.fileList}>
     {files.map((file,i)=><button key={file.id+i} className={s.chip} disabled={!file.downloadable}
-      title={file.downloadable ? "Download "+file.name : "File name only"}
+      title={file.downloadable ? "Download "+file.name : "File Name Only"}
       onClick={async()=>{
         setError("");
         try { await download(file); } catch (cause) {setError(cause instanceof Error ? cause.message : "Download failed.");}
@@ -100,13 +100,13 @@ export function UpdateCard({update, feed, highlighted, copy}: {
         <Initials person={author}/>
         <div className={s.who}><strong>{author?.name ?? "Former member"}</strong><Timestamp value={update.createdAt}/></div>
         <div className={s.shortcuts}>
-          <button className={s.icon} title="Reply to author" aria-label="Reply to author"
+          <button className={s.icon} title="Reply To Author" aria-label="Reply to author"
             onClick={()=>reply.current?.focus(author && isActiveMember(author) ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
-          <button className={s.icon} title="Copy update link" aria-label="Copy update link" onClick={()=>copy(updateLink(feed,update.id))}><Link2/></button>
-          <Options label="Update actions">
-            <button onClick={()=>copy(update.body)}><Copy/>Copy text</button>
-            <button onClick={()=>copy(updateLink(feed,update.id))}><Link2/>Copy update link</button>
-            <button onClick={()=>emailLink(feed,update.id)}><Mail/>Share via email</button>
+          <button className={s.icon} title="Copy Update Link" aria-label="Copy update link" onClick={()=>copy(updateLink(feed,update.id))}><Link2/></button>
+          <Options label="Update Actions">
+            <button onClick={()=>copy(update.body)}><Copy/>Copy Text</button>
+            <button onClick={()=>copy(updateLink(feed,update.id))}><Link2/>Copy Update Link</button>
+            <button onClick={()=>emailLink(feed,update.id)}><Mail/>Share Via Email</button>
           </Options>
         </div>
       </header>
@@ -115,7 +115,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
         <Body text={update.body} members={feed.members}/>
         <FileLinks files={update.attachments}/>
       </div>
-      {reactions && <div className={s.views} title={readers.length ? "Seen by "+listNames(readers) : "No views yet"}>
+      {reactions && <div className={s.views} title={readers.length ? "Seen by "+listNames(readers) : "No Views Yet"}>
         <Eye size={15}/><span aria-label={readers.length+" views"}>{readers.length}</span>
       </div>}
     </div>

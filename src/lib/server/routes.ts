@@ -57,7 +57,7 @@ export async function postgresWorkspace(request: NextRequest) {
         }
       }
       const saved = await saveWorkspace(db, state, next, command);
-      if (command.type === "deactivateMember" || command.type === "removeMember") {
+      if (command.type === "deactivateMember" || command.type === "removeMember" || command.type === "revokeAdministrator") {
         await invalidateMemberSessions(db, command.employeeId);
       } else if (command.type === "setPageAccess" && command.pageAccess.messages === false &&
         state.employees.find(p => p.id === command.employeeId)?.pageAccess?.messages !== false) {

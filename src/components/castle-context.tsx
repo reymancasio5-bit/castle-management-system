@@ -10,7 +10,7 @@ export function canOpenScreen(screen: Screen, employee: Employee, localAuth: boo
   if (screen === "settings") return true;
   if (screen === "access") return employee.role === "Administrator";
   if (screen === "messages" && !localAuth) return false;
-  if (screen === "onboarding" && !localAuth && mode !== "demo") return false;
+  if ((screen === "onboarding" || screen === "sop") && !localAuth && mode !== "demo") return false;
   return hasPage(employee, screen);
 }
 

@@ -4,7 +4,7 @@ import { openSettings } from "./profile-menu";
 test("old appearance links open Profile and ignore the former text size preference",async({page})=>{
   await page.addInitScript(()=>localStorage.setItem("castle-large-text","true"));
   await page.goto("/#castle/settings/appearance");
-  await expect(page.getByRole("heading",{name:"Profile details"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Profile Details"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Profile",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"Appearance",exact:true})).toHaveCount(0);
   await expect(page.getByRole("radiogroup",{name:"Workspace theme"})).toHaveCount(0);
@@ -32,7 +32,7 @@ test("the Settings theme switch persists across reloads and updates both boards 
   await expect(dark).toHaveAttribute("aria-pressed","true");
   await light.press("Enter");
   await expect(light).toHaveAttribute("aria-pressed","true");
-  await expect(page.locator("body")).toHaveCSS("background-color","rgb(244, 243, 236)");
+  await expect(page.locator("body")).toHaveCSS("background-color","rgb(243, 246, 250)");
   const lightBackground=await page.locator("body").evaluate(body=>getComputedStyle(body).backgroundColor);
   await page.screenshot({path:info.outputPath("light.png")});
   for(const name of ["Tasks","Projects"]){

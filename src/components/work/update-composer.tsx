@@ -143,14 +143,14 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
     {picker === "people" && <div className={s.suggestions} role="listbox" aria-label="Mention a teammate" id={listId}>
       {people.map((p,i)=><button type="button" role="option" aria-selected={choice===i} key={p.id} id={listId+i}
         onMouseDown={e=>e.preventDefault()} onClick={()=>mention(p)}><Initials person={p}/>{p.name}{p.id===employee.id && <small>You</small>}</button>)}
-      {!people.length && <span>No matching team members</span>}
+      {!people.length && <span>No Matching Team Members</span>}
     </div>}
     {picker === "emoji" && <div className={s.emoji}>{emoji.map(item=><button type="button" key={item} onClick={()=>insert(item)}>{item}</button>)}</div>}
     {picker === "templates" && <div className={s.suggestions}>{snippets.map(([caption,value])=>
       <button type="button" key={caption} onClick={()=>insert(value)}>{caption}</button>)}</div>}
     {(!parentId || expanded) && <div className={s.tools}>
-      <button type="button" className={s.icon} title="Mention a teammate" aria-label="Mention a teammate" aria-expanded={picker==="people"} disabled={busy} onClick={()=>toggle("people")}><AtSign/></button>
-      {(mode === "demo" || localAuth) && <><button type="button" className={s.icon} title="Attach files" aria-label="Attach files" disabled={busy}
+      <button type="button" className={s.icon} title="Mention A Teammate" aria-label="Mention a teammate" aria-expanded={picker==="people"} disabled={busy} onClick={()=>toggle("people")}><AtSign/></button>
+      {(mode === "demo" || localAuth) && <><button type="button" className={s.icon} title="Attach Files" aria-label="Attach files" disabled={busy}
         onClick={()=>{setExpanded(true);setPicker(undefined);fileInput.current?.click();}}><Paperclip className={s.clip}/></button>
       <input type="file" multiple hidden ref={fileInput} aria-label="Choose attachments" onChange={e=>{
         const next = [...files,...Array.from(e.target.files ?? [])];
@@ -159,8 +159,8 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
         if (next.some(f=>f.name.length>255)) return setError("File names can contain up to 255 characters.");
         setError(""); setFiles(next);setExpanded(true);
       }}/></>}
-      <button type="button" className={s.icon} title="Add emoji" aria-label="Add emoji" aria-expanded={picker==="emoji"} disabled={busy} onClick={()=>toggle("emoji")}><Smile/></button>
-      <button type="button" className={s.icon} title="Insert a template" aria-label="Insert a template" aria-expanded={picker==="templates"} disabled={busy} onClick={()=>toggle("templates")}><PencilLine/></button>
+      <button type="button" className={s.icon} title="Add Emoji" aria-label="Add emoji" aria-expanded={picker==="emoji"} disabled={busy} onClick={()=>toggle("emoji")}><Smile/></button>
+      <button type="button" className={s.icon} title="Insert A Template" aria-label="Insert a template" aria-expanded={picker==="templates"} disabled={busy} onClick={()=>toggle("templates")}><PencilLine/></button>
       {expanded && <div className={s.submit}>
         <button type="button" disabled={busy} onClick={clear}>Cancel</button>
         <button className={s.primary} disabled={busy || (!text.trim() && !files.length)} title="Ctrl / ⌘ + Enter">

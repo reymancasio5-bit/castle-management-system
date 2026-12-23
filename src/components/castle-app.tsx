@@ -27,6 +27,9 @@ const OnboardingScreen = dynamic(() => import("./onboarding/screen"), {
 const StandaloneBoards = dynamic(() => import("./boards/standalone-board"), {
   loading: () => <p role="status">Loading boards…</p>,
 });
+const SopScreen = dynamic(() => import("./sop/screen"), {
+  loading: () => <p role="status">Loading procedures…</p>,
+});
 const screens = [...pageIds, "settings", "access"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
@@ -58,7 +61,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen};
+const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
@@ -205,12 +208,12 @@ function WorkspaceApp() {
     button.setAttribute("data-icon-resting","");
     button.addEventListener("pointerleave",()=>button.removeAttribute("data-icon-resting"),{once:true});
   }}>
-    <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip to content</a>
+    <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip To Content</a>
     <Sidebar page={screen}/>
-    <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
+    <main className="main-content" id="main-content" data-page={screen} tabIndex={-1} key={screen}>
       <Display key={employee.id + ":" + (employee.accessRevision ?? 0)} section={activeSection}/>
     </main>
-    {allowed("assistant") && !["assistant","board","work","projects","onboarding","messages","access"].includes(screen) && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {allowed("assistant") && !["assistant","board","work","projects","onboarding","messages","access","sop","dashboard"].includes(screen) && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {messaging && screen!=="messages" && <MessengerDock/>}
     {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>

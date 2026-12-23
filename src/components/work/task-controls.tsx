@@ -38,20 +38,20 @@ export function TaskActions({task, onSection, onEdit, onMove, pending}: {
 }) {
   const { editable, manages, reviewing } = useTaskAccess(task);
   return <>
-    <button onClick={()=>onSection("Task details")}><ListChecks/>Task details</button>
+    <button onClick={()=>onSection("Task details")}><ListChecks/>Task Details</button>
     <button onClick={()=>onSection("Submissions")}><CheckCheck/>Submissions</button>
     {editable && <>
-      <button disabled={pending} onClick={onEdit}><Edit3/>Edit task</button>
+      <button disabled={pending} onClick={onEdit}><Edit3/>Edit Task</button>
       {(task.status==="To Do" || task.status==="Blocked") &&
         <button disabled={pending} onClick={()=>onMove("In Progress")}>
-          <Play/>{task.status==="Blocked" ? "Resume work" : "Start work"}
+          <Play/>{task.status==="Blocked" ? "Resume Work" : "Start Work"}
         </button>}
-      {task.status==="In Progress" && <button disabled={pending} onClick={()=>onSection("Submissions")}><Send/>Submit for review</button>}
-      {reviewing && <button disabled={pending} onClick={()=>onSection("Submissions")}><Check/>Review work</button>}
+      {task.status==="In Progress" && <button disabled={pending} onClick={()=>onSection("Submissions")}><Send/>Submit For Review</button>}
+      {reviewing && <button disabled={pending} onClick={()=>onSection("Submissions")}><Check/>Review Work</button>}
       {(task.status==="To Do" || task.status==="In Progress") &&
-        <button disabled={pending} onClick={()=>onMove("Blocked")}><Ban/>Mark blocked</button>}
+        <button disabled={pending} onClick={()=>onMove("Blocked")}><Ban/>Mark Blocked</button>}
       {task.status==="Done" && manages &&
-        <button disabled={pending} onClick={()=>onMove("To Do")}><RotateCcw/>Reopen task</button>}
+        <button disabled={pending} onClick={()=>onMove("To Do")}><RotateCcw/>Reopen Task</button>}
     </>}
   </>;
 }
@@ -84,9 +84,9 @@ export function TaskInfo({task, section, onClose}: {
       <dl className="cw-facts">
         <div><dt>Project</dt><dd>{project?.name ?? noProjectLabel}</dd></div>
         <div><dt>Assignee</dt><dd className="cw-person"><Avatar person={owner}/>{owner?.name}</dd></div>
-        <div><dt>Due date</dt><dd className={isOverdue(task) ? "cw-overdue" : ""}>{formatDay(task.dueDate)}</dd></div>
+        <div><dt>Due Date</dt><dd className={isOverdue(task) ? "cw-overdue" : ""}>{formatDay(task.dueDate)}</dd></div>
         <div><dt>Priority</dt><dd>{task.priority}</dd></div>
-        <div><dt>Estimated effort</dt><dd>{task.effort} hours</dd></div>
+        <div><dt>Estimated Effort</dt><dd>{task.effort} hours</dd></div>
       </dl>
       <section className="cw-section"><h3>Description</h3><p className="cw-copy">{task.description || "No description added."}</p></section>
       <section className="cw-section">
@@ -109,22 +109,22 @@ export function TaskInfo({task, section, onClose}: {
           setNote(""); setAttachment("");
         }
       }}>
-        <h3>Submit for review</h3>
-        <label className="cw-field"><span>Submission note</span>
+        <h3>Submit For Review</h3>
+        <label className="cw-field"><span>Submission Note</span>
           <textarea required rows={3} maxLength={8000} value={note} onChange={e=>setNote(e.target.value)} placeholder="What is ready for review?"/>
         </label>
-        <label className="cw-field"><span>{mode==="demo" ? "Demo attachment name" : "Attachment reference"} <small>(optional)</small></span>
+        <label className="cw-field"><span>{mode==="demo" ? "Demo Attachment Name" : "Attachment Reference"} <small>(optional)</small></span>
           <input maxLength={255} value={attachment} onChange={e=>setAttachment(e.target.value)} placeholder="review-notes.pdf"/>
         </label>
-        <button className="cw-btn cw-primary" disabled={pending || !note.trim()}><CheckCheck size={16}/>Submit work</button>
+        <button className="cw-btn cw-primary" disabled={pending || !note.trim()}><CheckCheck size={16}/>Submit Work</button>
       </form>}
       {reviewing && <form className="cw-section cw-form" onSubmit={e=>e.preventDefault()}>
-        <h3>Review submission</h3>
+        <h3>Review Submission</h3>
         <label className="cw-field"><span>Feedback</span>
           <textarea rows={2} maxLength={8000} value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder="Describe any changes needed…"/>
         </label>
         <div className="cw-actions">
-          <button className="cw-btn" type="button" disabled={pending || !feedback.trim()} onClick={()=>void review("changes")}>Request changes</button>
+          <button className="cw-btn" type="button" disabled={pending || !feedback.trim()} onClick={()=>void review("changes")}>Request Changes</button>
           <button className="cw-btn cw-primary" type="button" disabled={pending} onClick={()=>void review("approve")}><Check size={16}/>Approve</button>
         </div>
       </form>}

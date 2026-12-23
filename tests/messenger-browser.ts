@@ -48,7 +48,7 @@ async function personalMessages(a: Page, b: Page) {
   await messageAction(article(a, received), "Restore message");
   await article(a, received).waitFor({ state: "detached" });
   await button(a, "Close search").click();
-  await button(a, "Back to chat").click();
+  await button(a, "Back To Chat").click();
   await article(a, received).waitFor();
   await expect(article(a, sent)).toHaveCount(0);
   await button(directory(a), "Archived").click();
@@ -57,15 +57,15 @@ async function personalMessages(a: Page, b: Page) {
   await a.screenshot({ path: out + "archive.png" });
   await messageAction(article(a, sent), "Restore message");
   await article(a, sent).waitFor({ state: "detached" });
-  await button(a, "Back to chat").click();
+  await button(a, "Back To Chat").click();
   await button(directory(a), "All").click();
   step = "deleting sent and received messages only for me";
   for (const text of [sent, received]) {
-    await messageAction(article(a, text), "Delete message");
+    await messageAction(article(a, text), "Delete Message");
     const dialog = a.getByRole("dialog");
-    await button(dialog, "Delete for me").waitFor();
-    await expect(button(dialog, "Delete for everyone")).toHaveCount(text === sent ? 1 : 0);
-    await button(dialog, "Delete for me").click();
+    await button(dialog, "Delete For Me").waitFor();
+    await expect(button(dialog, "Delete For Everyone")).toHaveCount(text === sent ? 1 : 0);
+    await button(dialog, "Delete For Me").click();
     await dialog.waitFor({ state: "detached" });
     await article(a, text).waitFor({ state: "detached" });
   }
@@ -76,7 +76,7 @@ async function personalMessages(a: Page, b: Page) {
     await article(b, text).waitFor();
   }
   step = "canceling deletion on a narrow screen";
-  await messageAction(article(b, sent), "Delete message");
+  await messageAction(article(b, sent), "Delete Message");
   const cancel = button(b.getByRole("dialog"), "Cancel");
   await expect(cancel).toBeInViewport({ ratio: .99 });
   await b.screenshot({ path: out + "delete-mobile.png" });
@@ -111,7 +111,7 @@ async function personalChat(a: Page, c: Page) {
   step = "deleting a chat for one participant";
   await button(a, "Chat details").click();
   await button(a, "Delete chat").click();
-  await button(a.getByRole("dialog"), "Delete for me").click();
+  await button(a.getByRole("dialog"), "Delete For Me").click();
   await a.getByRole("dialog").waitFor({ state: "detached" });
   await group.waitFor({ state: "detached" });
   await Promise.all([a.reload(), c.reload()]);
@@ -126,7 +126,7 @@ async function personalChat(a: Page, c: Page) {
   await group.click();
   await article(a, update).waitFor();
   await expect(a.getByRole("article")).toHaveCount(1);
-  await expect(button(a, "Load earlier messages")).toHaveCount(0);
+  await expect(button(a, "Load Earlier Messages")).toHaveCount(0);
   await article(c, "Handover item 40").waitFor();
   console.log("Group chat archive, restore, personal deletion and new message delivery passed.");
 }
@@ -229,9 +229,9 @@ async function verify() {
       await button(a, "Message Jamie Lee").first().waitFor();
       await a.screenshot({ path: out + "start.png" });
       await button(a, "New message").click();
-      const dialog = a.getByRole("dialog", { name: "New message" });
+      const dialog = a.getByRole("dialog", { name: "New Message" });
       await button(dialog, "Jamie Lee").click();
-      await button(dialog, "Start chat").click();
+      await button(dialog, "Start Chat").click();
       await input(a).fill("The new listing photos are ready ");
       await button(a, "Insert emoji").click();
       await button(a, "🎉").click();
@@ -254,7 +254,7 @@ async function verify() {
       await button(b, "Archived messages").click();
       await messageAction(first, "Restore message");
       await first.waitFor({ state: "detached" });
-      await button(b, "Back to chat").click();
+      await button(b, "Back To Chat").click();
       await expect(input(b)).toHaveValue("Draft for Alex");
       await first.waitFor();
       await input(b).fill("");
@@ -302,9 +302,9 @@ async function verify() {
       await button(a, "Close search").click();
       const edited = a.getByRole("article").filter({ hasText: "Approved by the team" });
       await edited.hover();
-      await button(edited, "Delete message").click();
-      await button(a.getByRole("dialog"), "Delete for everyone").click();
-      await b.getByText("Message deleted", { exact: true }).last().waitFor();
+      await button(edited, "Delete Message").click();
+      await button(a.getByRole("dialog"), "Delete For Everyone").click();
+      await b.getByText("Message Deleted", { exact: true }).last().waitFor();
       await button(b, "Back to messages").click();
       await button(b, "Open chat with Alex Reed").click();
       console.log("Edit, search and delete passed.");
@@ -325,13 +325,13 @@ async function verify() {
             return video && video.videoWidth > 0;
           });
         }
-        await button(a, "Mute microphone").click();
-        await button(a, "Unmute microphone").click();
+        await button(a, "Mute Microphone").click();
+        await button(a, "Unmute Microphone").click();
         if (type === "Video") {
           await a.screenshot({ path: out + "call.png" });
-          await button(b, "Turn camera off").click();
-          await a.getByText("Camera off", { exact: true }).waitFor();
-          await button(b, "Turn camera on").click();
+          await button(b, "Turn Camera Off").click();
+          await a.getByText("Camera Off", { exact: true }).waitFor();
+          await button(b, "Turn Camera On").click();
         }
         step = type + " call screen sharing";
         await button(a, "Share screen").click();
@@ -349,34 +349,34 @@ async function verify() {
           step = "sharing from the answering side and stopping while hidden";
           await button(b, "Share screen").click();
           await sharedScreen(a);
-          await button(b, "Hide call").click();
+          await button(b, "Hide Call").click();
           await waitForAudio(b, 1);
-          await button(b, "Stop sharing").click();
+          await button(b, "Stop Sharing").click();
           assert.equal(await receiver.evaluate(({ display }) => display?.readyState), "ended");
-          await button(b, "Show call").click();
+          await button(b, "Show Call").click();
           await a.locator('video[aria-label="Shared screen"]').waitFor({ state: "detached" });
         }
         step = type + " call window controls";
-        await button(a, "Maximize call").click();
+        await button(a, "Maximize Call").click();
         await expect(call(a)).toHaveCSS("width", "1520px");
         await expect(call(a)).toHaveCSS("height", "900px");
-        await button(a, "Restore call").click();
-        await button(a, "Hide call").click();
-        await expect(button(a, "End call")).toBeHidden();
+        await button(a, "Restore Call").click();
+        await button(a, "Hide Call").click();
+        await expect(button(a, "End Call")).toBeHidden();
         await waitForAudio(a, 1);
-        await button(a, "Show call").click();
-        await button(a, "Minimize call").click();
-        await button(a, "Expand call").click();
-        await button(a, "End call").click();
-        await button(b, "End call").waitFor({ state: "detached" });
+        await button(a, "Show Call").click();
+        await button(a, "Minimize Call").click();
+        await button(a, "Expand Call").click();
+        await button(a, "End Call").click();
+        await button(b, "End Call").waitFor({ state: "detached" });
         console.log(type + " call connected with simulated devices and ended on both clients.");
       }
       step = "creating a named group";
       await button(a, "New message").click();
       await button(a.getByRole("dialog"), "Jamie Lee").click();
       await button(a.getByRole("dialog"), "Morgan Davis").click();
-      await a.getByLabel("Group name").fill("Listing team");
-      await button(a, "Create group").click();
+      await a.getByLabel("Group Name").fill("Listing team");
+      await button(a, "Create Group").click();
       await a.getByRole("region", { name: "Conversation with Listing team" }).waitFor();
       await expect(button(a, "Voice meeting")).toBeEnabled();
       await input(a).fill("Welcome to the team.");
@@ -385,10 +385,10 @@ async function verify() {
       await button(b, "Open chat with Listing team").click();
       await b.getByRole("article").getByText("Welcome to the team.").waitFor();
       await button(a, "Chat details").click();
-      await button(a, "Pin chat").click();
-      await button(a, "Unpin chat").waitFor();
-      await button(a, "Mute messages").click();
-      await button(a, "Unmute messages").waitFor();
+      await button(a, "Pin Chat").click();
+      await button(a, "Unpin Chat").waitFor();
+      await button(a, "Mute Messages").click();
+      await button(a, "Unmute Messages").waitFor();
       await button(a, "Close details").click();
       step = "starting a group meeting";
       await c.goto(a.url());
@@ -408,17 +408,17 @@ async function verify() {
       await sharedScreen(c);
       await c.screenshot({ path: out + "meeting.png" });
       await b.screenshot({ path: out + "meeting-mobile.png" });
-      await button(b, "Maximize call").click();
+      await button(b, "Maximize Call").click();
       await expect(call(b)).toHaveCSS("width", "390px");
-      await expect(button(b, "Leave meeting")).toBeInViewport({ ratio: .99 });
+      await expect(button(b, "Leave Meeting")).toBeInViewport({ ratio: .99 });
       await b.keyboard.press("Escape");
-      await button(b, "Maximize call").waitFor();
+      await button(b, "Maximize Call").waitFor();
       step = "continuing the meeting after the starter leaves";
-      await button(a, "Leave meeting").click();
+      await button(a, "Leave Meeting").click();
       await Promise.all([connected(b), connected(c)]);
       assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
-      await button(b, "Leave meeting").click();
-      await button(c, "Leave meeting").waitFor({ state: "detached" });
+      await button(b, "Leave Meeting").click();
+      await button(c, "Leave Meeting").waitFor({ state: "detached" });
       console.log("Three-way meeting, late join, display sharing and participant departure passed.");
       step = "keeping a voice meeting live when one screen sender fails";
       await button(a, "Voice meeting").click();
@@ -438,9 +438,9 @@ async function verify() {
       await Promise.any([sharedScreen(b), sharedScreen(c)]);
       await waitForAudio(a, 2);
       await button(a, "Stop sharing").click();
-      await button(a, "Leave meeting").click();
-      await button(b, "Leave meeting").click();
-      await button(c, "Leave meeting").waitFor({ state: "detached" });
+      await button(a, "Leave Meeting").click();
+      await button(b, "Leave Meeting").click();
+      await button(c, "Leave Meeting").waitFor({ state: "detached" });
       console.log("Voice meeting and isolated screen sender failure passed.");
       step = "loading older messages and checking the compact layout";
       const conversationId = a.url().split("/").at(-1);
@@ -448,7 +448,7 @@ async function verify() {
         await post(a, "messenger", { type: "send", nonce: crypto.randomUUID(), conversationId, body: "Handover item " + i });
       }
       await a.getByRole("article").getByText("Handover item 40").waitFor();
-      await button(a, "Load earlier messages").click();
+      await button(a, "Load Earlier Messages").click();
       await a.getByRole("article").getByText("Welcome to the team.").waitFor();
       await b.setViewportSize({ width: 320, height: 568 });
       await input(b).fill("Checking handover");

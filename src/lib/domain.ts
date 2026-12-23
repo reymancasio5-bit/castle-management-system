@@ -32,6 +32,7 @@ export const employeeSchema = z.object({
   initials: z.string().min(1).max(6), color: z.string(),
   accessStatus: z.enum(["active", "deactivated", "removed"]).optional(),
   accessRevision: z.number().int().nonnegative().optional(),
+  roleBeforeAdmin: z.enum(["Manager", "Employee"]).optional(),
   pageAccess: pageAccess.optional(),
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
@@ -260,6 +261,8 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("reactivateMember"), ...accessTarget }),
   z.strictObject({ type: z.literal("reassignWork"), ...accessTarget, toId: id, expected: transferCounts }),
   z.strictObject({ type: z.literal("setMemberRole"), ...accessTarget, role: z.enum(["Manager", "Employee"]) }),
+  z.strictObject({ type: z.literal("grantAdministrator"), ...accessTarget, confirmed: z.literal(true) }),
+  z.strictObject({ type: z.literal("revokeAdministrator"), ...accessTarget, confirmed: z.literal(true) }),
   z.strictObject({ type: z.literal("setPageAccess"), ...accessTarget, pageAccess }),
   z.object({ type: z.literal("setMemberTeam"), employeeId: id, team: memberTeam, revision: accessTarget.revision.optional() }).strict(),
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),

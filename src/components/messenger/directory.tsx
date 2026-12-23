@@ -62,9 +62,9 @@ export function NewConversation({ children, className, label = "New message" }: 
     }}>{children}</button>
     <Dialog open={open} onOpenChange={value => { if (!loading) setOpen(value); }}>
       <DialogContent className={s.create}>
-        <DialogTitle>{group ? "New group" : "New message"}</DialogTitle>
+        <DialogTitle>{group ? "New Group" : "New Message"}</DialogTitle>
         <DialogDescription>Choose a teammate or select several people for a group.</DialogDescription>
-        <SearchField label="Search teammates" value={search} setValue={setSearch}/>
+        <SearchField label="Search Teammates" value={search} setValue={setSearch}/>
         {!!selected.length && <div className={s.tags}>{people.filter(p => selected.includes(p.id)).map(p =>
           <button key={p.id} onClick={() => toggle(p.id)} aria-label={"Remove " + p.name}>{p.name}<X size={13}/></button>)}</div>}
         {group && <input className={s.groupName} value={name} maxLength={80} onChange={event => setName(event.target.value)}
@@ -81,11 +81,11 @@ export function NewConversation({ children, className, label = "New message" }: 
         {error && <p className={s.error} role="alert">{error}</p>}
         {missing && <p className={s.note} role="alert">A selected teammate is unavailable.{" "}
           <button type="button" onClick={() => setSelected(selected.filter(id => people.some(p => p.id === id)))}>
-            Remove unavailable members
+            Remove Unavailable Members
           </button></p>}
         <div className={s.submit}><span>{selected.length ? selected.length + " selected" : "Only registered members"}</span>
           <button className={s.primary} disabled={missing || !selected.length || (group && !name.trim()) || loading} onClick={() => void submit()}>
-            {loading ? "Opening…" : group ? "Create group" : "Start chat"}
+            {loading ? "Opening…" : group ? "Create Group" : "Start Chat"}
           </button>
         </div>
       </DialogContent>
@@ -161,7 +161,7 @@ export function Directory() {
       <div className={s.topline}>{full ? <h1>Messages</h1> : <h2>Messages</h2>}
         <NewConversation className={s.compose}><SquarePen size={18}/></NewConversation>
       </div>
-      <SearchField label="Search chats or people" value={search} setValue={setSearch}/>
+      <SearchField label="Search Chats Or People" value={search} setValue={setSearch}/>
       <div className={s.tabs} role="group" aria-label="Filter conversations">
         {["All", "Unread", "Groups", "Archived"].map(item => <button key={item} aria-pressed={filter === item}
           onClick={() => setFilter(item)}>{item}</button>)}
@@ -169,12 +169,12 @@ export function Directory() {
     </div>
     <div className={s.results}>
       {error && <p className={s.error} role="status">Can’t update messages. Reconnecting…</p>}
-      {archived && !!chats.length && <h3><Archive size={14}/>Archived chats</h3>}
+      {archived && !!chats.length && <h3><Archive size={14}/>Archived Chats</h3>}
       {!archived && !!pinned.length && <h3><Pin size={13}/>Pinned</h3>}
       {pinned.map(c => <ChatRow key={c.id} chat={c}/>)}
       {!archived && !!rest.length && !!pinned.length && <h3>Recent</h3>}
       {rest.map(c => <ChatRow key={c.id} chat={c}/>)}
-      {!!messageArchives.length && <h3><Archive size={14}/>Archived messages</h3>}
+      {!!messageArchives.length && <h3><Archive size={14}/>Archived Messages</h3>}
       {messageArchives.map(chat => {
         const name = chatName(chat, contacts, viewerId);
         return <button key={chat.id} className={s.item} aria-label={"View archived messages in " + name}
@@ -185,7 +185,7 @@ export function Directory() {
           </span>
         </button>;
       })}
-      {!!available.length && <h3>{term ? "People" : "Start a chat"}</h3>}
+      {!!available.length && <h3>{term ? "People" : "Start A Chat"}</h3>}
       {available.map(person => <QuickStart key={person.id} contact={person}/>)}
       {!chats.length && !messageArchives.length && !available.length && !error && <p className={s.note}>{loading ? "Loading…" : term ? "No matches found." :
         archived ? "Chats and messages you archive will appear here." :
@@ -200,12 +200,12 @@ export function StartPanel() {
   const missing = activeId && !loading;
   return <div className={s.welcome} aria-busy={loading}>
     <span className={s.hero}><MessagesSquare size={34} strokeWidth={1.7}/></span>
-    <h2>{loading ? "Opening messages…" : missing ? "Conversation unavailable" : error ? "Reconnecting…" : "Your messages"}</h2>
+    <h2>{loading ? "Opening messages…" : missing ? "Conversation Unavailable" : error ? "Reconnecting…" : "Your Messages"}</h2>
     <p>{error || (missing ? "Choose another chat to continue." : !others.length && !loading ?
       "You can start chatting once another teammate registers with Castle." : "Select a conversation or start a new one with your team.")}</p>
-    {missing && <button className={s.primary} onClick={() => open()}>Back to messages</button>}
-    {!loading && !missing && !!others.length && <><NewConversation className={s.primary} label="Start a new conversation">
-      <MessageCirclePlus size={17}/>New message
+    {missing && <button className={s.primary} onClick={() => open()}>Back To Messages</button>}
+    {!loading && !missing && !!others.length && <><NewConversation className={s.primary} label="Start A New Conversation">
+      <MessageCirclePlus size={17}/>New Message
     </NewConversation>
     <div className={s.suggestions}>
       {others.slice(0, 4).map(p => <QuickStart key={p.id} contact={p} compact/>)}

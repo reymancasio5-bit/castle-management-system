@@ -65,7 +65,7 @@ test("a revoked session hides signed-in notifications and returns to sign-in", a
   const fixture = await mockSignedInWorkspace(page);
   fixture.signedIn = false;
   await bell(page).click();
-  await expect(page.getByRole("heading", { name: "Sign in to Castle" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign In To Castle" })).toBeVisible();
   expect(fixture.requests).toContain("/api/notifications/status");
   await expect(panel(page)).toHaveCount(0);
   await expect(bell(page)).toHaveCount(0);
@@ -101,18 +101,18 @@ test("older Inbox bookmarks open the panel and a long list fits a small phone", 
   await expect(page).toHaveURL(/#castle\/dashboard$/);
   await expect(bell(page)).toHaveText("99+");
   await expect(notifications.getByRole("listitem")).toHaveCount(20);
-  await button(notifications, "Show more").click();
+  await button(notifications, "Show More").click();
   await expect(notifications.getByRole("listitem")).toHaveCount(40);
   await expect(button(notifications, "Close notifications")).toBeInViewport();
   expect(await notifications.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await button(notifications, "Notification settings").click();
   await expect(notifications).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Notification preferences" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notification Preferences" })).toBeVisible();
 });
 
 test("the bell opens a nonmodal panel and a notification opens its task over the dashboard", async ({ page }, info) => {
   await page.goto(dashboard);
-  const overview = page.getByRole("heading", { name: "Organization overview" });
+  const overview = page.getByRole("heading", { name: "Organization Overview" });
   const navigation = page.getByRole("navigation", { name: "Castle workspace" });
   const trigger = bell(page);
   const notifications = panel(page);
@@ -188,7 +188,7 @@ test("read and unread changes survive reload and the Unread view follows the cou
   await page.reload();
   await expect(trigger).toHaveAccessibleName("Open notifications, 3 unread notifications");
   await trigger.click();
-  await button(notifications, "Mark all as read").click();
+  await button(notifications, "Mark All As Read").click();
   await expect(trigger).toHaveAccessibleName("Open notifications");
   await button(notifications, "Unread").click();
   await expect(notifications).toContainText(/You[’']re all caught up\./);
@@ -206,9 +206,9 @@ test("a demo manager with no messages sees an empty panel without other users' n
   workspace.viewerId = "e2";
   await page.route("**/api/workspace", route => route.fulfill({ json: { mode: "demo", workspace } }));
   await page.goto(dashboard);
-  await expect(page.getByRole("heading", { name: "Team overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
   await button(page, "Open notifications").click();
-  await expect(panel(page)).toContainText("No notifications yet");
+  await expect(panel(page)).toContainText("No Notifications Yet");
   await expect(taskLinks(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("empty.png"), animations: "disabled" });
 });

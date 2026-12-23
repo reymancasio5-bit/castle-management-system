@@ -30,10 +30,10 @@ export function AccessHistory() {
     </ol> : mode !== "demo" && query.isPending ? <Empty>Loading access history…</Empty> :
       !query.isError && <Empty>Invitations and access changes will appear here.</Empty>}
     {query.isError ? <div className={styles.more} role="alert">Couldn’t load access history.
-      <button className="ops-btn" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>Try again</button>
+      <button className="ops-btn" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>Try Again</button>
     </div> : query.hasNextPage && <div className={styles.more}>
       <button className="ops-btn" disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
-        {query.isFetchingNextPage ? "Loading…" : "Show earlier changes"}
+        {query.isFetchingNextPage ? "Loading…" : "Show Earlier Changes"}
       </button>
     </div>}
   </section>;

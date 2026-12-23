@@ -24,7 +24,7 @@ type PanelProps = {
 export function UpdatesDrawer(props: PanelProps) {
   const {workspace, employee} = useCastle();
   const feed = useMemo(()=>updateFeed(workspace,employee,props.board,props.rowId),[workspace,employee,props.board,props.rowId]);
-  if (!feed) return <Drawer label="updates" title="Updates unavailable" onClose={props.onClose}>
+  if (!feed) return <Drawer label="updates" title="Updates Unavailable" onClose={props.onClose}>
     <Empty title="This item is no longer available."/>
   </Drawer>;
   return <Updates feed={feed} drawer={props}/>;
@@ -46,9 +46,9 @@ function ActivityLog({entries}: {entries:Feed["activity"]}) {
 const tabs = ["Updates","Files","Activity Log"] as const;
 type Tab = (typeof tabs)[number];
 const filterOptions = {
-  Updates: { label: "Filter updates", options: ["All", "Mine", "Mentions", "With files"] },
-  Files: { label: "Filter files", options: ["All", "Updates", "Board"] },
-  "Activity Log": { label: "Filter activity", options: ["All", "Mine", "Others"] },
+  Updates: { label: "Filter Updates", options: ["All", "Mine", "Mentions", "With files"] },
+  Files: { label: "Filter Files", options: ["All", "Updates", "Board"] },
+  "Activity Log": { label: "Filter Activity", options: ["All", "Mine", "Others"] },
 };
 
 export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps; updateId?:string}) {
@@ -133,23 +133,23 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
     {closeButton}
     <h2 id={id} title={feed.title}>{feed.title}</h2>
     <span className={s.divider}/>
-    <button className={s.icon} aria-label="Start feedback" title="Give feedback" onClick={()=>write(true)}><MessageCircleHeart/></button>
-    <Options label="More item options">
+    <button className={s.icon} aria-label="Start feedback" title="Give Feedback" onClick={()=>write(true)}><MessageCircleHeart/></button>
+    <Options label="More Item Options">
       {feed.task && <TaskActions task={feed.task} pending={taskMove.pending}
         onSection={section=>switchTab("Updates",section)}
         onEdit={()=>setEditingTask(true)}
         onMove={status=>void taskMove.run({type:"updateTask",taskId:feed.rowId,input:{status}},"Task moved to "+status)}/>}
-      <button onClick={()=>void copy(updateLink(feed))}><Link2/>Copy link</button>
-      <button onClick={()=>setWide(!wide)}>{wide ? <Minimize2/> : <Maximize2/>}{wide ? "Restore width" : "Expand panel"}</button>
+      <button onClick={()=>void copy(updateLink(feed))}><Link2/>Copy Link</button>
+      <button onClick={()=>setWide(!wide)}>{wide ? <Minimize2/> : <Maximize2/>}{wide ? "Restore Width" : "Expand Panel"}</button>
     </Options>
   </header>;
   const body = <>
     <div className={s.tabs} aria-label="Item sections">
       {tabs.map(name=><div key={name} className={s.tab} data-active={tab===name}>
         <button aria-pressed={tab===name} onClick={()=>switchTab(name)}>{name}{name==="Updates" && " / "+feed.updates.length}</button>
-        {name==="Updates" && <Options label="Sort updates" alignLeft>
-          <button onClick={()=>{switchTab("Updates");setOldest(false);}}><ArrowDownWideNarrow/>Newest first{!oldest && <Check/>}</button>
-          <button onClick={()=>{switchTab("Updates");setOldest(true);}}><ArrowUpWideNarrow/>Oldest first{oldest && <Check/>}</button>
+        {name==="Updates" && <Options label="Sort Updates" alignLeft>
+          <button onClick={()=>{switchTab("Updates");setOldest(false);}}><ArrowDownWideNarrow/>Newest First{!oldest && <Check/>}</button>
+          <button onClick={()=>{switchTab("Updates");setOldest(true);}}><ArrowUpWideNarrow/>Oldest First{oldest && <Check/>}</button>
         </Options>}
       </div>)}
       <label className={s.filter}>
@@ -158,7 +158,7 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
           {filterOptions[tab].options.filter(name=>!feed.discussionLink || name!=="Board").map(name=><option key={name}>{name}</option>)}
         </select>
       </label>
-      <button className={s.icon} aria-label="New update" title="New update" onClick={()=>write()}><Plus/></button>
+      <button className={s.icon} aria-label="New update" title="New Update" onClick={()=>write()}><Plus/></button>
     </div>
     {taskMove.error && <p role="alert" className={s.error}>{taskMove.error}</p>}
     {editingTask && feed.task && <TaskForm task={feed.task} onClose={()=>setEditingTask(false)}/>}
@@ -166,27 +166,27 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
       <div hidden={tab!=="Updates"}>
         {feed.task && <TaskInfo task={feed.task} section={taskSection} onClose={()=>setTaskSection(undefined)}/>}
         <div className={s.quick}>
-          <button onClick={()=>emailLink(feed)} title="Share a link to these updates by email"><Mail/>Share via email</button>
+          <button onClick={()=>emailLink(feed)} title="Share a link to these updates by email"><Mail/>Share Via Email</button>
           <span className={s.divider}/>
-          <button onClick={()=>write(true)}><MessageCircleHeart/>Give feedback</button>
+          <button onClick={()=>write(true)}><MessageCircleHeart/>Give Feedback</button>
         </div>
         <UpdateComposer feed={feed} ref={composer} onPosted={()=>{setFilter("Updates","All");setOldest(false);stream.current?.scrollTo({top:0});}}/>
         {updates.map(u=><UpdateCard key={u.id} feed={feed} update={u} highlighted={(drawer?.updateId ?? updateId)===u.id} copy={copy}/>)}
         {!updates.length && <div className={s.empty}>
           <MessagesSquare/>
-          <strong>{filter==="All" ? "No updates yet" : "No matching updates"}</strong>
+          <strong>{filter==="All" ? "No Updates Yet" : "No Matching Updates"}</strong>
           {filter==="All" ? <span>Post the first update for this {feed.board==="tasks"?"task":"project"}.</span> :
-            <button onClick={()=>setFilter("Updates","All")}>Show all updates</button>}
+            <button onClick={()=>setFilter("Updates","All")}>Show All Updates</button>}
         </div>}
       </div>
       {tab==="Files" && (files.length ? <FileLinks files={files} list/> :
-        <div className={s.empty}><Files/><strong>{fileFilter==="All" ? "No files yet" : "No matching files"}</strong>
-          {fileFilter==="All" ? <button onClick={()=>write()}>Write an update</button> :
-            <button onClick={()=>setFilter("Files","All")}>Show all files</button>}
+        <div className={s.empty}><Files/><strong>{fileFilter==="All" ? "No Files Yet" : "No Matching Files"}</strong>
+          {fileFilter==="All" ? <button onClick={()=>write()}>Write An Update</button> :
+            <button onClick={()=>setFilter("Files","All")}>Show All Files</button>}
         </div>)}
       {tab==="Activity Log" && (activity.length ? <ActivityLog entries={activity}/> :
-        <div className={s.empty}><Clock3/><strong>{activityFilter==="All" ? "No activity yet" : "No matching activity"}</strong>
-          {activityFilter!=="All" && <button onClick={()=>setFilter("Activity Log","All")}>Show all activity</button>}
+        <div className={s.empty}><Clock3/><strong>{activityFilter==="All" ? "No Activity Yet" : "No Matching Activity"}</strong>
+          {activityFilter!=="All" && <button onClick={()=>setFilter("Activity Log","All")}>Show All Activity</button>}
         </div>)}
     </div>
     {copied && <div className={s.notice} role="status"><Check size={16}/>{copied}</div>}
