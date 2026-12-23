@@ -83,7 +83,7 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
     ORDER BY e.seq`, directory ? [] : [ids]);
   const people = rows.filter(row => canAccessOnboarding(row.data)).map(row => teamMemberSchema.parse(row.data));
   const actor = people.find(person => person.id === viewerId);
-  if (!actor) throw new CastleError("Only the listing onboarding team and administrators have access.", "FORBIDDEN", 403);
+  if (!actor) throw new CastleError("You need access to Onboarding Team.", "FORBIDDEN", 403);
   if (command.type === "list") return { people, ...await search(db, command, people.map(person => person.id)) };
   if (command.type === "download") return readListingFile(db, command.id, command.fileId);
 
@@ -127,7 +127,7 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
 // of URLs, browser history and request logs.
 export async function onboarding(request: NextRequest) {
   try {
-    if (process.env.CASTLE_DATA_MODE !== "postgres") throw new CastleError("Listing onboarding is unavailable.", "NOT_FOUND", 404);
+    if (process.env.CASTLE_DATA_MODE !== "postgres") throw new CastleError("Onboarding Team is unavailable.", "NOT_FOUND", 404);
     const cookie = sessionCookie(request);
     const command = listingRequest.parse(await mutationBody(request));
     const result = await transaction(db => execute(db, cookie.value, command));
@@ -137,7 +137,7 @@ export async function onboarding(request: NextRequest) {
 
 export async function onboardingFiles(request: NextRequest) {
   try {
-    if (process.env.CASTLE_DATA_MODE !== "postgres") throw new CastleError("Listing onboarding is unavailable.", "NOT_FOUND", 404);
+    if (process.env.CASTLE_DATA_MODE !== "postgres") throw new CastleError("Onboarding Team is unavailable.", "NOT_FOUND", 404);
     const cookie = sessionCookie(request);
     let command: RequestCommand;
     let files: File[] = [];

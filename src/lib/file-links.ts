@@ -3,7 +3,7 @@ import { readAttachments } from "./workspace-lists";
 
 export function links(state: Workspace) {
   const keys = new Set<string>();
-  for (const board of Object.values(state.boards)) {
+  for (const board of [state.boards.tasks, state.boards.projects]) {
     // Saved Files variants must survive cleanup. Scoped responses only contain
     // cells for active columns, so inactive files still cannot be downloaded.
     const columns = [...board.columns,...Object.values(board.variants ?? {}).flat()];

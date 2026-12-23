@@ -1,0 +1,164 @@
+:global(.app-shell.board-shell.standalone-shell .main-content) {
+  padding: 0;
+  min-height: 0;
+}
+.layout {
+  display: flex;
+  height: calc(100dvh - var(--header-h));
+  background: var(--back);
+  color: var(--bd-text);
+  overflow: hidden;
+}
+.sidebar {
+  width: clamp(225px, 18vw, 300px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 14px;
+  gap: 12px;
+  border-right: 1px solid var(--bd-edge);
+  background: color-mix(in srgb, var(--bd-bg) 75%, var(--back));
+}
+.section, .heading, .view, .tools, .view > *, .find, .list a, .list summary, .none {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.section { justify-content: space-between; padding-left: 8px; font-size: 13px }
+.section h2 { font-size: 17px; letter-spacing: -.35px; font-weight: 600; color: var(--bd-strong) }
+.section :global(.bd-tool) { padding: 6px }
+.find {
+  border: 1px solid var(--bd-edge);
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--bd-icon);
+  font-size: 13px;
+}
+.find:focus-within { border-color: var(--bd-focus) }
+.find input[type=search] {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--bd-strong);
+  min-width: 0;
+  flex: 1;
+}
+.find input::placeholder { color: var(--bd-soft) }
+.list { min-height: 0; overflow: auto; scrollbar-width: thin; font-size: 13px; margin-top: -8px }
+.list summary, .list a {
+  border-radius: 5px;
+  padding: 8px;
+  cursor: pointer;
+  min-height: 35px;
+  color: var(--bd-text);
+}
+.list summary { font-weight: 500; list-style: none; gap: 6px }
+.list summary::-webkit-details-marker { display: none }
+.list details:not([open]) summary svg:first-child { transform: rotate(-90deg) }
+.list details + details { margin-top: 8px }
+.list a { margin-left: 20px; text-decoration: none; gap: 10px; margin-bottom: 2px }
+.list svg { flex-shrink: 0; color: var(--bd-soft) }
+.list p { padding: 10px; color: var(--bd-soft) }
+.list a:hover, .list summary:hover { background: var(--bd-hover) }
+.list a[aria-current] { background: var(--bd-selected); color: var(--bd-selected-text); font-weight: 500 }
+.list a[aria-current] svg { color: currentColor }
+.list span, .heading h1, .group th button { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.picker { display: grid; grid-template-columns: minmax(0,1fr); padding: 16px; gap: 14px }
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px 0 clamp(16px, 2vw, 36px);
+}
+.heading { min-height: 36px; padding-right: 10px; gap: 4px }
+.heading h1 { color: var(--bd-strong); font-size: clamp(20px, 1.7vw, 26px); font-weight: 600; letter-spacing: -.6px }
+.heading .import { margin-left: auto }
+.heading .mobile { display: none }
+.view { border-bottom: 1px solid var(--bd-edge); margin-top: 4px; gap: 14px; color: var(--bd-soft); font-size: 13px }
+.view strong { padding: 8px 7px; font-weight: 500; color: var(--bd-strong); border-bottom: 2px solid #2592ff }
+.access { margin-left: auto; padding-right: 20px; gap: 5px }
+.tools {
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  font-size: 13px;
+  padding: 12px 0;
+  gap: 3px;
+}
+.tools > * { flex-shrink: 0 }
+.tools :global(.bd-search) input[type=search] { min-width: 64px }
+.group input[type=date][value=""]:not(:focus) { color: transparent }
+.people { display: flex; position: relative; justify-content: center; align-items: center; height: 34px; overflow: hidden }
+.people input {
+  position: absolute; inset: 0; text-align: center; width: 100%; height: 100%;
+  color: inherit; background: transparent; opacity: 0; border: none;
+}
+.people input:focus { opacity: 1; background: var(--bd-cell) }
+.people span {
+  display: grid; place-items: center; font-size: 11px; font-weight: 600;
+  width: 25px; height: 25px; border-radius: 50%; background: var(--bd-selected); color: var(--bd-selected-text);
+}
+.people span + span { margin-left: -4px; box-shadow: -1px 0 var(--bd-cell) }
+.tools > button:first-child { display: flex; gap: 6px; align-items: center; margin-right: 6px }
+.tools > button:first-child svg, .empty > button svg { color: white }
+.settings { padding: 6px; display: grid; gap: 8px; width: min(240px, 85vw) }
+.scroll { --name-width: 266px; --marker-width: 38px; --back: var(--bd-bg); padding-right: 10px }
+.scroll .group { margin: 3px 0 28px; width: max(100%, calc(var(--name-width) + var(--marker-width) + var(--fields))) }
+.scroll .group table { width: 100% }
+.mark { width: var(--marker-width) }
+.name { width: var(--name-width) }
+.group thead th, .group tbody td { height: 35px; min-height: 35px }
+.group thead th { position: sticky; top: 0; z-index: 5; font-weight: 500 }
+.group thead th:first-child { z-index: 7 }
+.group th button { display: block; padding-inline: 7px; width: 100%; height: 100% }
+.group th button:hover { color: var(--bd-accent); background: var(--bd-hover) }
+.group th button svg { display: inline-block; vertical-align: middle; margin-left: 4px }
+.group thead th:nth-child(2), .group tbody tr:not(:global(.bd-addrow)) > td:nth-child(2) {
+  position: sticky;
+  left: var(--marker-width);
+  z-index: 3;
+  box-shadow: 2px 0 3px var(--bd-shadow);
+}
+.group thead tr > th:nth-child(2) { z-index: 6 }
+.group :global(.bd-namecell) { padding: 0 7px; height: 34px }
+.group :global(.bc-cell), .group tbody td select:global(.bc-cell) { height: 34px }
+.group :global(.bd-grouphead) { margin-bottom: 6px }
+.group :global(.bd-grouphead) button { font-size: 17px; font-weight: 550; gap: 8px }
+.group tfoot tr > td:first-child { background: transparent; border: none }
+.group tfoot tr > td:last-child { background: var(--bd-header); border: solid var(--bd-edge); border-width: 0 1px 1px 0 }
+.group tfoot tr > td:nth-child(2) { border-left: 1px solid var(--bd-edge); border-bottom-left-radius: 5px }
+.scroll .none { padding: 20px 0 }
+.empty {
+  margin: auto;
+  padding: 24px 10px 12vh;
+  width: min(100%, 430px);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  color: var(--bd-soft);
+  line-height: 1.6;
+}
+.empty h2 { color: var(--bd-strong); font-size: 22px; font-weight: 600 }
+.empty > svg, .none button { color: var(--bd-accent) }
+.empty > button { margin-top: 8px }
+.discussion { overflow-wrap: anywhere; padding: 20px; white-space: pre-wrap }
+.discussion article { padding: 14px 0; border-bottom: 1px solid var(--bd-edge) }
+.discussion blockquote { margin: 12px 0 0 12px; border-left: 2px solid var(--bd-edge); padding-left: 12px; color: var(--bd-soft) }
+@media (max-width: 980px) {
+  .sidebar, .heading .desktop { display: none }
+  .heading .mobile { display: flex }
+  .main { padding: 10px 8px 0 12px }
+  .heading { padding: 0 }
+  .heading button { padding-inline: 6px }
+  .scroll { --name-width: min(235px, 45vw); --marker-width: 32px }
+}
+@media (max-width: 580px) {
+  .view { gap: 8px; font-size: 12px }
+  .access { padding-right: 6px }
+  .heading h1 { font-size: 18px }
+  .tools { padding-block: 8px }
+  .group :global(.bd-grouphead) button { font-size: 15px }
+  .group :global(.bd-namecell) { padding: 0 2px }
+}

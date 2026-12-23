@@ -1,5 +1,7 @@
 "use client";
 
+import { hasPage } from "@/lib/page-access";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, ArrowUpRight, CalendarCheck2, Check, ListChecks, MessageSquareText, Sparkles, UserRound } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
@@ -19,7 +21,7 @@ function Chat() {
   const pending = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const available = localAuth || mode === "demo";
-  const suggestions = localAuth ? prompts.slice(0,2) : prompts;
+  const suggestions = localAuth || !hasPage(employee,"work") ? prompts.slice(0,2) : prompts;
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [turns.length]);
@@ -61,5 +63,5 @@ function Chat() {
 
 export function AssistantScreen() {
   const { employee, role } = useCastle();
-  return <Chat key={employee.id + role}/>;
+  return <Chat key={employee.id + role + (employee.accessRevision ?? 0)}/>;
 }

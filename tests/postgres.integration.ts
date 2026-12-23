@@ -558,6 +558,55 @@ async function verify() {
   await verifyMemberAccess({ origin: url.origin, admin, ownerId, member, memberId: visible.viewerId,
     manager: managerSession, workspace, session, invitationLink, rejected });
 
+  const checkBoardImport = async () => {
+    const initial = await workspace(member);
+    const groupId = randomUUID();
+    const row = {
+      id: "first", groupId, cells: { name: "核对房源 🏠", city: "北京" },
+      updates: [{ body: "原始记录" }, { body: "已核对", parentIndex: 0 }],
+    };
+    const second = { id: "second", groupId, cells: { name: "更新照片", city: "上海" } };
+    const batch: Command = {
+      type: "importBoard", id: randomUUID(), name: "房源清单", shared: false,
+      columns: [
+        { id: "name", type: "text", name: "地址", width: 300 },
+        { id: "city", type: "text", name: "城市", width: 150 },
+      ],
+      groups: [{ id: groupId, name: "待审核", color: "#6540ab" }], rows: [row, second],
+    };
+    await rejected(await post("commands", { ...batch, rows: [row, { ...second, groupId: "missing" }] }, member), 404);
+    assert.deepEqual(await workspace(member), initial, "Failed import persisted a partial board");
+
+    await workspace(member, batch);
+    const current = await workspace(member);
+    const board = current.boards.standalone?.find(item => item.id === batch.id);
+    assert(board);
+    assert.deepEqual({ type: batch.type, ...board }, { ...batch, ownerId: initial.viewerId });
+    assert.deepEqual(current, { ...initial, boards: { ...initial.boards, standalone: [board] } });
+    assert.deepEqual((await workspace(admin)).boards.standalone, [board]);
+    assert.equal((await workspace(managerSession)).boards.standalone, undefined);
+    const edit = { type: "editBoardItem", boardId: batch.id, rowId: row.id, columnId: "city", value: "广州" } as const;
+    await rejected(await post("commands", edit, managerSession), 404);
+    await rejected(await post("commands", batch, member), 409, "DUPLICATE_IMPORT");
+    assert.deepEqual(await workspace(member), current, "Rejected changes affected the stored data");
+
+    const boardId = randomUUID();
+    await workspace(member, { ...batch, id: boardId, shared: true });
+    await workspace(managerSession, { ...edit, boardId });
+    await workspace(managerSession, { type: "addBoardItem", boardId, groupId, name: "第三项" });
+    const rename = { type: "renameBoard", boardId, name: "共享房源" } as const;
+    await rejected(await post("commands", rename, managerSession), 403);
+    await workspace(member, rename);
+    const reloaded = (await workspace(member)).boards.standalone!;
+    assert.deepEqual(reloaded[0], board);
+    assert.equal(reloaded[1].name, rename.name);
+    assert.deepEqual(reloaded[1].rows.map(item => item.cells.city), ["广州", "上海", undefined]);
+    assert.equal(reloaded[1].rows[2].groupId, groupId);
+    assert.deepEqual((await workspace(managerSession)).boards.standalone, [reloaded[1]]);
+    console.log("Independent board imports, Unicode, rollback and scoped edits passed.");
+  };
+  await checkBoardImport();
+
   assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
   console.log("Atomic task deletion, project access, shared files and update cleanup passed.");
 

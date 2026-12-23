@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState, type ReactNode } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import {
@@ -43,7 +45,8 @@ function PersonalWorkload({ tasks }: { tasks: Task[] }) {
 }
 
 function Throughput({ tasks, filtered, member, onMember }: Pick<RegisterProps, "tasks" | "filtered" | "member" | "onMember">) {
-  const { workspace, role } = useCastle();
+  const { workspace, employee } = useCastle();
+  const role = pageRole(employee, "work");
   const [week, setWeek] = useState(0);
   const { days, index, hasEarlier } = dailyAssignments(filtered, week);
   const stats = workloadByMember(tasks);

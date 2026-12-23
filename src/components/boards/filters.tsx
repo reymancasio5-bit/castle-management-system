@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowDownWideShort, faEyeSlash, faFilter, faLayerGroup, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
@@ -12,7 +14,8 @@ import { noProjectFilter } from "./task-project";
 
 type Props={kind:BoardKind;columns:BoardColumn[];settings:ViewSettings;change:(patch:Partial<ViewSettings>)=>void};
 export function Filters({kind,columns,settings:s,change}:Props) {
-  const {workspace,employee,role}=useCastle();
+  const {workspace,employee}=useCastle();
+  const role=pageRole(employee,"work");
   const projects=accessibleProjects(workspace.projects,role,employee.id);
   const options=columns.map(c=><option key={c.id} value={c.id}>{c.name}</option>);
   const clear={rules:[],priority:"",status:"",deadline:"",project:"",any:false};

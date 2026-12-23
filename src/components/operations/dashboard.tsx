@@ -1,5 +1,8 @@
 "use client";
 
+import { hasPage, pageRole } from "@/lib/page-access";
+
+import { canDiscuss } from "../work/work-logic";
 import { Personnel } from "./personnel";
 import { OperationsRegister } from "./operations-register";
 import { Activity, ArrowDown, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
@@ -10,9 +13,12 @@ import { dateKey, dayOffset, isOverdue, plural, prettyDate, progressByProject, v
 import { Empty, PageHeading, SectionTitle, StandaloneProgress, TaskLink } from "./presentation";
 
 export function DashboardScreen() {
-  const { workspace, employee, role, openProject, navigate, openTask, mode, localAuth } = useCastle();
-  const { tasks, projects } = visibleWork(workspace, employee, role);
-  const gettingStarted = localAuth && projects.length === 0 && tasks.length === 0 && role !== "Employee";
+  const { workspace, employee, openProject, navigate, openTask, mode, localAuth } = useCastle();
+  const role = pageRole(employee,"dashboard");
+  const canWork = hasPage(employee,"work");
+  const canProjects = hasPage(employee,"projects");
+  const { tasks, projects } = visibleWork(workspace, employee, employee.role);
+  const gettingStarted = localAuth && canWork && canProjects && projects.length === 0 && tasks.length === 0 && role !== "Employee";
   const today = dateKey();
   const endWeek = dayOffset(7);
   const overdue = tasks.filter(task => isOverdue(task, today));
@@ -46,17 +52,17 @@ export function DashboardScreen() {
     <PageHeading label="Overview" title={role === "Administrator" ? "Organization overview" : role === "Manager" ? "Team overview" : "My overview"} action={
       <div className="ops-actions">
       {gettingStarted ? <button className="ops-btn" onClick={() => navigate("projects")}><Layers3 size={16} aria-hidden/>Open projects</button> :
-      <button className="ops-btn" onClick={() => {
+      (canWork || canProjects) && <button className="ops-btn" onClick={() => {
         const panel = document.getElementById("property-operations");
         panel?.focus({ preventScroll: true });
         panel?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       }}><ArrowDown size={16} aria-hidden/>View operations</button>}
-      {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => { window.location.hash = "castle/access/invite"; }}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
+      {employee.role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => { window.location.hash = "castle/access/invite"; }}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
       </div>}>
       {gettingStarted ? "Choose Add task in the Task Register to assign work. You can add a project later." : role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
-    <Personnel tasks={tasks}/>
-    <OperationsRegister tasks={tasks} projects={projects}/>
+    {canWork && <Personnel tasks={tasks}/>}
+    {(canWork || canProjects) && <OperationsRegister tasks={tasks} projects={projects}/>}
     {role === "Administrator" &&
       <div className="ops-stats">{cards.map(({ label, value, icon: Icon, hint }) => <article className="ops-stat" key={label}><span className="ops-stat-label"><Icon size={16} aria-hidden />{label}</span><strong>{value}</strong><small>{hint}</small></article>)}</div>}
     <div className="ops-grid">
@@ -73,7 +79,7 @@ export function DashboardScreen() {
       <section className="ops-card ops-summary"><SectionTitle icon={Sparkles} title="Weekly summary" detail={mode === "demo" ? "Simulated AI summary" : "Calculated from workspace activity"} />
         <p>{plural(completed.length, "task")} completed in the last seven days. {plural(overdue.length, "task")} overdue and {reviews.length} awaiting review.</p>
         <div className="ops-stack">{supporting.map(task => <TaskLink key={task.id} task={task} />)}</div>
-        <button className="ops-inline" onClick={() => navigate("assistant")}>Open assistant <ArrowUpRight size={15} /></button>
+        {hasPage(employee,"assistant") && <button className="ops-inline" onClick={() => navigate("assistant")}>Open assistant <ArrowUpRight size={15} /></button>}
       </section>
       </>}
       <section className="ops-card"><SectionTitle icon={CalendarDays} title="Upcoming deadlines" />{upcoming.length ? upcoming.slice(0,5).map(task => <TaskLink key={task.id} task={task} />) : <Empty>No tasks due in the next seven days.</Empty>}</section>
@@ -81,7 +87,10 @@ export function DashboardScreen() {
       <section className="ops-card"><SectionTitle icon={BriefcaseBusiness} title="Project progress" />
         {projects.map(project => {
           const { count, done } = progress.get(project.id) ?? { count: 0, done: 0 };
-          return <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}><span><strong>{project.name}</strong><small>{done} of {count} tasks complete · Target {prettyDate(project.targetDate)}</small></span><ArrowUpRight size={16} /></button>;
+          const detail = <span><strong>{project.name}</strong><small>{done} of {count} tasks complete · Target {prettyDate(project.targetDate)}</small></span>;
+          return canDiscuss(project, employee)
+            ? <button className="ops-task-link" key={project.id} onClick={() => openProject(project.id)}>{detail}<ArrowUpRight size={16} /></button>
+            : <div className="ops-task-link" key={project.id}>{detail}</div>;
         })}
         {standalone && <StandaloneProgress {...standalone}/>}
         {!projects.length && !standalone && <Empty>No projects assigned yet.</Empty>}

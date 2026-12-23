@@ -1,5 +1,7 @@
 "use client";
 
+import { hasPage, pageRole } from "@/lib/page-access";
+
 import { Fragment, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import {
@@ -11,7 +13,7 @@ import { columnTypes } from "@/lib/column-kinds";
 import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
-import { noProjectLabel } from "../work/work-logic";
+import { canDiscuss, noProjectLabel } from "../work/work-logic";
 import { Menu,NamePrompt } from "./ui";
 import { QuickAdd } from "./quick-add";
 import { defaultProjectId, noProjectFilter } from "./task-project";
@@ -65,7 +67,9 @@ interface TableProps {
 }
 
 export function BoardTable({kind,rows,all,related,visible,settings,change,selected,select,display,open,edit,editProject,canCreate,create,subtask,addColumn,saveColumns,bulk,addGroup}:TableProps) {
-  const {workspace,role,notify}=useCastle();
+  const {workspace,employee,notify}=useCastle();
+  const role=pageRole(employee,kind==="tasks"?"work":"projects");
+  const canExpand = hasPage(employee,"work");
   const {run}=useWorkMutation();
   const board=workspace.boards[kind],columns=board.columns;
   const selectedIds=new Set(selected);
@@ -244,6 +248,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             </tr></thead>
             <tbody>{items.map(row=>{
               const count=row.task?.subtasks.length??related.filter(t=>t.values.project===row.id).length;
+              const showUpdates = !!row.task || !!row.project && canDiscuss(row.project, employee);
               const updates = row.task ? row.task.comments.filter(comment => !comment.parentId).length : projectCounts.get(row.id) ?? 0;
               return <Fragment key={row.id}>
                 <tr data-row={row.id} className={selectedIds.has(row.id)?"bd-selected":""} onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key,row.id)}>
@@ -251,12 +256,13 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                   {visible.map((c,i)=><td key={c.id} data-column={c.id} style={sticky(c,i)}>
                     {c.id==="name"?<div className="bd-namecell">
                       <span className="bd-grip" draggable={row.editable} onDragStart={e=>e.dataTransfer.setData("castle-row",row.id)}><Icon icon={faGripVertical}/></span>
-                      <button className="bd-expand" aria-label={"Subitems for "+row.name} aria-expanded={expanded.includes(row.id)} onClick={()=>expand(toggle(expanded,row.id))}><Icon icon={expanded.includes(row.id)?faAngleDown:faAngleRight}/>{count||""}</button>
+                      {canExpand && <button className="bd-expand" aria-label={"Subitems for "+row.name} aria-expanded={expanded.includes(row.id)} onClick={()=>expand(toggle(expanded,row.id))}><Icon icon={expanded.includes(row.id)?faAngleDown:faAngleRight}/>{count||""}</button>}
                       <button className="bd-item-name" title={row.name} onClick={()=>open(row.id)}>{row.name}</button>
-                      <button className="bd-updates" title="Open updates" aria-label={"Updates for "+row.name}
-                        onClick={()=>open(row.id)}><Icon icon={faCommentDots}/>{updates > 0 && <span>{updates}</span>}</button>
+                      {showUpdates && <button className="bd-updates" title="Open updates" aria-label={"Updates for "+row.name}
+                        onClick={()=>open(row.id)}><Icon icon={faCommentDots}/>{updates > 0 && <span>{updates}</span>}</button>}
                       <Menu compact icon={faEllipsis} label={"Actions for "+row.name}>{close=><>
-                        <button onClick={()=>{close();open(row.id);}}>Open updates</button>
+                        {showUpdates && <button onClick={()=>{close();open(row.id);}}>Open updates</button>}
+                        {!showUpdates && !row.editable && <button onClick={()=>{close();open(row.id);}}>Project details</button>}
                         {row.editable && <>
                           <button onClick={()=>{close();setRename(row);}}>Rename</button>
                           {row.project && <button onClick={()=>{close();editProject(row);}}>Edit project</button>}
@@ -270,7 +276,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
                   </td>)}
                   <td/>
                 </tr>
-                {expanded.includes(row.id) && <tr><td className="bd-marker"/><td colSpan={visible.length+1}><Subitems row={row} related={related} onAddTask={()=>subtask(row.id)}/></td></tr>}
+                {canExpand && expanded.includes(row.id) && <tr><td className="bd-marker"/><td colSpan={visible.length+1}><Subitems row={row} related={related} onAddTask={()=>subtask(row.id)}/></td></tr>}
               </Fragment>;
             })}
             {allowAdd && <tr className="bd-addrow" onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key)}>

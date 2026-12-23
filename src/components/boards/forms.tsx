@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faTrash } from "@fortawesome/free-solid-svg-icons";
@@ -16,7 +18,8 @@ import { labelColor, type BoardKind } from "./types";
 
 type Close = {onClose:()=>void};
 export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind;defaults:Record<string,string>;project?:Project}) {
-  const {workspace,employee,role}=useCastle();
+  const {workspace,employee}=useCastle();
+  const role=pageRole(employee,kind==="tasks"?"work":"projects");
   const {run,pending,error}=useWorkMutation();
   const ownerId=workspace.employees.find(p=>p.id===defaults.person && isActiveMember(p))?.id ?? employee.id;
   const [members,setMembers]=useState(project?.memberIds??[ownerId]);
@@ -28,6 +31,13 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
   };
   if(kind==="tasks")return <TaskForm projectId={defaults.project || undefined} groupId={groupId}
     assigneeId={role==="Employee"?employee.id:ownerId} onClose={onClose} defaults={{...shared,dueDate:defaults.date||localDay()}}/>;
+  if (project && role==="Employee") return <Modal title={project.name} onClose={onClose}>
+    <div className="bd-form">
+      <p>{project.description || "No description added."}</p>
+      <p>Project owner · {workspace.employees.find(p=>p.id===project.ownerId)?.name}</p>
+      <p>Target date · {project.targetDate}</p>
+    </div>
+  </Modal>;
   return <Modal title={project?"Edit project":"New project"} onClose={onClose}>
     <form className="bd-form" onSubmit={async e=>{
       e.preventDefault();
@@ -94,7 +104,7 @@ export function Rules({kind,onClose}:Close & {kind:BoardKind}) {
       e.preventDefault();
       if(await run({type:"setBoardRules",board:kind,rules},"Automations saved"))onClose();
     }}>
-      <p>Apply actions to {kind} when their status changes. Reassignment requires a manager or administrator to make the change.</p>
+      <p>Apply actions to {kind} when their status changes. Reassignment requires permission to assign work.</p>
       {rules.map(rule=>{
         const update=(patch:Partial<BoardRule>)=>set(rules.map(r=>r.id===rule.id?{...r,...patch}:r));
         return <fieldset key={rule.id}>

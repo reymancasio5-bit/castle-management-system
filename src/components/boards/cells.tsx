@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState, type CSSProperties } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faCheck, faPen, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -16,7 +18,8 @@ import { labelColor,labelStyle,statusColor, type BoardRow, type BoardColumn, typ
 type CellProps={row:BoardRow;column:BoardColumn;rows:BoardRow[];related:BoardRow[];columns:BoardColumn[];edit:Edit;editProject:()=>void};
 
 export function Cell({row,column,edit,rows,related,columns,editProject}:CellProps){
-  const {workspace,role,employee}=useCastle();
+  const {workspace,employee}=useCastle();
+  const role=pageRole(employee, row.task ? "work" : "projects");
   const {id}=column, value=row.values[id]??"";
   const change=(next:string)=>{ if(next!==value)void edit(row.id,id,next); };
   const label=column.name+" for "+row.name;
@@ -107,7 +110,7 @@ export function Summary({column,rows}:{column:BoardColumn;rows:BoardRow[]}) {
       style={{flex:n,backgroundColor:labelColor(column,value)}} title={(value||"Empty")+": "+n}/>)}</div>;
   }
   if(column.type==="numbers")return <>{Number(values.reduce((a,v)=>a+Number(v||0),0).toFixed(3))} sum</>;
-  if(column.type==="checkbox")return <>{values.filter(Boolean).length}/{rows.length} checked</>;
+  if(column.type==="checkbox")return <>{values.filter(value=>value==="true").length}/{rows.length} checked</>;
   if(column.type==="date"){
     const sorted=values.filter(Boolean).sort();
     const dates=[...new Set([sorted[0],sorted.at(-1)].filter(Boolean))];

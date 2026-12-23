@@ -51,7 +51,7 @@ const filterOptions = {
   "Activity Log": { label: "Filter activity", options: ["All", "Mine", "Others"] },
 };
 
-export function Updates({feed, drawer}: {feed:Feed; drawer?:PanelProps}) {
+export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps; updateId?:string}) {
   const {employee, mutate, mode, localAuth} = useCastle();
   const [tab, setTab] = useState<Tab>("Updates");
   const [taskSection, setTaskSection] = useState<TaskSection>();
@@ -155,7 +155,7 @@ export function Updates({feed, drawer}: {feed:Feed; drawer?:PanelProps}) {
       <label className={s.filter}>
         <span>{filters[tab]}</span><ChevronDown size={16}/>
         <select aria-label={filterOptions[tab].label} value={filters[tab]} onChange={e=>setFilter(tab,e.target.value)}>
-          {filterOptions[tab].options.map(name=><option key={name}>{name}</option>)}
+          {filterOptions[tab].options.filter(name=>!feed.discussionLink || name!=="Board").map(name=><option key={name}>{name}</option>)}
         </select>
       </label>
       <button className={s.icon} aria-label="New update" title="New update" onClick={()=>write()}><Plus/></button>
@@ -171,7 +171,7 @@ export function Updates({feed, drawer}: {feed:Feed; drawer?:PanelProps}) {
           <button onClick={()=>write(true)}><MessageCircleHeart/>Give feedback</button>
         </div>
         <UpdateComposer feed={feed} ref={composer} onPosted={()=>{setFilter("Updates","All");setOldest(false);stream.current?.scrollTo({top:0});}}/>
-        {updates.map(u=><UpdateCard key={u.id} feed={feed} update={u} highlighted={drawer?.updateId===u.id} copy={copy}/>)}
+        {updates.map(u=><UpdateCard key={u.id} feed={feed} update={u} highlighted={(drawer?.updateId ?? updateId)===u.id} copy={copy}/>)}
         {!updates.length && <div className={s.empty}>
           <MessagesSquare/>
           <strong>{filter==="All" ? "No updates yet" : "No matching updates"}</strong>

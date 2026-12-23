@@ -1,9 +1,11 @@
 import { CastleError, commandSchema, workspaceSchema, type CastleApi, type Command, type Workspace } from "./domain";
 import { acceptVerifiedInvitation, applyChange, setViewer } from "./workspace-commands";
+import { visibleStandaloneBoards } from "./board-import";
 import { browserFiles } from "./browser-files";
 import { unlinkedFiles } from "./file-links";
 import { checkListingCount, hasWorkAction } from "./member-access";
 import { isActiveMember } from "./teams";
+import { scopedWorkspace } from "./workspace";
 
 export function applyCommand(previous: Workspace, value: Command, actorId = previous.viewerId): Workspace {
   const command = commandSchema.parse(value);
@@ -33,13 +35,25 @@ export class MockCastleApi implements CastleApi {
     }
     return structuredClone(this.state);
   }
-  async getWorkspace(): Promise<Workspace> {
-    const next = this.readLatest();
+  private snapshot(next: Workspace) {
     const viewer = next.employees.find(p => p.id === this.actorId);
     if (!viewer) throw new CastleError("Demo viewer could not be found.", "NOT_FOUND", 404);
     if (!isActiveMember(viewer)) throw new CastleError("This account is inactive. Contact your administrator.", "FORBIDDEN", 403);
     setViewer(next, viewer);
+    if (viewer.role !== "Administrator" && viewer.pageAccess) {
+      const visible = scopedWorkspace(next, viewer.id);
+      // The synthetic demo uses its roster for role switching and its CRM directory.
+      // Keep this separate from the authenticated server's scoped employee directory.
+      visible.employees = next.employees;
+      return visible;
+    }
+    const standalone = visibleStandaloneBoards(next, viewer);
+    if (standalone?.length) next.boards.standalone = standalone;
+    else delete next.boards.standalone;
     return next;
+  }
+  async getWorkspace(): Promise<Workspace> {
+    return this.snapshot(this.readLatest());
   }
   async execute(command: Command): Promise<Workspace> {
     const update = async () => {
@@ -75,7 +89,7 @@ export class MockCastleApi implements CastleApi {
           await browserFiles("readwrite", store => removed.map(key => store.delete(key))[0]).catch(() => {});
         }
       }
-      return structuredClone(next);
+      return this.snapshot(structuredClone(next));
     };
     return typeof window !== "undefined" && navigator.locks
       ? navigator.locks.request(storageKey, update)

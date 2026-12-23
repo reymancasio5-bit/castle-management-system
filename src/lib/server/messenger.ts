@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { CastleError } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { chatCommand, type ChatCommand } from "../messenger";
-import { activeEmployeeSql, sessionViewer } from "./auth";
+import { messagingEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { messengerSession, parseMessageUpload, storeMessageFiles } from "./messenger-files";
 import { messagePage, missingChat, syncChats } from "./messenger-read";
@@ -22,7 +22,7 @@ async function startChat(db: PoolClient, viewer: string, command: Start) {
     throw new CastleError("Select other team members and name your group.", "INVALID_MEMBERS");
   }
   const registered = await db.query(`SELECT e.id FROM accounts a JOIN employees e ON e.id = a.employee_id
-    WHERE e.id = ANY($1::text[]) AND ${activeEmployeeSql} ORDER BY e.seq FOR SHARE OF e`, [members]);
+    WHERE e.id = ANY($1::text[]) AND ${messagingEmployeeSql} ORDER BY e.seq FOR SHARE OF e`, [members]);
   if (registered.rowCount !== members.length) {
     throw new CastleError("Choose active, registered team members.", "INVALID_MEMBERS");
   }
@@ -159,7 +159,7 @@ async function dispatch(db: PoolClient, viewer: string, command: ChatCommand, fi
   }
   if (chat.kind === "direct") {
     const peer = await db.query(`SELECT e.id FROM chat_members m JOIN employees e ON e.id = m.employee_id
-      WHERE m.conversation_id = $1 AND m.employee_id <> $2 AND ${activeEmployeeSql} FOR SHARE OF e`, [id, viewer]);
+      WHERE m.conversation_id = $1 AND m.employee_id <> $2 AND ${messagingEmployeeSql} FOR SHARE OF e`, [id, viewer]);
     if (peer.rowCount !== 1) throw new CastleError("This member is unavailable. The conversation is read-only.", "MEMBER_UNAVAILABLE", 403);
   }
   if (command.type === "typing") {
@@ -181,7 +181,7 @@ export async function messenger(request: NextRequest) {
     if (files.length && command.type !== "send") {
       throw new CastleError("Attach files when sending a message.", "INVALID_UPLOAD");
     }
-    const result = await transaction(async db => dispatch(db, await sessionViewer(db, cookie), command, files));
+    const result = await transaction(async db => dispatch(db, await sessionViewer(db, cookie, "messages"), command, files));
     return NextResponse.json(result, { headers });
   } catch (error) { return databaseFailure(error); }
 }

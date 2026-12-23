@@ -14,7 +14,10 @@ import { updatesHash, type Feed, type Update } from "./update-data";
 import s from "./updates.module.css";
 
 export function updateLink(feed: Feed, updateId?: string) {
-  return window.location.origin + window.location.pathname + updatesHash(feed.board, feed.rowId, updateId);
+  const hash = feed.discussionLink
+    ? "#castle/discussions/" + encodeURIComponent(feed.rowId) + (updateId ? "?update=" + encodeURIComponent(updateId) : "")
+    : updatesHash(feed.board, feed.rowId, updateId);
+  return window.location.origin + window.location.pathname + hash;
 }
 
 export function emailLink(feed: Feed, updateId?: string) {

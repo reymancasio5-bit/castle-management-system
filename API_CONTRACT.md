@@ -33,6 +33,10 @@ Send same-origin JSON to `POST /api/access` with the session cookie and `X-Castl
 | preview | employeeId | Returns `{ listings: number }` for the member’s open listings. |
 | history | before? | Returns `{ events: AccessEvent[], next?: string }`, newest first, up to 30 events per page. Pass `next` as `before` for older events. |
 
+The optional employee field `pageAccess` maps page IDs to booleans. Accepted IDs are `dashboard`, `work`, `projects`, `board`, `onboarding`, `team`, `messages`, `discussions`, `assistant` and `reports`. An omitted entry inherits the existing role and team policy. False denies access. True enables all actions available on the page. An explicit grant to Tasks, Projects or Discussions applies workspace-wide for that page. Other pages respect the underlying task and project scopes. Keep private boards, conversation membership, user administration and personal account controls separate. Project update feeds use Discussions access. Require access to all affected tasks for cascading project deletions.
+
+Check the current employee on each request, including uploads, downloads and calls. End live messaging sessions on Messages revocation. Scope workspace responses, notifications and activity to the allowed records. Return other members’ page settings only to administrators. Store changes in employee JSON, increment the revision and record `Page access changed` in access history. Do not change the member’s role, team or sessions for unrelated pages.
+
 Send the employee’s `accessRevision` as `revision`, defaulting to zero. Every handoff requires a different active recipient (`toId`) and the reviewed counts (`expected`). Count unfinished, unarchived tasks outside archived projects, including standalone tasks the member oversees. Count each task once. Include unfinished, unarchived projects they own and unarchived listings assigned to them before **Live**. Open listings require a recipient with onboarding access. If an Employee receives standalone work, the acting administrator takes over managerial oversight. Reload and review the counts again after HTTP 409 `STALE_ACCESS`.
 
 Only active accounts can sign in or receive new assignments. Deactivation and removal revoke sessions and reserve the member’s email address. Retain historical references and existing group conversations. Administrator roles and account statuses are protected. Administrators can receive work, but a handoff must originate from an Employee or Manager.
@@ -137,8 +141,10 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | Task | All TaskInput fields plus id, subtasks, comments, attachments, activity, submissions, createdAt, updatedAt, optional completedAt, archived and server-managed standaloneOwnerId |
 | MistakeInput | projectId, memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
 | Mistake | All MistakeInput fields plus id, createdAt and updatedAt |
-| BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules |
-| BoardColumn | id, name, type, width in pixels, optional options, formula and builtin |
+| BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules, optional variants |
+| StandaloneBoard | id (UUID), name, ownerId, shared (boolean), columns, groups and rows in source order |
+| StandaloneRow | id, optional groupId, cells keyed by column ID and optional updates |
+| BoardColumn | id, name, type, width in pixels, optional options, colors, formula and builtin |
 | BoardGroup | id, name, color |
 | BoardRule | id, when (status), field (priority, person or date), value (priority name, employee ID or string containing a day offset from 0 through 365) |
 | Subtask | id, title, done |
@@ -158,6 +164,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 
 | type | Command fields | Expected action |
 | --- | --- | --- |
+| setPageAccess | employeeId, revision, pageAccess | Administrators replace one active non-administrator’s page overrides. Pass an empty object to restore defaults. |
 | setMemberTeam | employeeId, team, revision? | Administrators can assign an active member to a team or choose Unassigned. Preserve their role and project memberships. |
 | setMemberRole | employeeId, revision, role | Administrator only. Switch an active member between Employee and Manager. |
 | reassignWork | employeeId, revision, toId, expected: TransferCounts | Administrator only. Transfer all open work from an active or deactivated member without changing account status. |
@@ -169,6 +176,10 @@ Send the discriminator in a string field named `type`. The body also contains th
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |
 | updateTask | taskId, input: Partial<TaskInput> | Apply only supplied fields. Validate assignment changes and record the update. |
 | editSubtask | taskId, subtaskId?, title? | Provide only a title to create, both fields to rename or only a subtaskId to remove. |
+| importBoard | id, name, shared, columns, groups, rows | Create an independent board for the authenticated member in one transaction. |
+| addBoardItem | boardId, groupId?, name | Append an item with a generated ID to a visible board. |
+| editBoardItem | boardId, rowId, columnId, value | Set a visible board cell. An empty string clears any field except the item name. |
+| renameBoard | boardId, name | Only the creator or an administrator can rename a board. |
 | setBoardCell | board, rowId, columnId, value | Write a custom cell. An empty string clears its value. |
 | setBoardColumns | board, columns: BoardColumn[] | Replace the ordered column list. Keep the name column first and retain built-in fields and their active replacements. Deleting a custom column removes all its saved types and cells. |
 | changeColumnType | board, columnId, to | Select one single-column type from Column Center for an existing column other than the item name. The active column stays in position and retains its name and width. Use the returned ID for future edits. |
@@ -198,6 +209,18 @@ Server commands must run transactionally, including validation, state transition
 
 For `deleteProjects`, require at least one project and reject duplicate IDs in either array. After locking the workspace and authorizing all projects, compare the confirmed task IDs to current project membership. Return HTTP 409 with `STALE_PROJECT` if the sets differ. Delete only tasks currently in those projects. Remove related threads, mistakes, activity, notifications, board rows, references and unshared files. Clear the deleted project from invitations while retaining invitation status and account access. Keep a project count in the activity feed for the acting member and administrators.
 
+## Board imports
+
+The browser reads the spreadsheet locally and sends one `importBoard` JSON command to `POST /api/commands` after confirmation. The request limit is 2 MiB in UTF-8. Reject the entire batch if any row fails. The same command runs against browser storage in demo mode.
+
+The optional `workspace.boards.standalone` array contains independent boards. PostgreSQL stores it in the existing workspace `boards` JSONB field. Append a board with the authenticated member’s ID as `ownerId`. Leave assignments, task and project tables, discussions, notifications and activity unchanged.
+
+- Any active member with Board access can import. The owner and administrators can view, edit and rename the board. With `shared: true`, members with Board access can view, add and edit items. A full Board grant also allows renaming shared boards. Filter the entire board list on every response. Return HTTP 404 when a requested board is hidden or missing.
+- The board `id` is a UUID. Reject a repeated board ID with HTTP 409. Board, group and column names are nonempty and limited to 180 characters. Column, group and row IDs must be unique within their respective lists. IDs can be reused across boards.
+- Supply 1–512 `columns`, up to 5,000 `groups` and 1–5,000 `rows`. Preserve their order. The first column has ID `name`, type `text` and the selected heading. Exclude built-in and formula columns. Use `#RRGGBB` colors for groups and labels. Each label column supports up to 100 distinct options. Validate each row’s optional `groupId` and every cell key against the same board. Require a nonempty `cells.name` for every item.
+- Each cell is a string of up to 32,000 characters. Supported column types include `text`, `long-text`, `person-name` (display names without workspace account links), `label` (one of the column’s options), `numbers` (finite decimal), `tags` (JSON string array), `link` (HTTP or HTTPS URL, optionally encoded as `[url, label]`), `checkbox` (`true` or `false`), `email` and `date` (ISO calendar date).
+- Each row may contain up to 1,000 historical `updates`, oldest first. Each update includes `body` (1–8,000 characters) and optionally `parentIndex`, the zero-based index of an earlier top-level update on the same row. Historical messages remain on that item.
+
 ## Standalone tasks
 
 Apply `005_standalone_tasks.sql` before enabling standalone work in PostgreSQL. On creation, supply `projectId: null` for **No project**. On update, omitting `projectId` leaves it unchanged. Non-null IDs must reference an active, accessible project. Project-only resources such as discussions and mistakes still require a project.
@@ -206,11 +229,11 @@ The server assigns `standaloneOwnerId` to the actor creating, duplicating or det
 
 Administrators have access to all standalone work. A manager must be its owner or current assignee. Employees can create work only for themselves and access their own active tasks. They may link a self-created standalone task to an accessible project. Only management can detach a project task or link a standalone task assigned by someone else. Check each standalone task individually for all batch operations. Scope comments, notifications, files and reviews to the same task permissions.
 
-## Listing onboarding
+## Onboarding Team
 
 The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migration `003_listing_onboarding.sql`. Demo mode uses browser storage.
 
-The server checks the current employee on every request. Administrators and members of **Listing Onboarding Team** share all records. The assignee tracks responsibility. Assignment to a property or project alone grants no access. A team change takes effect on the next request even for an existing session.
+The server checks the current employee on every request. Administrators and members with Onboarding Team access share all records. Existing **Listing Onboarding Team** membership grants access by default. An explicit `onboarding` override takes precedence for non-administrators. The assignee tracks responsibility. Assignment to a property or project alone grants no access. A team change takes effect on the next request even for an existing session.
 
 | type | Request fields | Result |
 | --- | --- | --- |
@@ -245,7 +268,7 @@ Older workspace snapshots default to an empty `mistakes` array. Scope reads and 
 
 ## Boards and automation
 
-`workspace.boards.tasks` and `workspace.boards.projects` each contain independent BoardData. Each board command selects one by the `board` field, either `tasks` or `projects`. Older snapshots default to two boards with standard columns, empty settings and no custom cells. Supply the boards on subsequent reads and command responses to persist customization in API mode. A project's absent status and priority display as To Do and Medium.
+`workspace.boards.tasks` and `workspace.boards.projects` each contain independent BoardData. Task and project table commands select one by the `board` field, either `tasks` or `projects`. Older snapshots default to two boards with standard columns, empty settings and no custom cells. Supply the boards on subsequent reads and command responses to persist customization in API mode. A project's absent status and priority display as To Do and Medium.
 
 Built-in values come from the task, project or a computed rollup. Write them via their corresponding task and project commands. Custom cells are strings up to 32,000 characters. The optional `cells` object on a creation command maps custom column IDs to initial values. Reject unknown columns before committing any part of that row. Formula, file and multi-value cells use the codecs supplied by the board UI. The server must scope board cells, references, membership and row order to authorized resources, including in archive views.
 

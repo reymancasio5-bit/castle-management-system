@@ -139,6 +139,56 @@ test("resizing navigation keeps the workspace aligned across pages and reloads",
   await checkWidth(280);
 });
 
+test("Board defaults to the icon rail and remembers an explicit navigation choice", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#castle/dashboard");
+  const sidebar = page.locator(".castle-sidebar");
+  const navButton = (name: string) => sidebar.getByRole("button", { name, exact: true });
+  const handle = page.getByRole("separator", { name: "Resize navigation" });
+  await handle.press("Home");
+  await expect(sidebar).toHaveCSS("width", "220px");
+  await navButton("Board").click();
+  await expect(navButton("Board")).toHaveAttribute("aria-current", "page");
+  await expect(sidebar).toHaveCSS("width", "68px");
+  await expect(handle).toBeHidden();
+  await expect(navButton("Expand navigation")).toHaveAttribute("aria-expanded", "false");
+  for (const section of [".main-content", ".workspace-header"]) {
+    await expect.poll(() => page.locator(section).evaluate(node => node.getBoundingClientRect().left)).toBe(68);
+  }
+  await navButton("Projects").hover();
+  await expect(navButton("Projects").locator(".nav-label")).toBeInViewport();
+  await navButton("Projects").click();
+  await expect(sidebar).toHaveCSS("width", "220px");
+  await navButton("Board").click();
+  await navButton("Expand navigation").press("Enter");
+  await expect(navButton("Collapse navigation")).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(navButton("Board")).toHaveAttribute("aria-current", "page");
+  await expect(sidebar).toHaveCSS("width", "220px");
+  await navButton("Collapse navigation").click();
+  await navButton("Tasks").click();
+  await expect(navButton("Tasks")).toHaveAttribute("aria-current", "page");
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "68px");
+  await expect(navButton("Tasks")).toHaveAttribute("aria-current", "page");
+  await navButton("Expand navigation").click();
+  await expect(handle).toHaveAttribute("aria-valuenow", "220");
+});
+
+test("the mobile drawer keeps navigation labels when desktop navigation is collapsed", async ({ page }) => {
+  await page.goto("/#castle/dashboard");
+  await page.getByRole("button", { name: "Collapse navigation" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  const drawer = page.getByRole("dialog", { name: "Navigation" });
+  await expect(drawer.getByRole("button", { name: "Expand navigation" })).toHaveCount(0);
+  await expect(drawer.getByText("Board", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Board", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/#castle\/board(?:\/|$)/);
+  await expect(page.locator(".main-content")).toHaveCSS("margin-left", "0px");
+});
+
 test("mobile navigation opens Projects and the profile menu opens Settings",async({ page },info)=>{
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({reducedMotion:"reduce"});

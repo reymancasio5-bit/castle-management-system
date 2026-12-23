@@ -2,19 +2,21 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessageCircle, MessagesSquare, Sparkles, UserPlus, Users } from "lucide-react";
+import { ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessageCircle, MessagesSquare, PanelLeftClose, PanelLeftOpen, Sparkles, TableProperties, UserPlus, Users } from "lucide-react";
+import { pageRole } from "@/lib/page-access";
 import { useMessenger } from "./messenger/context";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { WorkspaceHeader } from "./workspace-header";
 
 const workGroups = [
-  [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen},{id:"onboarding",label:"Listing onboarding",Icon:HousePlus}],
+  [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen},{id:"board",label:"Board",Icon:TableProperties},{id:"onboarding",label:"Onboarding Team",Icon:HousePlus}],
   [{id:"team",label:"Team",Icon:Users},{id:"messages",label:"Messages",Icon:MessageCircle},{id:"discussions",label:"Discussions",Icon:MessagesSquare}],
   [{id:"access",label:"User access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
 ] as const;
 
 const widthKey = "castle-sidebar-width";
+const collapsedKey = "castle-navigation-collapsed";
 const minWidth = 220;
 const maxWidth = 360;
 
@@ -118,24 +120,41 @@ function SidebarNavigation({children}: {children: ReactNode}) {
 }
 
 export function Sidebar({page}:{page:Screen}) {
-  const {role,employee,localAuth,mode,navigate}=useCastle();
+  const {employee,localAuth,mode,navigate}=useCastle();
   const chat = useMessenger();
   const [mobile,setMobile]=useState(false);
+  const [preference, setPreference] = useState<boolean | null>(() => {
+    try {
+      const saved = localStorage.getItem(collapsedKey);
+      if (saved === "true" || saved === "false") return saved === "true";
+    } catch { /* Storage may be disabled. */ }
+    return null;
+  });
+  const collapsed = preference ?? page === "board";
+  const toggleLabel = collapsed ? "Expand navigation" : "Collapse navigation";
+  function toggleNavigation() {
+    setPreference(!collapsed);
+    try {
+      localStorage.setItem(collapsedKey, String(!collapsed));
+    } catch { /* Keep the preference for this session. */ }
+  }
   function go(pageId:Screen) {
     setMobile(false);
     navigate(pageId);
   }
+  const logo = <Image className="castle-logo" src="/images/castle-logo.webp" alt="Castle 城堡短租" width={768} height={394} priority/>;
   const navContent=<>
-    <div className="side-brand">
-      <Image className="castle-logo" src="/images/castle-logo.webp" alt="Castle 城堡短租" width={768} height={394} priority/>
-    </div>
     <SidebarNavigation>
       {workGroups.map((group,i)=><div className="nav-group" key={i}>
-        {group.filter(({id})=>canOpenScreen(id,role,employee.team) && (id!=="onboarding" || localAuth || mode==="demo") && (id!=="messages" || localAuth)).map(({id,label,Icon})=>
-          <button key={id} onClick={()=>go(id)} className={page===id?"selected":""} aria-current={page===id?"page":undefined}>
-            <Icon strokeWidth={1.65}/><span>{id==="work" && role!=="Employee"?"Tasks":id==="assistant" && localAuth?"Assistant":label}</span>
-            {id==="messages" && !!chat?.unread && <span className="chat-counter" aria-label={chat.unread+" unread messages"}>{chat.unread>99?"99+":chat.unread}</span>}
-          </button>)}
+        {group.filter(({id})=>canOpenScreen(id,employee,localAuth,mode)).map(({id,label,Icon})=>{
+          const name = id==="work" && pageRole(employee,"work")!=="Employee" ? "Tasks" : id==="assistant" && localAuth ? "Assistant" : label;
+          const unread = id==="messages" ? chat?.unread : 0;
+          return <button key={id} onClick={()=>go(id)} className={page===id?"selected":""} aria-current={page===id?"page":undefined}
+            aria-label={unread ? name+" "+unread+" unread messages" : name}>
+            <Icon strokeWidth={1.65}/><span className="nav-label">{name}</span>
+            {!!unread && <span className="chat-counter">{unread>99?"99+":unread}</span>}
+          </button>;
+        })}
       </div>)}
     </SidebarNavigation>
     <div className="sidebar-bottom">
@@ -144,8 +163,21 @@ export function Sidebar({page}:{page:Screen}) {
   </>;
   return <>
     <WorkspaceHeader navigationOpen={mobile} openNavigation={()=>setMobile(true)}/>
-    <aside id="workspace-navigation" className="sidebar castle-sidebar">{navContent}</aside>
-    <SidebarResizer/>
-    <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar" overlayClassName="mobile-nav-shade"><DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>{navContent}</DialogContent></Dialog>
+    <aside id="workspace-navigation" className="sidebar castle-sidebar" data-collapsed={collapsed}>
+      <div className="side-brand">
+        {logo}
+        <button type="button" className="sidebar-toggle" onClick={toggleNavigation} aria-label={toggleLabel}
+          title={toggleLabel} aria-expanded={!collapsed} aria-controls="workspace-navigation">
+          {collapsed ? <PanelLeftOpen size={20}/> : <PanelLeftClose size={20}/>}
+        </button>
+      </div>
+      {navContent}
+    </aside>
+    {!collapsed && <SidebarResizer/>}
+    <Dialog open={mobile} onOpenChange={setMobile}><DialogContent className="mobile-sidebar" overlayClassName="mobile-nav-shade">
+      <DialogTitle className="sr-only">Navigation</DialogTitle><DialogDescription className="sr-only">Browse the Castle workspace.</DialogDescription>
+      <div className="side-brand">{logo}</div>
+      {navContent}
+    </DialogContent></Dialog>
   </>;
 }

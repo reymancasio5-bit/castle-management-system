@@ -31,10 +31,11 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Dashboard | Switch demo roles to see the relevant projects, deadlines, review queue, effort chart and activity. Follow the summary links to the underlying tasks. |
 | My Work | Manage assignments, update stages, expand task checklists, or open the editor and review submissions. |
 | Projects | Create projects, assign owners, edit members and dates, and expand a row to work with its tasks. |
-| Listing onboarding | Record new properties, assign follow-ups and move listings through the launch pipeline. |
+| Board | Import and edit independent spreadsheets. Choose a board in the side panel and search, filter, sort or group its items. |
+| Onboarding Team | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Find active teammates and open a profile to inspect assigned work, estimated effort and overdue tasks. |
-| User access | Administrators can invite people, manage roles and teams, transfer open work and review access history. |
+| User access | Administrators can invite people, manage page access, roles and teams, transfer open work and review access history. |
 | Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
 | Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
@@ -52,13 +53,19 @@ Select your initials in the top-right corner to open the profile menu. Choose **
 
 As an administrator, open **User access → Active users** to change a member’s team or switch them between Employee and Manager. Castle checks the new permissions on the next request and refreshes the member’s workspace during notification sync. Administrator accounts are protected from role changes, deactivation and removal.
 
-- **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose an administrator or a member of **Listing Onboarding Team**.
+Choose **Page access** beside an active member to review ten workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save changes** to apply the selection. Changes appear in **Access history**. Use the reset arrow beside a page or **Reset to defaults** to return to role and team rules.
+
+Full access to Tasks, Projects or Discussions covers that page across the workspace. Review this before granting access. Project updates use Discussions permissions. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
+
+- **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose someone who has access to **Onboarding Team**.
 - **Deactivate** to end current sessions and block sign-in. You can transfer open work now or later. Under **Deactivated users**, choose **Reactivate** to let the member sign in again.
 - **Remove** permanently closes the account. Transfer any open work before or during removal. Past assignments, discussions and group chats remain available to authorized members. Castle keeps the email address reserved after deactivation or removal.
 
 Check **Pending invitations** for outstanding links and **Access history** to see who changed access and when. Run `npm run db:migrate` before updating an existing PostgreSQL installation. Migration `008_access_history.sql` imports each existing invitation’s original creation date and last known status. Earlier status changes have no recorded dates.
 
 ## Castle Messenger
+
+**Messages** appears when you sign in to the PostgreSQL-backed app with Messages access. Demo mode has no live messaging service. A local authenticated PostgreSQL installation works without a public deployment. Removing access also ends active calls.
 
 Open **Messages** and select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. The speech bubble beside the bell opens a compact window while you work elsewhere in Castle. Minimize it or expand it into the full page.
 
@@ -92,11 +99,11 @@ Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 
 
 After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging and calls with three temporary registered accounts and simulated microphone, camera and screen streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 
-## Listing onboarding
+## Onboarding Team
 
-Administrators can always see the entire pipeline. To grant access, open **User access → Active users**, find the member and set their team to **Listing Onboarding Team**. You can also choose the team when inviting someone. This changes the member's team and preserves their role and project permissions. Team members share all onboarding records, including contact details and history.
+Administrators can always see the entire pipeline. To grant access without moving someone to another team, open **User access → Active users → Page access** for the member and check **Onboarding Team**. Team members inherit access unless an administrator explicitly blocks it. Everyone with access shares all onboarding records, including contact details and history.
 
-1. Open **Listing onboarding → New listing**. Enter a name and full address. Include the unit number for properties in the same building. Castle checks for duplicate active addresses.
+1. Open **Onboarding Team → New listing**. Enter a name and full address. Include the unit number for properties in the same building. Castle checks for duplicate active addresses.
 2. Add the primary contact, property details, channels, assignee, next step, follow-up date and target launch as you learn them. Log calls, emails, meetings and notes on the record. Logging an interaction only updates the history.
 3. Use **Follow-ups due** for work due today or earlier in your local calendar. Use **Blocked** to review outstanding issues. Search by property or contact and filter by assignee or stage.
 4. Drag cards in **Pipeline** or change the stage inside a listing. The stages are **Intake → Collecting details → Listing setup → Review → Live**. Before marking a listing **Live**, assign a teammate, clear any blocker and complete all seven launch checks. Castle tracks the launch internally. Publishing to booking channels is a separate step.
@@ -138,7 +145,7 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - Use **Group by** to organize rows. **Add new group** switches to manual groups. Move items with the drag handle or check rows and choose **Move to** in the floating action bar. Use **Change** to edit fields across the selection. Use the arrow beside a row to expand its subitems.
 - Use **+** beside the view tabs to save a named view with filters, grouping and sorting. Named views, table layout and templates stay in the current browser for each user.
 - **Automate** lets managers and administrators define status changes that trigger a priority, deadline or assignee update. Reassignment requires a status change by a manager or administrator.
-- The menu beside the board title provides CSV export, import and archived items. Imports add new rows after preview and confirmation. Archive and import require management access. Archiving a project also hides its tasks until restored.
+- Use the menu beside the title to export tasks or projects to CSV. Managers and administrators can archive items. Archiving a project hides its tasks until restored.
 - Administrators and managers can select accessible active tasks and choose **Delete** on the selection toolbar or a task's row menu. Confirming permanently removes the selected tasks, their updates, unshared attachments and related notifications. Project discussions and files still referenced elsewhere remain available. Choose **Archive** for a reversible change.
 - On **Projects**, select one or more projects and choose **Delete** on the bottom toolbar, or open a project's **…** menu and choose **Delete**. Administrators can delete any active project. Managers can delete active projects they own or belong to. Review the project names and task count before confirming. If the set of linked tasks changes, close the dialog and review the updated selection.
 - Project deletion permanently removes all its tasks, including archived tasks, discussions, mistake records, associated notifications, history and unshared files. Workspace members and invitations remain, with the deleted project removed from invitations. Files used elsewhere and listing onboarding records stay intact. To hide a project and restore it later, use **Archive**.
@@ -146,6 +153,21 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
 
 Task submission references and older discussion file names remain text only. New updates and replies support real file uploads in PostgreSQL and demo mode. Notifications appear in the app. Email delivery, desktop alerts, password recovery and the external n8n and Plaky integrations are unavailable.
+
+## Board
+
+By default, all active members can open **Board** from the main navigation. This page keeps spreadsheets separate from assigned work, projects, notifications and workload reports. A board is private to its creator and administrators by default. If the creator checks **Share with workspace** during import, members with Board access can read and edit its items. The owner, administrators and anyone with full Board access can rename shared boards. Private boards stay restricted to their owners and administrators.
+
+1. Open **Board → Import**. Select a monday.com Excel workbook (.xlsx), a Plaky CSV or another delimited table. The browser reads the file locally. Choose one worksheet per import.
+2. Review the worksheet, header row and date order. Plaky uses day/month/year. If a Chinese CSV looks wrong, try GB18030 or Big5 under **Text encoding**. Excel dates come from the workbook.
+3. Review **Match columns**. Choose one required item name and an optional board group. Adjust the suggested types or skip unwanted columns. Monday group headings stay separate from fields such as 分组. Repeated headers and group totals are excluded. A companion updates sheet can attach discussions by unique item ID. Parent IDs, links and asset references remain available as data.
+4. Check the preview, **Board name** and sharing choice. Click **Import board** to create a new board. Each import creates its own board, even if the name matches an existing one.
+
+Select a board in **Content** or use **Find a board**. The board list and main navigation collapse independently. The main navigation starts in icon mode on Board and remembers your preference across pages. On small screens use **Show boards** by the title. Click an item name to rename it or the speech bubble to see imported updates. **Export CSV** includes visible columns and matching rows, limited to the selection if you checked any matching items.
+
+Files are limited to 10 MB, 512 source columns and 5,000 items per board. The mapped data must fit the 2 MiB request limit. Split larger files into smaller boards. PostgreSQL saves each import in one transaction. Demo changes stay in this browser.
+
+For a sample from your own exports, run `npm run build` and then `npm run demo:imports -- "path/to/board.xlsx" "path/to/tracker.csv"`. Open [Board in the local demo](http://127.0.0.1:3218/#castle/board). The script uses up to eight items per group plus an example discussion if available. It keeps samples in memory, listens on loopback only and forces demo mode. Use a fresh browser session if this origin has an older saved demo.
 
 ## Demo-only behavior
 

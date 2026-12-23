@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useId, useState, type FormEvent } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,7 +14,8 @@ import { MemberOptions } from "./member-options";
 import { accessibleProjects, localDay, noProjectLabel, taskPriorities, taskStatuses } from "./work-logic";
 
 export function TaskForm({ task, projectId, assigneeId, onClose, defaults, groupId }: { defaults?: Partial<TaskInput>; groupId?:string; task?: Task; projectId?: string | null; assigneeId?: string; onClose: () => void }) {
-  const { workspace, employee, role, mutate } = useCastle();
+  const { workspace, employee, mutate } = useCastle();
+  const role = pageRole(employee, "work");
   const projects = accessibleProjects(workspace.projects, role, employee.id);
   const { locked, canDetach } = projectChoices(task, role, employee.id);
   const requestedProject = defaults?.projectId === undefined ? projectId : defaults.projectId;

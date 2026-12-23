@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CastleError, commandSchema } from "../domain";
 import { failure, headers, mutationBody } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
-import { authenticate, invalidateMemberSessions, sessionSeconds, sessionViewer } from "./auth";
+import { authenticate, endMessaging, invalidateMemberSessions, sessionSeconds, sessionViewer } from "./auth";
 import { checkListingCount, hasWorkAction } from "../member-access";
 import { countOpenListings, transferListings } from "./access-listings";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
@@ -59,6 +59,9 @@ export async function postgresWorkspace(request: NextRequest) {
       const saved = await saveWorkspace(db, state, next, command);
       if (command.type === "deactivateMember" || command.type === "removeMember") {
         await invalidateMemberSessions(db, command.employeeId);
+      } else if (command.type === "setPageAccess" && command.pageAccess.messages === false &&
+        state.employees.find(p => p.id === command.employeeId)?.pageAccess?.messages !== false) {
+        await endMessaging(db, command.employeeId);
       }
       if (command.type === "setBoardCell" || command.type === "setBoardColumns" ||
           command.type === "deleteTasks" || command.type === "deleteProjects") {

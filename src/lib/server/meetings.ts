@@ -2,7 +2,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import type { CallInfo, CallRequest, MeetingSync } from "../calls";
 import { CastleError } from "../domain";
-import { activeEmployeeSql } from "./auth";
+import { messagingEmployeeSql } from "./auth";
 
 type Enter = Extract<CallRequest, { type: "startMeeting" | "joinMeeting" }>;
 type Command = Extract<CallRequest, { type: "syncMeeting" | "leaveMeeting" | "declineMeeting" }>;
@@ -40,7 +40,7 @@ export async function enterMeeting(db: PoolClient, viewer: string, input: Enter)
       JOIN chat_members me ON me.conversation_id = c.id AND me.employee_id = $2
       WHERE c.id = $1 AND c.kind = 'group' AND EXISTS (
         SELECT 1 FROM chat_members other JOIN employees e ON e.id = other.employee_id
-        WHERE other.conversation_id = c.id AND e.id <> $2 AND ${activeEmployeeSql}
+        WHERE other.conversation_id = c.id AND e.id <> $2 AND ${messagingEmployeeSql}
       ) FOR UPDATE OF c`, [input.conversationId, viewer]);
     if (!group.rowCount) throw unavailable();
     await checkAvailable(db, [viewer]);
@@ -84,7 +84,7 @@ async function exchange(db: PoolClient, self: string, input: Poll, video: boolea
       SELECT p.id, p.camera, p.sharing, json_build_object('id', e.id, 'name', e.data->>'name',
         'initials', e.data->>'initials', 'color', e.data->>'color') AS peer
       FROM chat_meeting_participants p JOIN employees e ON e.id = p.employee_id
-      WHERE p.meeting_id = $1 AND p.id <> $2 AND p.seen_at > now() - interval '90 seconds' AND ${activeEmployeeSql}
+      WHERE p.meeting_id = $1 AND p.id <> $2 AND p.seen_at > now() - interval '90 seconds' AND ${messagingEmployeeSql}
         AND EXISTS (SELECT 1 FROM chat_meeting_participants me WHERE me.id = $2 AND me.meeting_id = $1)
     ), sent AS (
       SELECT * FROM jsonb_to_recordset($5::jsonb) AS x("participantId" uuid, received integer,
@@ -131,7 +131,7 @@ export async function meetingCommand(db: PoolClient, viewer: string, input: Comm
       phase = CASE WHEN phase = 'ringing' AND NOT EXISTS (
         SELECT 1 FROM chat_members other JOIN employees e ON e.id = other.employee_id
         WHERE other.conversation_id = m.conversation_id AND e.id <> $2 AND NOT (e.id = ANY(m.responded))
-          AND ${activeEmployeeSql}
+          AND ${messagingEmployeeSql}
       ) THEN 'declined' ELSE phase END WHERE id = $1`, [input.id, viewer]);
     return { ok: true };
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState, type FormEvent } from "react";
 import { mistakeInputSchema, type Mistake } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
@@ -9,8 +11,9 @@ import { MemberOptions } from "../work/member-options";
 import { accessibleProjects, localDay } from "../work/work-logic";
 
 export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: () => void }) {
-  const { workspace, employee, role, mutate } = useCastle();
-  const projects = accessibleProjects(workspace.projects, role, employee.id);
+  const { workspace, employee, mutate } = useCastle();
+  const role = pageRole(employee,"dashboard");
+  const projects = accessibleProjects(workspace.projects, pageRole(employee,"projects"), employee.id);
   const [projectId, setProjectId] = useState(mistake?.projectId ?? projects[0]?.id ?? "");
   const [memberId, setMemberId] = useState(mistake?.memberId ?? employee.id);
   const [busy, setBusy] = useState(false);

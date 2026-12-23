@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CastleError, commandSchema, type Command, type Workspace } from "../domain";
 import { boundedBody, headers, requireMutation } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
+import { hasPage } from "../page-access";
 import { readAttachments } from "../workspace-lists";
 import { links, unlinkedFiles } from "../file-links";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
@@ -73,6 +74,10 @@ function attachToUpdate(state: Workspace, viewer: string, command: Update, uploa
 
 function attachToCell(state: Workspace, viewer: string, data: FormData, uploads: Upload[]) {
   const board = z.enum(["tasks", "projects"]).parse(data.get("board"));
+  const actor = state.employees.find(person => person.id === viewer);
+  if (!actor || !hasPage(actor, board === "tasks" ? "work" : "projects")) {
+    throw new CastleError("You don’t have access to this page.", "FORBIDDEN", 403);
+  }
   const id = z.string().trim().min(1).max(120);
   const rowId = id.parse(data.get("rowId"));
   const columnId = id.parse(data.get("columnId"));

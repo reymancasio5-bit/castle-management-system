@@ -1,5 +1,7 @@
 "use client";
 
+import { hasPage, pageRole } from "@/lib/page-access";
+
 import { useState } from "react";
 import { ArrowUpRight, CircleCheck, UsersRound } from "lucide-react";
 import { useCastle } from "../castle-context";
@@ -11,10 +13,11 @@ import { isActiveMember } from "@/lib/teams";
 const stages = ["To Do", "In Progress", "In Review", "Done", "Blocked"] as const;
 
 export function Personnel({ tasks }: { tasks: Task[] }) {
-  const { workspace, employee, role } = useCastle();
+  const { workspace, employee } = useCastle();
+  const role = pageRole(employee,"dashboard");
   const [selected, select] = useState("");
   const [stage, filter] = useState<Task["status"]>();
-  const people = role === "Employee" ? [employee] : workspace.employees.filter(isActiveMember);
+  const people = role === "Employee" || !hasPage(employee,"team") ? [employee] : workspace.employees.filter(isActiveMember);
   const person = people.find(p => p.id === selected);
   const teams = [...new Set(people.map(p => p.team))];
 

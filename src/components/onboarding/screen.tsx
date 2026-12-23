@@ -72,9 +72,9 @@ export default function OnboardingScreen({ section }: {section?: string}) {
   const create = section === "new";
   const panelError = !data && list.isError ? list.error : !detail && details.isError ? details.error : null;
   const switchingView = data && (data.criteria.view !== query.view || (data.criteria.filter === "archived") !== archive);
-  return <section className={"bd-theme " + s.screen} aria-label="Listing onboarding">
+  return <section className={"bd-theme " + s.screen} aria-label="Onboarding Team">
     <header className={s.heading}>
-      <h1>Listing onboarding</h1>
+      <h1>Onboarding Team</h1>
       <button className={s.primary} disabled={!data} onClick={() => open("new")}><Plus size={17}/>New listing</button>
     </header>
     <div className={s.tabs}>

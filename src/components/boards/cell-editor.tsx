@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
 import { isActiveMember } from "@/lib/teams";
+import { projectAccess } from "../work/work-logic";
 import { ColumnDialog } from "./column-dialog";
 import { type BoardCell, readList, packList, safeLink } from "./column-values";
 
@@ -38,7 +39,8 @@ function cycleRisk({ column, rows, row }: BoardCell) {
 
 export function CellEditor(props: Props) {
   const { column, value, rows, related, columns, onChange, onClose, readOnly } = props;
-  const { workspace } = useCastle();
+  const { workspace, employee } = useCastle();
+  const sources = related.filter(item => !item.project || projectAccess(item.project, employee, "projects"));
   const { type, name } = column;
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(() => readList(value));
@@ -53,7 +55,7 @@ export function CellEditor(props: Props) {
     .filter(p => isActiveMember(p) || selected.includes(p.id))
     .map(p => ({ id: p.id, name: isActiveMember(p) ? p.name : p.name + " (inactive)" })) :
     type === "dropdown" ? (column.options ?? []).map(name => ({ id: name, name })) :
-    type === "dependencies" ? rows : related;
+    type === "dependencies" ? rows : sources;
   const filtered = choices.filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()));
   const tags = type === "tags"
     ? [...new Set(rows.flatMap(r => readList(r.values[column.id])))] : [];
@@ -128,7 +130,7 @@ export function CellEditor(props: Props) {
               {connections.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
             </optgroup>}
             <optgroup label={props.row.task ? "Projects" : "Tasks"}>
-              {related.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {sources.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </optgroup>
           </select>
         </label>

@@ -4,19 +4,20 @@ import {
   type MistakeInput, type Notification, type Project, type Task, type TaskInput, type Workspace,
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
+import { changeStandaloneBoard } from "./board-import";
 import { changeColumnType } from "./change-column-type";
 import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
 import { defaultMemberTeam, isActiveMember } from "./teams";
 import { checkNewAssignments, recordAccess, updateMember } from "./member-access";
 import { standaloneTaskAccess, taskAccess } from "./task-access";
+import { hasPage, pageRole } from "./page-access";
+import { canUseProject, commandActor, projectAccess, workScope } from "./work-access";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
   return value;
 }
-export function projectAccess(actor: Pick<Employee, "id" | "role">, project: Pick<Project, "ownerId" | "memberIds">) {
-  return actor.role === "Administrator" || project.ownerId === actor.id || project.memberIds.includes(actor.id);
-}
+export { projectAccess } from "./work-access";
 export function setViewer(state: Workspace, person: Employee) {
   state.viewerId = person.id;
   Object.assign(state.settings, {
@@ -72,8 +73,9 @@ export function applyChange(
   mode: "demo" | "api",
 ): Workspace {
   const state = structuredClone(previous);
-  const actor = required(state.employees.find(e => e.id === actorId), "Workspace member");
-  if (!isActiveMember(actor)) throw new CastleError("This account is inactive.", "FORBIDDEN", 403);
+  const viewer = required(state.employees.find(e => e.id === actorId), "Workspace member");
+  if (!isActiveMember(viewer)) throw new CastleError("This account is inactive.", "FORBIDDEN", 403);
+  const actor = commandActor(viewer, command);
   const inactive = new Set(state.employees.filter(p => !isActiveMember(p)).map(p => p.id));
   function permit(condition: boolean) {
     if (!condition) throw new CastleError(
@@ -113,8 +115,9 @@ export function applyChange(
     permit(projectAccess(actor, project));
     return { row: project, task: undefined, project, name: project.name };
   };
-  const log = (text: string, projectId?: string | null, task?: Task) => {
-    const entry: Activity = { id: uid(), actorId: actor.id, text, createdAt: now, projectId: projectId ?? undefined, taskId: task?.id };
+  const log = (text: string, projectId?: string | null, task?: Task, discussionId?: string) => {
+    const entry: Activity = { id: uid(), actorId: actor.id, text, createdAt: now, projectId: projectId ?? undefined, taskId: task?.id,
+      ...(discussionId ? { discussionId } : {}) };
     state.activity.unshift(entry);
     if (task) {
       task.activity.unshift(entry);
@@ -131,8 +134,10 @@ export function applyChange(
     if (!body.includes("@")) return;
     for (const employee of state.employees) {
       if (!isActiveMember(employee)) continue;
-      if (task && employee.role === "Employee" && task.assigneeId !== employee.id) continue;
-      const canRead = project ? projectAccess(employee, project) : task && standaloneTaskAccess(task, employee.role, employee.id);
+      const role = pageRole(employee, "work");
+      if (task && role === "Employee" && task.assigneeId !== employee.id) continue;
+      const canRead = project ? canUseProject(employee, task ? "work" : "discussions", project)
+        : task && hasPage(employee, "work") && standaloneTaskAccess(task, role, employee.id);
       if (employee.id !== actor.id && canRead && hasMention(body, employee)) {
         notify(employee.id, "Mention", `${shortened(actor.name, 165)} mentioned you`, subject, project?.id, task?.id);
       }
@@ -153,7 +158,7 @@ export function applyChange(
     const post = { id: uid(), authorId: actor.id, body, createdAt: now, attachments };
     if (thread) {
       thread.comments.push(post);
-      log(`Replied to “${thread.title}”.`, project.id);
+      log(`Replied to “${thread.title}”.`, project.id, undefined, thread.id);
       mentions(body, thread.title, project);
     } else {
       // A subject keeps inline posts usable in the existing project discussions view.
@@ -161,7 +166,7 @@ export function applyChange(
       state.threads.unshift({
         ...post, projectId: project.id, title: subject, comments: [], seenBy: [actor.id], ...(!title ? { inlineUpdate: true } : {}),
       });
-      log(`Started “${subject}”.`, project.id);
+      log(`Started “${subject}”.`, project.id, undefined, post.id);
       mentions(body, subject, project);
     }
   };
@@ -184,7 +189,9 @@ export function applyChange(
       isTask ? row.projectId : row.id, isTask ? row : undefined);
   };
 
-  if ("employeeId" in command) {
+  if (command.type === "importBoard" || "boardId" in command) {
+    changeStandaloneBoard(state, actor, command);
+  } else if ("employeeId" in command) {
     updateMember(state, actor, command, now);
   } else if (command.type === "inviteUser") {
     permit(actor.role === "Administrator");
@@ -358,6 +365,12 @@ export function applyChange(
     // The client only confirms the scope. Always derive the deletion set from
     // the latest full workspace, including archived tasks and hidden rows.
     const taskIds = new Set(projectTaskIds(state.tasks, projectIds));
+    if (taskIds.size) {
+      const work = workScope(viewer, state.projects, state.tasks);
+      if (state.tasks.some(task => taskIds.has(task.id) && !work.allowedTask(task))) {
+        throw new CastleError("You need access to every linked task to delete this project.", "FORBIDDEN", 403);
+      }
+    }
     if (!sameTaskSelection(taskIds, command.taskIds)) {
       throw new CastleError("The linked tasks changed. Close this dialog and review the selection again.", "STALE_PROJECT", 409);
     }
@@ -444,8 +457,8 @@ export function applyChange(
         if (command.attachment) task.attachments.push(file(command.attachment));
         task.status = "In Review";
         log(`Submitted “${task.title}” for review.`, task.projectId, task);
-        const reviewers = state.employees.filter(e => isActiveMember(e) && e.role !== "Employee" &&
-          (project ? projectAccess(e, project) : standaloneTaskAccess(task, e.role, e.id)));
+        const reviewers = state.employees.filter(e => hasPage(e, "work") && pageRole(e, "work") !== "Employee" &&
+          (project ? canUseProject(e, "work", project) : standaloneTaskAccess(task, pageRole(e, "work"), e.id)));
         const ownerId = project?.ownerId ?? task.standaloneOwnerId;
         const reviewer = reviewers.find(e => e.id === ownerId) ?? reviewers.find(e => e.role === "Manager") ?? reviewers[0];
         if (!reviewer) throw new CastleError("This task needs a reviewer.", "REVIEWER_REQUIRED", 409);
@@ -468,7 +481,7 @@ export function applyChange(
   } else if (command.type === "createMistake" || command.type === "updateMistake" || command.type === "deleteMistake") {
     const checkAccess = ({ projectId, memberId }: MistakeInput) => {
       const project = projectFor(projectId);
-      permit(projectAccess(actor, project) && (actor.role !== "Employee" || memberId === actor.id));
+      permit(canUseProject(viewer, "projects", project) && (actor.role !== "Employee" || memberId === actor.id));
       return project;
     };
     const index = command.type === "createMistake" ? -1 : state.mistakes.findIndex(item => item.id === command.mistakeId);
@@ -489,10 +502,11 @@ export function applyChange(
     }
   } else if (command.type === "readNotification" || command.type === "unreadNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
-    permit(item.recipientId === actor.id);
+    permit(item.recipientId === actor.id && workScope(viewer, state.projects, state.tasks).canRead(item));
     item.read = command.type === "readNotification";
   } else if (command.type === "readAll") {
-    state.notifications.filter((n) => n.recipientId === actor.id).forEach((n) => { n.read = true; });
+    const { canRead } = workScope(viewer, state.projects, state.tasks);
+    state.notifications.filter(n => n.recipientId === actor.id && canRead(n)).forEach(n => { n.read = true; });
   } else if (command.type === "updateSettings") {
     const input = command.input;
     if (input.organization !== undefined || input.teamName !== undefined) permit(actor.role === "Administrator");
@@ -515,6 +529,6 @@ export function applyChange(
     postProjectComment(project, command.body, command.attachment ? [file(command.attachment)] : [], thread);
   }
   if (inactive.size && !("employeeId" in command)) checkNewAssignments(previous, state, inactive);
-  setViewer(state, actor);
+  setViewer(state, viewer);
   return state;
 }

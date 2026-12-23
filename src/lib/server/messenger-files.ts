@@ -63,7 +63,7 @@ export async function messageFile(request: NextRequest) {
     const cookie = messengerSession(request);
     const id = z.uuid().parse(request.nextUrl.searchParams.get("id"));
     return await transaction(async db => {
-      const viewer = await sessionViewer(db, cookie);
+      const viewer = await sessionViewer(db, cookie, "messages");
       const { rows: [file] } = await db.query(`
         SELECT f.name, f.image_type, f.contents FROM chat_files f
         JOIN chat_visible_messages m ON m.id = f.message_id

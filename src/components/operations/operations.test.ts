@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { csvFromRows, nextFriday, insideDateRange, isOverdue, prompts, visibleWork } from "./metrics";
+import { updateFeed } from "../work/update-data";
+import { boardRows } from "../boards/types";
+import { csvFromRows, nextFriday, insideDateRange, isOverdue, prompts, visibleWork, visibleNotifications } from "./metrics";
 import { simulateReply, workspaceReply } from "./assistant-logic";
 import { createSeed } from "../../lib/seed";
 import { applyCommand } from "../../lib/mock-api";
@@ -38,6 +40,40 @@ test("dashboard and assistant show only the employee’s own assignments", () =>
   assert.ok(employeeWork.tasks.every(task => task.assigneeId === joey.id));
   const overdueReply = simulateReply(prompts[1], workspace, joey, joey.role);
   assert.ok((overdueReply.taskIds ?? []).every(id => employeeWork.tasks.some(task => task.id === id)));
+});
+
+test("task and project grants control each board independently and respect disabled Discussions", () => {
+  const workspace = createSeed();
+  const member = workspace.employees.find(p => p.name === "Joey")!;
+  member.pageAccess = { work:true, projects:false, discussions:false };
+  const scope = visibleWork(workspace, member, member.role);
+  assert.equal(scope.tasks.length,workspace.tasks.length);
+  assert.equal(scope.projects.length,0);
+  assert.equal(visibleNotifications(workspace,member).length,1);
+  assert.equal(boardRows(workspace,member).projects.length,0);
+  const rows = boardRows(workspace,member,false,"tasks");
+  assert.ok(rows.projects.every(p => !p.editable));
+  assert.ok(rows.tasks.every(t => t.editable));
+  assert.ok(updateFeed(workspace, member, "tasks", "t2"));
+  assert.equal(updateFeed(workspace, member, "projects", "p1"),undefined);
+
+  member.pageAccess = { work:false, projects:true, discussions:false, dashboard:true };
+  assert.equal(visibleWork(workspace, member, member.role).tasks.length,0);
+  assert.equal(visibleNotifications(workspace,member).length,0);
+  assert.equal(boardRows(workspace,member).projects.filter(p=>p.editable).length,workspace.projects.length);
+  assert.equal(updateFeed(workspace, member, "tasks", "t1"),undefined);
+  assert.equal(simulateReply(prompts[2], workspace, member, member.role).proposal,undefined);
+  assert.equal(member.role,"Employee");
+});
+
+test("a standalone Discussions grant supports links without project-board access", () => {
+  const workspace = createSeed();
+  const member = workspace.employees.find(p => p.name === "Joey")!;
+  assert.equal(updateFeed(workspace,member,"projects","p2"),undefined);
+  member.pageAccess = { projects:false, discussions:true };
+  const feed = updateFeed(workspace,member,"projects","p2");
+  assert.equal(feed?.title,workspace.projects[1].name);
+  assert.equal(feed?.discussionLink,true);
 });
 
 test("management assignment previews preserve workspace state until the proposal is applied", () => {

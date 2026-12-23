@@ -1,10 +1,12 @@
 import {
-  CastleError, commandSchema, type BoardData, type BoardName,
+  CastleError, commandSchema, defaultBoards, type BoardData, type BoardName,
   type Command, type Employee, type Workspace,
 } from "./domain";
-import { applyChange, projectAccess, setViewer } from "./workspace-commands";
+import { applyChange, setViewer } from "./workspace-commands";
+import { visibleStandaloneBoards } from "./board-import";
 import { packList, readList } from "./workspace-lists";
-import { taskAccess } from "./task-access";
+import { canUseProject, commandActor, workScope } from "./work-access";
+import { hasPage, pageRole } from "./page-access";
 import { isActiveMember } from "./teams";
 
 export { acceptVerifiedInvitation } from "./workspace-commands";
@@ -17,27 +19,36 @@ function member(state: Workspace, viewerId: string) {
 }
 
 function visibility(state: Workspace, viewer: Employee) {
-  const management = viewer.role !== "Employee";
-  const projects = state.projects.filter(p => projectAccess(viewer, p) && (management || !p.archived));
-  const activeProjects = new Set(projects.filter(p => !p.archived).map(p => p.id));
-  const tasks = state.tasks.filter(t => (management || !t.archived) &&
-    taskAccess(t, viewer.role, viewer.id, activeProjects));
-  const activeTasks = new Set(tasks.filter(t => !t.archived).map(t => t.id));
-  const teammates = management
+  const access = workScope(viewer, state.projects, state.tasks);
+  const enabled = { tasks: hasPage(viewer, "work"), projects: hasPage(viewer, "projects") };
+  const management = {
+    tasks: enabled.tasks && pageRole(viewer, "work") !== "Employee",
+    projects: enabled.projects && pageRole(viewer, "projects") !== "Employee",
+  };
+  const projects = state.projects.filter(p => canUseProject(viewer, "projects", p) && (management.projects || !p.archived));
+  // A task or discussion can belong to a project outside this member's Projects
+  // page. Return the reference needed by the picker, never its board or history.
+  const projectList = state.projects.flatMap(project => {
+    const { id, name, ownerId, memberIds, targetDate, color } = project;
+    if (access.projectRows.has(id) || (project.archived && management.projects && canUseProject(viewer, "projects", project))) {
+      return [project];
+    }
+    if (!access.taskProjects.has(id) && !access.discussions.has(id)) return [];
+    return [{ id, name, description:"", ownerId, memberIds, targetDate, color }];
+  });
+  const tasks = state.tasks.filter(access.allowedTask);
+  const directory = hasPage(viewer, "team") || management.tasks || management.projects;
+  const teammates = directory
     ? new Set(state.employees.map(person => person.id))
-    : new Set([viewer.id, ...projects.flatMap(p => [p.ownerId, ...p.memberIds])]);
-  if (!management) {
+    : new Set([viewer.id, ...projectList.flatMap(p => [p.ownerId, ...p.memberIds])]);
+  if (!directory) {
     const owners = new Set(tasks.filter(t => t.projectId === null).map(t => t.standaloneOwnerId));
     for (const person of state.employees) {
       if (person.role !== "Employee" && owners.has(person.id)) teammates.add(person.id);
     }
   }
-  const active = { tasks: activeTasks, projects: activeProjects, teammates };
-  function canRead(item: { projectId?: string; taskId?: string }) {
-    return (!item.projectId || activeProjects.has(item.projectId)) &&
-      (!item.taskId || activeTasks.has(item.taskId));
-  }
-  return { projects, tasks, active, management, canRead };
+  const active = { tasks: access.taskRows, projects: access.projectRows, teammates };
+  return { projects, projectList, tasks, active, enabled, management, canRead:access.canRead, discussions:access.discussions };
 }
 
 type Scope = ReturnType<typeof visibility>;
@@ -62,6 +73,7 @@ function visibleValue(
 }
 
 function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData {
+  if (!scope.enabled[kind]) return defaultBoards()[kind];
   const rows = new Set(scope[kind].map(row => row.id));
   const columns = new Map(board.columns.filter(c => !c.builtin).map(c => [c.id, c.type]));
   const cells: BoardData["cells"] = {};
@@ -75,7 +87,7 @@ function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData
     }
   }
   return {
-    columns: board.columns, variants: board.variants, groups: board.groups, rules: scope.management ? board.rules : [],
+    columns: board.columns, variants: board.variants, groups: board.groups, rules: scope.management[kind] ? board.rules : [],
     cells, order: board.order.filter(id => rows.has(id)),
     membership: Object.fromEntries(Object.entries(board.membership).filter(([id]) => rows.has(id))),
   };
@@ -85,11 +97,13 @@ function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData
 export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
   const viewer = member(state, viewerId);
   const scope = visibility(state, viewer);
+  const standalone = visibleStandaloneBoards(state, viewer);
   const employees = state.employees.filter(p => scope.active.teammates.has(p.id)).map(person => {
     if (person.id === viewerId) return person;
     const profile = { ...person };
     delete profile.emailNotifications;
     delete profile.desktopNotifications;
+    if (viewer.role !== "Administrator") delete profile.pageAccess;
     return profile;
   });
   // Changes in team membership must not reveal unrelated accounts via old likes or read receipts.
@@ -103,15 +117,17 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
   const result: Workspace = {
     viewerId, employees, settings: { ...state.settings },
     invitations: viewer.role === "Administrator" ? state.invitations : [],
-    projects: scope.projects,
+    projects: scope.projectList,
     tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),
-    mistakes: state.mistakes.filter(m => scope.canRead(m) && (scope.management || m.memberId === viewerId)),
-    threads: state.threads.filter(scope.canRead).map(visibleFeedback),
+    mistakes: hasPage(viewer, "dashboard") ? state.mistakes.filter(m =>
+      scope.canRead(m) && (pageRole(viewer, "dashboard") !== "Employee" || m.memberId === viewerId)) : [],
+    threads: state.threads.filter(t => scope.discussions.has(t.projectId)).map(visibleFeedback),
     notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),
     // Workspace-wide deletion totals have no surviving project to scope them to.
     activity: state.activity.filter(entry => entry.projectId || entry.taskId
       ? scope.canRead(entry) : viewer.role === "Administrator" || entry.actorId === viewer.id),
     boards: {
+      ...(standalone?.length ? { standalone } : {}),
       projects: scopedBoard("projects", state.boards.projects, scope),
       tasks: scopedBoard("tasks", state.boards.tasks, scope),
     },
@@ -152,6 +168,8 @@ export function applyWorkspaceCommand(state: Workspace, viewerId: string, value:
   const command = parsed.data;
   if ("demoActorId" in command) throw new CastleError("An API command cannot select its acting user.", "INVALID_ACTOR");
   if ("demoFiles" in command) throw new CastleError("Upload files with your update.", "DEMO_ONLY");
+  // Reject disabled pages before looking up column IDs, values or linked rows.
+  commandActor(viewer, command);
   if (command.type === "acceptInvitation") {
     throw new CastleError("Use the invitation link to join this workspace.", "INVITATION_TOKEN_REQUIRED", 403);
   }

@@ -6,6 +6,7 @@ import { SignOutButton } from "../sign-out-button";
 import { BellRing, Building2, Cable, Check, GitFork, PanelsTopLeft, UserRound } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { teamLabel } from "@/lib/teams";
 import { useCastle } from "@/components/castle-context";
 import { PageHeading, SectionTitle } from "./presentation";
 
@@ -26,7 +27,7 @@ function Profile() {
   return <section className="ops-card"><SectionTitle icon={UserRound} title="Profile details" detail="Your name and contact information within Castle."/>
     <form noValidate onSubmit={save} className="ops-settings-form"><label>Display name<input autoComplete="name" {...register("displayName")} aria-invalid={!!errors.displayName} aria-describedby={errors.displayName ? "ops-name-error" : undefined}/>{errors.displayName && <small id="ops-name-error" className="ops-error" role="alert">{errors.displayName.message}</small>}</label>
     <label>Email address<input type="email" autoComplete="email" readOnly={localAuth} {...register("email")} aria-invalid={!!errors.email} aria-describedby={errors.email ? "ops-email-error" : undefined}/>{errors.email && <small id="ops-email-error" className="ops-error" role="alert">{errors.email.message}</small>}</label>
-    <dl className="ops-record"><div><dt>Role</dt><dd>{employee.role}</dd></div><div><dt>Team</dt><dd>{employee.team}</dd></div></dl>
+    <dl className="ops-record"><div><dt>Role</dt><dd>{employee.role}</dd></div><div><dt>Team</dt><dd>{teamLabel(employee.team)}</dd></div></dl>
     <button className="ops-btn ops-primary" disabled={!isDirty || isSubmitting}><Check size={15}/>{isSubmitting ? "Saving…" : "Save profile"}</button></form></section>;
 }
 

@@ -1,5 +1,7 @@
 import type { Employee, Task, Workspace } from "@/lib/domain";
-import { accessibleProjects, visibleTasks } from "../work/work-logic";
+import { fullPage, hasPage } from "@/lib/page-access";
+import { workScope } from "@/lib/work-access";
+import { accessibleProjects, memberTasks } from "../work/work-logic";
 
 export const prompts = [
   "Summarize this week’s progress",
@@ -36,8 +38,9 @@ export function isOverdue(task: Pick<Task, "dueDate" | "status">, today = dateKe
 
 export function visibleWork(workspace: Workspace, employee: Employee, role: Employee["role"]) {
   return {
-    tasks: visibleTasks(workspace.tasks, workspace.projects, role, employee.id),
-    projects: accessibleProjects(workspace.projects, role, employee.id),
+    tasks: memberTasks(workspace.tasks, workspace.projects, employee),
+    projects: hasPage(employee,"projects")
+      ? accessibleProjects(workspace.projects, fullPage(employee,"projects") ? "Administrator" : role, employee.id) : [],
   };
 }
 
@@ -53,12 +56,8 @@ export function progressByProject(tasks: Task[]) {
 }
 
 export function visibleNotifications(workspace: Workspace, employee: Employee) {
-  const { tasks, projects } = visibleWork(workspace, employee, employee.role);
-  const taskIds = new Set(tasks.map(t => t.id));
-  const projectIds = new Set(projects.map(p => p.id));
-  return workspace.notifications.filter(item => item.recipientId === employee.id &&
-    (!item.taskId || taskIds.has(item.taskId)) && (!item.projectId || projectIds.has(item.projectId))
-  );
+  const { canRead } = workScope(employee, workspace.projects, workspace.tasks);
+  return workspace.notifications.filter(item => item.recipientId === employee.id && canRead(item));
 }
 
 export function csvFromRows(rows: string[][]) {

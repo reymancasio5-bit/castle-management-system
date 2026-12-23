@@ -2,15 +2,16 @@
 
 import { createContext, useContext } from "react";
 import type { Command, Employee, Role, Workspace } from "@/lib/domain";
-import { canAccessOnboarding } from "@/lib/teams";
+import { hasPage, type PageId } from "@/lib/page-access";
 
-export type Screen = "dashboard" | "projects" | "work" | "team" | "messages" | "discussions" | "assistant" | "reports" | "settings" | "access" | "onboarding";
+export type Screen = PageId | "settings" | "access";
 
-export function canOpenScreen(screen: Screen, role: Role, team = "") {
-  if (screen === "onboarding") return canAccessOnboarding({ role, team });
-  if (screen === "access") return role === "Administrator";
-  if (screen === "reports" || screen === "team") return role !== "Employee";
-  return true;
+export function canOpenScreen(screen: Screen, employee: Employee, localAuth: boolean, mode: "demo" | "api") {
+  if (screen === "settings") return true;
+  if (screen === "access") return employee.role === "Administrator";
+  if (screen === "messages" && !localAuth) return false;
+  if (screen === "onboarding" && !localAuth && mode !== "demo") return false;
+  return hasPage(employee, screen);
 }
 
 export interface CastleContextValue {

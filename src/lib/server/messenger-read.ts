@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { CastleError } from "../domain";
 import { pageSize, type ChatCommand, type ChatMessage, type ChatPage, type ChatSync } from "../messenger";
 import { incomingCall } from "./calls";
-import { activeEmployeeSql } from "./auth";
+import { messagingEmployeeSql } from "./auth";
 
 export const missingChat = () => new CastleError("This conversation is unavailable.", "NOT_FOUND", 404);
 
@@ -71,7 +71,7 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
         CASE WHEN e.id = $1 THEN now() ELSE p.seen_at END AS "lastActive"
       FROM accounts a JOIN employees e ON e.id = a.employee_id
       LEFT JOIN chat_presence p ON p.employee_id = e.id
-      WHERE ${activeEmployeeSql}
+      WHERE ${messagingEmployeeSql}
     ), chats AS (
       SELECT c.id, c.name, me.pinned, me.muted, me.archived, me.hidden,
         c.id::text || ':' || c.version::text || ':' || me.personal_version::text AS version,
@@ -86,10 +86,10 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
       FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
       LEFT JOIN chat_meeting_status live ON live.conversation_id = c.id AND live.state IN ('ringing', 'active')
       CROSS JOIN LATERAL (
-        SELECT array_agg(e.id ORDER BY e.id) FILTER (WHERE ${activeEmployeeSql}) AS "memberIds",
-          json_object_agg(e.id, m.read_through::text) FILTER (WHERE ${activeEmployeeSql}) AS "readThrough",
-          COALESCE(array_agg(e.id) FILTER (WHERE ${activeEmployeeSql} AND m.typing_until > now() AND e.id <> $1), '{}') AS typing,
-          max(e.data->>'name') FILTER (WHERE NOT (${activeEmployeeSql})) AS unavailable_name
+        SELECT array_agg(e.id ORDER BY e.id) FILTER (WHERE ${messagingEmployeeSql}) AS "memberIds",
+          json_object_agg(e.id, m.read_through::text) FILTER (WHERE ${messagingEmployeeSql}) AS "readThrough",
+          COALESCE(array_agg(e.id) FILTER (WHERE ${messagingEmployeeSql} AND m.typing_until > now() AND e.id <> $1), '{}') AS typing,
+          max(e.data->>'name') FILTER (WHERE NOT (${messagingEmployeeSql})) AS unavailable_name
         FROM chat_members m JOIN employees e ON e.id = m.employee_id WHERE m.conversation_id = c.id
       ) roster
       LEFT JOIN LATERAL (

@@ -85,6 +85,86 @@
 .confirm button:disabled { opacity: .5; }
 .confirm button:not(:disabled):hover { filter: brightness(.92); }
 .retry { text-decoration: underline; }
+.dialog.pageDialog {
+  --page-accent: #14715b;
+  --page-padding: clamp(16px, 3.5vw, 26px);
+  width: min(630px, calc(100vw - 24px));
+  max-height: 92dvh;
+  padding: var(--page-padding) var(--page-padding) 0;
+  overscroll-behavior: contain;
+}
+:global(html[data-theme="dark"]) .dialog.pageDialog { --page-accent: #79dec2; }
+.pageDialog .person { padding-bottom: 13px; }
+.pageDialog .confirm { padding-top: 12px; gap: 10px; }
+.pages {
+  display: grid;
+  gap: 11px;
+  font-size: .88rem;
+  line-height: 1.45;
+}
+.pages small { font-size: .79rem; }
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 12px;
+  justify-content: space-between;
+}
+.summary button, .permission button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  color: var(--page-accent);
+  border-radius: 7px;
+  font-size: .82rem;
+  font-weight: 550;
+}
+.summary button:enabled:hover, .permission button:enabled:hover { background: var(--active); }
+.pages fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 7px;
+  border: 0;
+  padding: 0;
+}
+.permission {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  padding-right: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.permission label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  padding: 8px 0 8px 11px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.permission input { width: 17px; height: 17px; flex-shrink: 0; accent-color: #18745c; cursor: pointer; }
+.permission small { font-size: .74rem; font-weight: 450; }
+.permission[data-allowed=true] { background: color-mix(in srgb, var(--page-accent) 5%, transparent); }
+.permission[data-allowed=true] small { color: var(--page-accent); }
+.permission:is(:hover,:focus-within) { border-color: var(--page-accent); }
+.pageDialog footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--page-padding));
+  padding: 13px var(--page-padding);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 510px) {
+  .pages fieldset { grid-template-columns: minmax(0,1fr); }
+  .pageDialog footer button { padding-inline: 10px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .dialog button { transition: background-color .16s ease, opacity .16s ease; }
   .options, .confirm { animation: reveal .16s ease-out; }

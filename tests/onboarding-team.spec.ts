@@ -3,7 +3,7 @@ import { selectDemoRole } from "./profile-menu";
 
 test("team assignment grants access without promoting employees and revocation blocks deep links", async ({ page }, info) => {
   await page.goto("/#castle/access");
-  const crm = page.getByRole("navigation").getByRole("button", { name: "Listing onboarding" });
+  const crm = page.getByRole("navigation").getByRole("button", { name: "Onboarding Team" });
   const picker = page.getByLabel("Team for Joey", { exact:true });
   const save = page.getByRole("button", { name:"Save team for Joey" });
   await picker.selectOption("Listing Onboarding Team");

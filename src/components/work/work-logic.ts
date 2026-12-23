@@ -1,4 +1,6 @@
 import type { Task, Project, Employee } from "@/lib/domain";
+import { hasPage, pageRole } from "@/lib/page-access";
+import { canUseProject } from "@/lib/work-access";
 import { taskAccess } from "@/lib/task-access";
 import { localDay } from "@/lib/local-day";
 
@@ -32,6 +34,20 @@ export function accessibleProjects(projects: Project[], role: Role, personId: st
   projects = projects.filter(project => !project.archived);
   if (role === "Administrator") return projects;
   return projects.filter(project => project.ownerId === personId || project.memberIds.includes(personId));
+}
+
+// Project membership can be used in a task form or discussion without granting
+// the ability to open and manage the Projects page.
+export function projectAccess(project: Project, viewer: Employee, page: "projects" | "discussions") {
+  return !project.archived && canUseProject(viewer, page, project);
+}
+
+export function canDiscuss(project: Project, viewer: Employee) {
+  return projectAccess(project, viewer, "discussions");
+}
+
+export function memberTasks(tasks: Task[], projects: Project[], viewer: Employee) {
+  return hasPage(viewer, "work") ? visibleTasks(tasks, projects, pageRole(viewer, "work"), viewer.id) : [];
 }
 
 export const noProjectLabel = "No project";

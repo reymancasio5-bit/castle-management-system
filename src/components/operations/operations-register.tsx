@@ -1,5 +1,7 @@
 "use client";
 
+import { hasPage, pageRole } from "@/lib/page-access";
+
 import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import {
@@ -24,8 +26,12 @@ const pageSize = 18;
 const initialFilters = { search: "", member: "", status: "" };
 
 export function OperationsRegister({ tasks, projects }: { tasks: Task[]; projects: Project[] }) {
-  const { employee, workspace, role } = useCastle();
-  const [quality, setQuality] = useState(false);
+  const { employee, workspace } = useCastle();
+  const canWork = hasPage(employee, "work");
+  const canProjects = hasPage(employee, "projects");
+  const [showMistakes, setQuality] = useState(false);
+  const quality = canProjects && (showMistakes || !canWork);
+  const role = pageRole(employee, quality ? "dashboard" : "work");
   const [filters, setFilters] = useState(initialFilters);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<{ id?: string }>();
@@ -77,10 +83,10 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
         <h2>Property operations</h2>
         <p>{plural(tasks.length, "task")} <span>·</span> {tasks.filter(t => t.status !== "Done").length} open <span>·</span> {plural(mistakes.length, "mistake")}</p>
       </div>
-      <LiquidSwitch className={`ops-segment ${styles.views}`} aria-label="Operations views">
+      {canWork && canProjects && <LiquidSwitch className={`ops-segment ${styles.views}`} aria-label="Operations views">
         <button aria-pressed={!quality} onClick={() => switchView(false)}><Icon icon={faListCheck}/>Task Register</button>
         <button aria-pressed={quality} onClick={() => switchView(true)}><Icon icon={faShieldHalved}/>Mistake Board</button>
-      </LiquidSwitch>
+      </LiquidSwitch>}
       {(!quality || projects.length > 0) && <button className="ops-btn ops-primary" onClick={() => setEditing({})}><Icon icon={faPlus}/>{quality ? "Log mistake" : "Add task"}</button>}
     </header>
     <div className={styles.filters}>
@@ -113,7 +119,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
         projects={names} pager={pager} member={selectedMember} onMember={member => filter({ member })}
         onEdit={id => setEditing({ id })} filtering={filtering}/>}
     {editing && quality && (!editing.id || editedMistake) && <MistakeForm mistake={editedMistake} onClose={() => setEditing(undefined)}/>}
-    {editing && !quality && (!editing.id || editedTask) && <TaskForm task={editedTask} onClose={() => setEditing(undefined)}/>}
+    {canWork && editing && !quality && (!editing.id || editedTask) && <TaskForm task={editedTask} onClose={() => setEditing(undefined)}/>}
   </section>;
 }
 

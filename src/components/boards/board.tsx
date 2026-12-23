@@ -1,8 +1,10 @@
 "use client";
 
+import { pageRole, hasPage } from "@/lib/page-access";
+
 import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
-import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faTrash, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faTrash, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
 import { projectTaskIds } from "@/lib/delete-rows";
 import { isActiveMember } from "@/lib/teams";
@@ -10,13 +12,12 @@ import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
 import { useWorkMutation } from "../work/mutations";
 import { TaskForm } from "../work/task-form";
-import { noProjectLabel, taskStatuses, taskPriorities } from "../work/work-logic";
+import { canDiscuss, noProjectLabel, taskStatuses, taskPriorities } from "../work/work-logic";
 import { AlternateViews } from "./alternate-views";
 import { ColumnCenter,columnTitle,columnOptions } from "./column-center";
 import { displayCustom } from "./column-values";
 import { Filters } from "./filters";
 import { ColumnSettings,ItemForm,Rules } from "./forms";
-import { ImportCsv } from "./import-csv";
 import { selectRows } from "./query";
 import { RowConfirmation, type RowAction } from "./row-confirmation";
 import { BoardTable } from "./table";
@@ -25,7 +26,7 @@ import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type
 import { Menu,Modal,NamePrompt } from "./ui";
 import "./board.css";
 
-type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"moveGroup"|"import"|"renameView"|"subtask"|"formula"|"edit";
+type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"moveGroup"|"renameView"|"subtask"|"formula"|"edit";
 type Preferences={views:SavedView[];main:ViewSettings};
 function readPreferences(key:string):Preferences {
   try {
@@ -36,15 +37,23 @@ function readPreferences(key:string):Preferences {
 }
 
 export function Board({kind}:{kind:BoardKind}) {
-  const {workspace,employee,mode,role,openProject,openTask,navigate,notify}=useCastle();
+  const {workspace,employee,mode,openProject,openTask,navigate,notify}=useCastle();
+  const role=pageRole(employee, kind==="tasks" ? "work" : "projects");
   const {run,pending,error}=useWorkMutation(true);
   const board=workspace.boards[kind];
   const {columns}=board;
   const tasks=kind==="tasks", item=tasks?"task":"project", title=tasks?(role==="Employee"?"My work":"Tasks"):"Projects";
-  const allRows=boardRows(workspace,employee);
+  const allRows=boardRows(workspace,employee,false,kind);
   const all=allRows[kind],related=tasks?allRows.projects:allRows.tasks;
   const canCreate=tasks || role!=="Employee";
-  const open=tasks?openTask:openProject;
+  function open(id:string) {
+    if (tasks) return openTask(id);
+    const target = all.find(r=>r.id===id)?.project;
+    if (!target) return;
+    if (canDiscuss(target, employee)) return openProject(id);
+    setProject(target);
+    setPanel("edit");
+  }
   const [panel,setPanel]=useState<Panel>();
   const [defaults,setDefaults]=useState<Record<string,string>>({});
   const [project,setProject]=useState<Project>();
@@ -222,7 +231,7 @@ export function Board({kind}:{kind:BoardKind}) {
   }
   const savedViewButton=<button onClick={()=>setPanel("view")}>Save as new view</button>;
   const addGroup=()=>setPanel("group");
-  const archived=panel==="archive"?boardRows(workspace,employee,true)[kind]:[];
+  const archived=panel==="archive"?boardRows(workspace,employee,true,kind)[kind]:[];
   return <section className="bd-root bd-theme">
     <header className="bd-heading">
       <h1>{title}</h1>
@@ -230,13 +239,12 @@ export function Board({kind}:{kind:BoardKind}) {
         <button onClick={()=>{dismiss();change(emptySettings);}}>Reset current view</button>
         <button onClick={()=>{dismiss();download();}}><Icon icon={faFileArrowDown}/>Export CSV</button>
         {role!=="Employee" && <>
-          <button onClick={()=>{dismiss();setPanel("import");}}><Icon icon={faFileArrowUp}/>Import CSV</button>
           <button onClick={()=>{dismiss();setPanel("archive");}}><Icon icon={faBoxArchive}/>Archived {kind}</button>
         </>}
       </>}</Menu>
       <div className="bd-right">
         {role!=="Employee" && <button className="bd-tool" onClick={()=>setPanel("rules")}><Icon icon={faRobot}/>Automate{board.rules.length?" / "+board.rules.length:""}</button>}
-        {role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
+        {employee.role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
         <button className="bd-tool" title="Copy board link" aria-label="Copy board link" onClick={async()=>{
           try{await navigator.clipboard.writeText(location.href);notify("Board link copied");}catch{notify("Copy the board address from your browser.");}
         }}><Icon icon={faLink}/></button>
@@ -260,7 +268,6 @@ export function Board({kind}:{kind:BoardKind}) {
         <Menu compact icon={faAngleDown} label="New options">{dismiss=><>
           <button onClick={()=>{dismiss();create();}}>New {item}</button>
           <button onClick={()=>{dismiss();addGroup();}}>New group</button>
-          {role!=="Employee" && <button onClick={()=>{dismiss();setPanel("import");}}>Import CSV</button>}
         </>}</Menu>
       </div>}
       <label className="bd-search"><Icon icon={faMagnifyingGlass}/><input placeholder="Search" aria-label={"Search "+kind} value={settings.search} onChange={e=>change({search:e.target.value})}/></label>
@@ -318,9 +325,8 @@ export function Board({kind}:{kind:BoardKind}) {
     {panel==="columns" && <ColumnCenter columns={columns} onTemplate={c=>void insert([c.type],c)} onAdd={insert} onClose={close}/>}
     {panel==="formula" && formula && <ColumnSettings column={formula} onClose={close} onSave={async c=>{if(await saveColumns(columns.map(old=>old.id===c.id?c:old)))close();}}/>}
     {(panel==="new"||panel==="edit") && <ItemForm kind={kind} defaults={panel==="edit"?{}:defaults} project={panel==="edit"?project:undefined} onClose={close}/>}
-    {panel==="subtask" && <TaskForm projectId={defaults.project} onClose={close}/>}
+    {panel==="subtask" && hasPage(employee,"work") && <TaskForm projectId={defaults.project} onClose={close}/>}
     {panel==="rules" && <Rules kind={kind} onClose={close}/>}
-    {panel==="import" && <ImportCsv kind={kind} projectFilter={settings.project} onClose={close}/>}
     {(panel==="view"||panel==="renameView") && <NamePrompt title={panel==="view"?"Save as new view":"Rename view"} label="View name" initial={panel==="renameView"?current?.name:""} onClose={close} onSave={saveView}/>}
     {(panel==="group"||panel==="moveGroup") && <NamePrompt title={panel==="moveGroup"?"Move to new group":"New group"} label="Group name" submit={panel==="moveGroup"?"Create and move":"Add group"} onClose={close} onSave={async name=>{
       const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};

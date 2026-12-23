@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState } from "react";
 import { Ban, Check, CheckCheck, Edit3, FileText, ListChecks, Play, RotateCcw, Send, X } from "lucide-react";
 import { useCastle } from "../castle-context";
@@ -13,7 +15,8 @@ import s from "./updates.module.css";
 export type TaskSection = "Task details" | "Submissions";
 
 function useTaskAccess(task: Task) {
-  const { workspace, role, employee } = useCastle();
+  const { workspace, employee } = useCastle();
+  const role = pageRole(employee, "work");
   const project = workspace.projects.find(p => p.id === task.projectId);
   const manages = role !== "Employee" && (task.projectId === null
     ? standaloneTaskAccess(task, role, employee.id)
@@ -56,7 +59,8 @@ export function TaskActions({task, onSection, onEdit, onMove, pending}: {
 export function TaskInfo({task, section, onClose}: {
   task: Task; section?: TaskSection; onClose: () => void;
 }) {
-  const { workspace, role, employee, mode } = useCastle();
+  const { workspace, employee, mode } = useCastle();
+  const role = pageRole(employee, "work");
   const { project, editable, reviewing } = useTaskAccess(task);
   const { run, pending, error } = useWorkMutation();
   const [note, setNote] = useState("");

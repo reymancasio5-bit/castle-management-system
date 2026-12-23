@@ -6,7 +6,7 @@ import { z } from "zod";
 import { callRequest, type CallInfo, type CallRequest, type CallSetup, type CallSync, type MeetingSync } from "../calls";
 import { CastleError } from "../domain";
 import { headers, mutationBody } from "../gateway";
-import { activeEmployeeSql, sessionViewer } from "./auth";
+import { messagingEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { checkAvailable, enterMeeting, meetingCommand } from "./meetings";
 import { messengerSession } from "./messenger-files";
@@ -63,7 +63,7 @@ export async function incomingCall(db: PoolClient, viewerId: string): Promise<Ca
     FROM chat_calls c JOIN chat_conversations d ON d.id = c.conversation_id AND d.kind = 'direct'
       JOIN employees e ON e.id = c.caller_id
     WHERE c.callee_id = $1 AND c.state = 'ringing' AND c.offer IS NOT NULL AND c.expires_at > now()
-      AND ${activeEmployeeSql}
+      AND ${messagingEmployeeSql}
     UNION ALL
     SELECT jsonb_set(s.info, '{expiresAt}', to_jsonb(s.ring_until)), s.ring_until, 2
     FROM chat_meeting_status s JOIN chat_members me ON me.conversation_id = s.conversation_id
@@ -84,7 +84,7 @@ async function start(db: PoolClient, viewerId: string, input: Extract<CallReques
     SELECT e.id, e.data->>'name' AS name, e.data->>'initials' AS initials, e.data->>'color' AS color
     FROM chat_conversations d JOIN chat_members m ON m.conversation_id = d.id
       JOIN accounts a ON a.employee_id = m.employee_id JOIN employees e ON e.id = a.employee_id
-    WHERE d.id = $1 AND d.kind = 'direct' AND ${activeEmployeeSql}
+    WHERE d.id = $1 AND d.kind = 'direct' AND ${messagingEmployeeSql}
       AND EXISTS (SELECT 1 FROM chat_members WHERE conversation_id = d.id AND employee_id = $2)
     ORDER BY a.employee_id FOR SHARE OF e FOR UPDATE OF a`, [input.conversationId, viewerId]);
   const peer = rows.find(member => member.id !== viewerId);
@@ -121,7 +121,7 @@ async function execute(db: PoolClient, viewerId: string, input: CallRequest): Pr
     FROM chat_calls c JOIN chat_conversations d ON d.id = c.conversation_id AND d.kind = 'direct'
       JOIN employees e ON e.id = CASE WHEN c.caller_id = $2 THEN c.callee_id ELSE c.caller_id END
     WHERE c.id = $1 AND $2 IN (c.caller_id, c.callee_id) AND c.expires_at > now()
-      AND (c.state = 'ended' OR ${activeEmployeeSql})
+      AND (c.state = 'ended' OR ${messagingEmployeeSql})
     FOR UPDATE OF c`, [input.id, viewerId, needDescription, received]);
   if (!row) throw new CastleError("This call has expired.", "CALL_EXPIRED", 404);
   const caller = row.caller_id === viewerId;
@@ -173,7 +173,7 @@ export async function calls(request: NextRequest) {
   try {
     const cookie = messengerSession(request);
     const input = callRequest.parse(await mutationBody(request));
-    const result = await transaction(async db => execute(db, await sessionViewer(db, cookie), input));
+    const result = await transaction(async db => execute(db, await sessionViewer(db, cookie, "messages"), input));
     return NextResponse.json(result, { headers });
   } catch (error) { return databaseFailure(error); }
 }

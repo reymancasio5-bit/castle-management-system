@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Check, Copy, Mail, Search, Send, UserPlus, ShieldCheck, History, UsersRound, UserRoundMinus } from "lucide-react";
+import { Copy, Mail, Search, Send, UserPlus, ShieldCheck, History, UsersRound, UserRoundMinus, ListChecks } from "lucide-react";
 import { invitationLink } from "@/lib/api";
 import type { Employee, Workspace } from "@/lib/domain";
-import { isActiveMember, canAccessOnboarding, canonicalTeam, defaultMemberTeam, ONBOARDING_TEAM, UNASSIGNED_TEAM } from "@/lib/teams";
+import { hasPage, pageIds } from "@/lib/page-access";
+import { isActiveMember, canAccessOnboarding, canonicalTeam, defaultMemberTeam, teamLabel, ONBOARDING_TEAM, UNASSIGNED_TEAM } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
 import { Empty, PageHeading, SectionTitle } from "./presentation";
@@ -15,7 +16,7 @@ import { AccessHistory } from "./access-history";
 import styles from "./access.module.css";
 
 const accessSummary = {
-  Employee: "Overview, My Work, assigned projects, notifications, discussions, assistant and settings.",
+  Employee: "Overview, My Work, assigned projects, Board, notifications, discussions, assistant and settings.",
   Manager: "Employee tools plus team workload, project task reviews and performance reports for assigned projects.",
 };
 
@@ -28,13 +29,13 @@ function teamChoices(workspace: Workspace) {
 }
 
 export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: string[] }) {
-  const { role, workspace, mutate } = useCastle();
+  const { employee, workspace, mutate } = useCastle();
   const current = canonicalTeam(person.team);
   const [team, setTeam] = useState(current);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  if (role !== "Administrator" || !isActiveMember(person)) return null;
-  const granted = canAccessOnboarding({ role: person.role, team });
+  if (employee.role !== "Administrator" || !isActiveMember(person)) return null;
+  const granted = canAccessOnboarding({ ...person, team });
   const changesAccess = granted !== canAccessOnboarding(person);
 
   async function save(event: FormEvent) {
@@ -55,14 +56,17 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
         setTeam(event.target.value);
         setError("");
       }}>
-        {(teams ?? teamChoices(workspace)).map(name => <option key={name}>{name}</option>)}
+        {(teams ?? teamChoices(workspace)).map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
       </select>
       <button className={teams ? "ops-btn" + (current !== team ? " ops-primary" : "") : "cw-btn cw-primary"}
         aria-label={`Save team for ${person.name}`} disabled={saving || current === team}>
         {saving ? "Saving…" : "Save"}
       </button>
     </div>
-    {changesAccess && <small role="status">Saving {granted ? "grants" : "removes"} access to Listing onboarding.</small>}
+    {changesAccess && <small role="status">Saving {granted ? "grants" : "removes"} access to Onboarding Team.</small>}
+    {team !== current && person.pageAccess?.onboarding !== undefined && <small role="status">
+      The Onboarding Team page will stay {granted ? "available" : "blocked"} by this user’s page settings.
+    </small>}
     {error && <small className={styles.error} role="alert">{error}</small>}
   </form>;
 }
@@ -71,8 +75,8 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
   const { workspace, employee } = useCastle();
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
-  const [selected, setSelected] = useState<string>();
-  const selectedPerson = people.find(p => p.id === selected);
+  const [selected, setSelected] = useState<{id: string; pages?: boolean}>();
+  const selectedPerson = people.find(p => p.id === selected?.id);
   const teams = teamChoices(workspace);
   const query = search.trim().toLowerCase();
   const members = people.filter(person =>
@@ -87,14 +91,14 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
       </label>
       <select aria-label="Filter by team" value={team} onChange={event => setTeam(event.target.value)}>
         <option value="">All teams</option>
-        {teams.map(name => <option key={name}>{name}</option>)}
+        {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
       </select>
       <small role="status">{members.length} of {people.length} {people.length === 1 ? "user" : "users"}</small>
     </div>
     <div className={styles.directory}>
       {members.length ? <>
         <div className={styles.columns} aria-hidden>
-          <span>User</span><span>Role</span><span>Team</span><span>Access</span>
+          <span>User</span><span>{inactive ? "Role" : "Role and pages"}</span><span>Team</span><span>Access</span>
         </div>
         <ul className={styles.members}>
           {members.map(person => <li key={person.id}>
@@ -107,19 +111,24 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
             </div>
             <div className={styles.role}>
               <span>{person.role}</span>
-              {canAccessOnboarding(person) && <small className={styles.badge}><Check size={13} aria-hidden />Listing onboarding</small>}
+              {!inactive && (person.role === "Administrator" ? <small>All pages</small> :
+                <button className={styles.pages} aria-label={"Page access for " + person.name} aria-haspopup="dialog"
+                  onClick={() => setSelected({id:person.id, pages:true})}>
+                  <ListChecks size={15} aria-hidden />Page access
+                  <span>{pageIds.filter(id => hasPage(person, id)).length}/{pageIds.length}</span>
+                </button>)}
             </div>
-            {inactive ? <span className={styles.oldTeam}>{person.team}</span> :
+            {inactive ? <span className={styles.oldTeam}>{teamLabel(person.team)}</span> :
               <MemberTeamEditor key={person.team} person={person} teams={teams} />}
             {person.role === "Administrator" ? <small className={styles.protected} title="Administrator access is protected">
               <ShieldCheck size={16} aria-hidden />Protected</small> :
-              <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected(person.id)}>Manage</button>}
+              <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected({id:person.id})}>Manage</button>}
           </li>)}
         </ul>
       </> : <Empty>{!people.length && inactive ? "No deactivated users. Accounts you pause will appear here." : "No users match these filters."}</Empty>}
     </div>
     {selectedPerson && <MemberDialog key={selectedPerson.id + ":" + selectedPerson.accessRevision}
-      person={selectedPerson} onClose={() => setSelected(undefined)} />}
+      person={selectedPerson} startOnPages={selected?.pages} onClose={() => setSelected(undefined)} />}
   </section>;
 }
 
@@ -141,7 +150,7 @@ export function AccessScreen({ section }: { section?: string }) {
   return <div className={"ops-page " + styles.page}>
     <PageHeading label="Administration" title="User access" action={
       <button className="ops-btn ops-primary" onClick={invite}><UserPlus size={17} aria-hidden />Invite a user</button>
-    }>Manage roles, teams and access to {workspace.settings.organization}.</PageHeading>
+    }>Manage roles, teams and page access for {workspace.settings.organization}.</PageHeading>
     <div className={styles.tabs} role="group" aria-label="User access sections">
       {tabs.map(({ key, label, icon: Icon, count }) => <a key={key} href={"#castle/access" + (key ? "/" + key : "")}
         aria-current={current === key ? "page" : undefined}>
@@ -214,9 +223,9 @@ function Invitations() {
           <label>Access type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
           <p className={styles.hint}>{accessSummary[role]}</p>
           <label>Team<select name="team" value={team} onChange={event => setTeam(event.target.value)}>
-            {teams.map(name => <option key={name}>{name}</option>)}
+            {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
           </select></label>
-          {team === ONBOARDING_TEAM && <p className={styles.hint} role="status">This team grants access to Listing onboarding.</p>}
+          {team === ONBOARDING_TEAM && <p className={styles.hint} role="status">This team grants access to the Onboarding Team page.</p>}
           <label>Initial project<select name="project"><option value="">Assign later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
           {localAuth && <p className="ops-muted text-sm">After creating the invitation, copy its link and send it privately to the recipient. Castle doesn’t send an email.</p>}
@@ -232,7 +241,7 @@ function Invitations() {
         {!pending.length && !accepted && <Empty>No pending invitations.</Empty>}
         {pending.map(i => <article key={i.id} className="invite-row">
           <strong>{i.name}</strong><span>{i.email}</span>
-          <small>{i.role} · {i.team ?? defaultTeam} · {i.status} · {prettyDate(i.createdAt)}</small>
+          <small>{i.role} · {teamLabel(i.team ?? defaultTeam)} · {i.status} · {prettyDate(i.createdAt)}</small>
           {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open demo invitation</a>}
             {localAuth && <button className="ops-inline" disabled={busy} onClick={() => void copyLink(i.id)}><Copy size={15} aria-hidden/>Copy invitation link</button>}
             <button className="ops-inline" disabled={busy} onClick={() => void revoke(i.id)}>Revoke</button></div>}
@@ -267,7 +276,7 @@ export function InvitationLanding({ invitationId }: { invitationId: string }) {
       <h1>Join {workspace.settings.organization}</h1>
       <p>{invite.name}, you’ve been invited as {invite.role === "Employee" ? "an employee" : "a manager"} using <strong>{invite.email}</strong>.</p>
       <p>{accessSummary[invite.role]}</p>
-      {invite.team && invite.team !== UNASSIGNED_TEAM && <p>Your team will be <strong>{invite.team}</strong>.</p>}
+      {invite.team && invite.team !== UNASSIGNED_TEAM && <p>Your team will be <strong>{teamLabel(invite.team)}</strong>.</p>}
       {mode === "demo" && <small>Local demo · This tab will open your invited workspace.</small>}
       <button className="ops-btn ops-primary" disabled={busy} onClick={() => void accept()}>Accept invitation</button>
     </> : <><h1>Invitation unavailable</h1><p>{invite ? `This invitation has been ${invite.status.toLowerCase()}.` : "Ask your administrator for a new invitation. Demo invitations open only in the browser where they were created."}</p></>}

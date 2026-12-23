@@ -1,6 +1,7 @@
 import type { BoardColumn, BoardData, Employee, Project, Task, Workspace } from "@/lib/domain";
+import { hasPage, pageRole } from "@/lib/page-access";
 import { taskAccess } from "@/lib/task-access";
-import { accessibleProjects, visibleTasks } from "../work/work-logic";
+import { accessibleProjects, memberTasks } from "../work/work-logic";
 
 export type { BoardColumn, BoardData };
 export type BoardKind = "tasks" | "projects";
@@ -42,25 +43,29 @@ function arrange(rows: BoardRow[], board: BoardData) {
   return rows.sort((a,b)=>(positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity));
 }
 
-export function boardRows(workspace:Workspace, employee:Employee, archived=false) {
-  const { role, id } = employee;
-  const projects=accessibleProjects(workspace.projects,role,id);
+export function boardRows(workspace:Workspace, employee:Employee, archived=false, kind:BoardKind="projects") {
+  const { id } = employee;
+  const workRole = pageRole(employee,"work");
+  const projectRole = pageRole(employee,"projects");
+  const projectPage = hasPage(employee,"projects");
+  const projects = kind === "tasks" || projectPage
+    ? accessibleProjects(workspace.projects,kind === "tasks" ? workRole : projectRole,id) : [];
   const activeProjects=new Set(projects.map(project=>project.id));
-  const tasks=visibleTasks(workspace.tasks,workspace.projects,role,id);
-  const projectRows = (archived ? workspace.projects.filter(p=>p.archived && (role==="Administrator" || p.ownerId===id || p.memberIds.includes(id))) : projects)
+  const tasks=memberTasks(workspace.tasks,workspace.projects,employee);
+  const projectRows = (archived ? workspace.projects.filter(p=>projectPage && p.archived && (projectRole==="Administrator" || p.ownerId===id || p.memberIds.includes(id))) : projects)
     .map((p):BoardRow=>{
       const items=tasks.filter(t=>t.projectId===p.id);
       const done=items.filter(t=>t.status==="Done").length;
-      return {id:p.id,project:p,name:p.name,editable:role!=="Employee",createdAt:p.createdAt ?? "",updatedAt:p.updatedAt ?? "",
+      return {id:p.id,project:p,name:p.name,editable:projectPage && projectRole!=="Employee",createdAt:p.createdAt ?? "",updatedAt:p.updatedAt ?? "",
         values:{...workspace.boards.projects.cells[p.id],name:p.name,person:p.ownerId,members:JSON.stringify(p.memberIds),
           date:p.targetDate,status:p.status ?? "To Do",priority:p.priority ?? "Medium",description:p.description,
           effort:String(items.reduce((sum,t)=>sum+t.effort,0)),progress:String(items.length?Math.round(done*100/items.length):0)}};
     });
-  const taskRows = (archived ? workspace.tasks.filter(t=>t.archived && taskAccess(t,role,id,activeProjects)) : tasks)
+  const taskRows = (archived ? workspace.tasks.filter(t=>hasPage(employee,"work") && t.archived && taskAccess(t,workRole,id,activeProjects)) : tasks)
     .map((t):BoardRow=>{
       const count=t.subtasks.length;
       const progress=t.status==="Done"?100:count?Math.round(t.subtasks.filter(s=>s.done).length*100/count):t.status==="In Review"?80:t.status==="In Progress"?40:0;
-      return {id:t.id,task:t,name:t.title,editable:role!=="Employee" || t.assigneeId===id,createdAt:t.createdAt,updatedAt:t.updatedAt,
+      return {id:t.id,task:t,name:t.title,editable:workRole!=="Employee" || t.assigneeId===id,createdAt:t.createdAt,updatedAt:t.updatedAt,
         values:{...workspace.boards.tasks.cells[t.id],name:t.title,person:t.assigneeId,date:t.dueDate,project:t.projectId ?? "",
           status:t.status,priority:t.priority,description:t.description,effort:String(t.effort),progress:String(progress)}};
     });

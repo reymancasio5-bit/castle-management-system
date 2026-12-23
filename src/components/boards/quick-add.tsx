@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -15,7 +17,8 @@ import { defaultProjectId, noProjectFilter } from "./task-project";
 export function QuickAdd({kind,defaults,settings,onDetails}:{
   kind:BoardKind;defaults:Record<string,string>;settings:ViewSettings;onDetails:(fields:Record<string,string>)=>void;
 }){
-  const {workspace,role,employee}=useCastle();
+  const {workspace,employee}=useCastle();
+  const role=pageRole(employee, kind==="tasks" ? "work" : "projects");
   const [open,setOpen]=useState(false);
   const [name,setName]=useState("");
   const {run,error,pending}=useWorkMutation();

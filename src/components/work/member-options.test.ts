@@ -3,7 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createSeed } from "../../lib/seed";
-import { prepareImport } from "../boards/csv";
+import { defaultOptions, planImport } from "../boards/import-plan";
+import { structureSheet } from "../boards/import-structure";
 import { simulateReply } from "../operations/assistant-logic";
 import { prompts } from "../operations/metrics";
 import { MemberOptions } from "./member-options";
@@ -29,16 +30,18 @@ for (const accessStatus of ["deactivated", "removed"] as const) {
     assert.match(option, /inactive/);
   });
 
-  test(`${accessStatus} employees cannot receive assignments through CSV or assistant previews`, () => {
+  test(`${accessStatus} employees remain plain names in imports and cannot receive assistant assignments`, () => {
     const workspace = createSeed();
     const manager = workspace.employees.find(p => p.role === "Manager")!;
     const former = workspace.employees.find(p => p.name === "Joey")!;
     former.accessStatus = accessStatus;
-    workspace.boards.tasks.columns.push({ id: "reviewers", type: "people", name: "Reviewers", width: 150 });
-    for (const [column, value] of [["person", former.email], ["members", former.name], ["reviewers", former.id]]) {
-      const board = column === "members" ? "projects" : "tasks";
-      assert.throws(() => prepareImport(board, [["Audit", value]], ["name", column], workspace, null), /Row 2.*Person/);
-    }
+    const sheet = structureSheet([{ name: "Audit", rows: [
+      ["Task", "Person", "Members", "Reviewers"], ["Audit", former.email, former.name, former.id],
+    ] }], 0);
+    const {command} = planImport(sheet, defaultOptions(sheet, "Audit.csv"));
+    assert.equal(command.type, "importBoard");
+    assert.deepEqual(command.columns.map(column => column.type), ["text", "email", "text", "text"]);
+    assert.deepEqual(Object.values(command.rows[0].cells), ["Audit", former.email, former.name, former.id]);
     assert.equal(simulateReply(prompts[2], workspace, manager, manager.role).proposal, undefined);
   });
 }

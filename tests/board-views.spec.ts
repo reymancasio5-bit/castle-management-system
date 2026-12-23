@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { selectDemoRole } from "./profile-menu";
 
 function view(page: Page, name: string) {
   return page.locator(".bd-tabs").getByRole("button", {name,exact:true}).click();
@@ -45,26 +46,60 @@ test("project status changes are editable in Kanban and project cards open from 
   await expect(page.getByRole("dialog",{name:"Data Operations"})).toBeVisible();
 });
 
-test("import validates every CSV row before preview and saves the mapped values only after confirmation", async ({page}) => {
-  await page.goto("/#castle/work");
-  await page.getByRole("button",{name:"Board menu"}).click();
-  await page.getByRole("button",{name:"Import CSV"}).click();
-  const dialog = page.getByRole("dialog",{name:"Import CSV"});
-  const upload = (person: string) => dialog.getByLabel("CSV file").setInputFiles({
-    name: "assignments.csv", mimeType: "text/csv",
-    buffer: Buffer.from('Title,Assignee,Project,Due date,Hours\n"Invoice, round 2",Joey,Data Operations,2027-04-12,2\nCheck linens,' + person + ',Data Operations,2027-04-15,1'),
-  });
-  const confirm = dialog.getByRole("button",{name:"Import rows"});
-  await upload("Unknown");
-  await expect(dialog.getByRole("alert")).toContainText("Row 3");
+test("board import validates beyond the preview and leaves Tasks and Projects unchanged", async ({page}) => {
+  const readWork = async (screen: "work" | "projects") => {
+    await page.goto("/#castle/" + screen);
+    await expect(page.getByRole("heading",{name:screen === "work" ? "Tasks" : "Projects",level:1})).toBeVisible();
+    const names = page.locator(".bd-item-name");
+    await expect(names.first()).toBeVisible();
+    await page.getByRole("button",{name:"Board menu"}).click();
+    await expect(page.getByRole("button",{name:/^Import\b/})).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".bd-tabs")).not.toContainText("Intake");
+    return names.allTextContents();
+  };
+  const tasks = await readWork("work");
+  const projects = await readWork("projects");
+  await page.goto("/#castle/board");
+  const dialog = page.getByRole("dialog",{name:"Import CSV or Excel"});
+  const upload = async () => {
+    await page.getByRole("button",{name:"Import",exact:true}).click();
+    await dialog.getByLabel("Excel or CSV file").setInputFiles({
+      name: "assignments.csv", mimeType: "text/csv",
+      buffer: Buffer.from([
+        "Section,Title,Assignee,Project,Due date,Hours",
+        'New,"Invoice, round 2",Joey,Data Operations,2027-04-12,2',
+        ...[1,2,3,4].map(n => "New,Check linens " + n + ",,,2027-04-15,1"),
+        "New,Inspection,External reviewer,,2027-04-20,TBD",
+      ].join("\n")),
+    });
+    await dialog.getByLabel("Board name").fill("Intake");
+  };
+  const confirm = dialog.getByRole("button",{name:"Import board"});
+  await upload();
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  await expect(page.getByRole("link",{name:"Intake",exact:true})).toHaveCount(0);
+  await upload();
+  await dialog.getByLabel("Map Hours").selectOption("new:numbers");
+  await expect(dialog.getByRole("alert")).toContainText("Row 7");
   await expect(confirm).toBeDisabled();
-  await upload("Dennis");
-  await expect(dialog.getByText("Invoice, round 2")).toBeVisible();
-  await expect(page.locator("tr[data-row]")).toHaveCount(3);
+  await dialog.getByLabel("Map Hours").selectOption("new:text");
+  await expect(dialog.getByRole("table").getByText("Invoice, round 2")).toBeVisible();
+  await dialog.getByLabel("Share with workspace").check();
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("tr[data-row]")).toHaveCount(5);
-  await expect(page.getByLabel("Due date for Invoice, round 2")).toHaveValue("2027-04-12");
-  await expect(page.getByLabel("Assignee for Check linens")).toHaveValue("e5");
+  const group = page.getByRole("table",{name:"New",exact:true});
+  await expect(group.getByLabel("Due date",{exact:true}).first()).toHaveValue("2027-04-12");
+  await expect(group.getByLabel("Assignee",{exact:true}).last()).toHaveValue("External reviewer");
+  await expect(group.getByLabel("Hours",{exact:true}).last()).toHaveValue("TBD");
+  expect(await readWork("work")).toEqual(tasks);
+  expect(await readWork("projects")).toEqual(projects);
+  await selectDemoRole(page,"Employee");
+  const menu = page.locator(".castle-sidebar");
+  await expect(menu.getByRole("button",{name:"My Work",exact:true})).toBeVisible();
+  await menu.getByRole("button",{name:"Board",exact:true}).click();
+  await page.getByRole("link",{name:"Intake",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Intake",level:1})).toBeVisible();
+  await expect(group.getByLabel("Hours",{exact:true}).last()).toHaveValue("TBD");
 });

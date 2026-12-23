@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { columnTypes } from "./column-kinds";
 import { canonicalTeam } from "./teams";
+import { pageIds } from "./page-access";
 
 export const roles = ["Administrator", "Manager", "Employee"] as const;
 export const priorities = ["Low", "Medium", "High"] as const;
@@ -25,16 +26,18 @@ const invitationInput = z.object({
 const invitationSchema = invitationInput.extend({
   id, createdAt: timestamp, status: z.enum(["Pending", "Accepted", "Revoked"]),
 });
+const pageAccess = z.partialRecord(z.enum(pageIds), z.boolean());
 export const employeeSchema = z.object({
   id, name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
   initials: z.string().min(1).max(6), color: z.string(),
   accessStatus: z.enum(["active", "deactivated", "removed"]).optional(),
   accessRevision: z.number().int().nonnegative().optional(),
+  pageAccess: pageAccess.optional(),
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
 export const accessEvent = z.object({
   id, createdAt: timestamp, actor: title, actorId: id.optional(), target: title, targetId: id.optional(), email: z.string().email(),
-  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Deactivated", "Reactivated", "Removed", "Work reassigned"]),
+  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Page access changed", "Deactivated", "Reactivated", "Removed", "Work reassigned"]),
   detail: z.string(),
 });
 export type AccessEvent = z.infer<typeof accessEvent>;
@@ -64,7 +67,7 @@ const commentSchema = z.object({
 });
 const activitySchema = z.object({
   id, actorId: id, text: z.string(), createdAt: timestamp,
-  projectId: id.optional(), taskId: id.optional(),
+  projectId: id.optional(), taskId: id.optional(), discussionId: id.optional(),
 });
 const submissionSchema = z.object({
   id, authorId: id, note: body, createdAt: timestamp, attachment: filename.optional(),
@@ -139,6 +142,27 @@ export type BoardColumn = z.infer<typeof boardColumnSchema>;
 export type BoardGroup = z.infer<typeof boardGroupSchema>;
 export type BoardRule = z.infer<typeof boardRuleSchema>;
 
+// Standalone boards keep spreadsheet values separate from task and project fields.
+export const importColumnTypes = new Set([
+  "text", "long-text", "person-name", "label", "numbers", "tags", "link", "checkbox", "email", "date",
+]);
+const standaloneRow = z.strictObject({
+  id: boardKey, groupId: boardKey.optional(), cells: rowCells,
+  updates: z.array(z.strictObject({
+    body, parentIndex: z.number().int().nonnegative().optional(),
+  })).max(1000).refine(items => items.every(({parentIndex}, index) =>
+    parentIndex === undefined || (parentIndex >= 0 && parentIndex < index && items[parentIndex].parentIndex === undefined)
+  ), "Replies must refer to an earlier top-level update on the same row.").optional(),
+});
+const standaloneData = z.strictObject({
+  id: z.uuid(), name: title, shared: z.boolean(), columns: columns.max(512),
+  groups: groups.max(5000).refine(items => items.every(g => /^#[\da-f]{6}$/i.test(g.color)), "Use a hex group color."),
+  rows: z.array(standaloneRow).min(1).max(5000).refine(uniqueIds, "Duplicate row ID"),
+});
+const standaloneBoard = standaloneData.extend({ ownerId: id });
+export type StandaloneBoard = z.infer<typeof standaloneBoard>;
+export type StandaloneRow = z.infer<typeof standaloneRow>;
+
 function defaultBoard(board: BoardName): BoardData {
   const tasks = board === "tasks";
   type Field = [string, string, string, number];
@@ -165,7 +189,10 @@ export const workspaceSchema = z.object({
   accessHistory: z.array(accessEvent).optional(),
   invitations: z.array(invitationSchema).default([]),
   mistakes: z.array(mistakeSchema).default([]),
-  boards: z.object({ tasks: boardSchema, projects: boardSchema }).default(defaultBoards),
+  boards: z.object({
+    tasks: boardSchema, projects: boardSchema,
+    standalone: z.array(standaloneBoard).refine(uniqueIds, "Duplicate board ID").optional(),
+  }).default(defaultBoards),
   viewerId: id, employees: z.array(employeeSchema), projects: z.array(projectSchema),
   tasks: z.array(taskSchema), notifications: z.array(notificationSchema),
   threads: z.array(threadSchema), activity: z.array(activitySchema), settings: settingsSchema,
@@ -201,12 +228,39 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 
 const demoIdentity = { demoActorId: id.optional() };
 const updateTarget = { board: boardName, rowId: boardKey, ...demoIdentity };
+
+// Match the gateway's request limit in preview and demo. PostgreSQL JSONB
+// rejects embedded NULs and invalid UTF-16 surrogate sequences.
+function checkBoardText(input: unknown, ctx: z.RefinementCtx) {
+  const unsupported = (s: string) => s.includes("\0") || /[\uD800-\uDFFF]/u.test(s);
+  let invalid = false;
+  const json = JSON.stringify(input, (key, value) => {
+    if (unsupported(key) || (typeof value === "string" && unsupported(value))) invalid = true;
+    return value;
+  });
+  if (invalid) ctx.addIssue({ code: "custom", message: "Check the encoding. Some text cannot be saved." });
+  if (new TextEncoder().encode(json).byteLength > 2 * 1024 * 1024) {
+    ctx.addIssue({ code: "custom", message: "The mapped data exceeds 2 MiB. Import fewer rows at a time." });
+  }
+}
+const importBoard = standaloneData.extend({ type: z.literal("importBoard") }).superRefine(checkBoardText);
+export type BoardImportCommand = z.infer<typeof importBoard>;
+
 export const commandSchema = z.discriminatedUnion("type", [
+  importBoard,
+  z.strictObject({
+    type: z.literal("editBoardItem"), boardId: z.uuid(), rowId: boardKey, columnId: boardKey, value: cellValue,
+  }).superRefine(checkBoardText),
+  z.strictObject({
+    type: z.literal("addBoardItem"), boardId: z.uuid(), groupId: boardKey.optional(), name: cellValue.trim().min(1),
+  }).superRefine(checkBoardText),
+  z.strictObject({ type: z.literal("renameBoard"), boardId: z.uuid(), name: title }).superRefine(checkBoardText),
   z.strictObject({ type: z.literal("deactivateMember"), ...accessTarget, ...handoff }),
   z.strictObject({ type: z.literal("removeMember"), ...accessTarget, ...handoff }),
   z.strictObject({ type: z.literal("reactivateMember"), ...accessTarget }),
   z.strictObject({ type: z.literal("reassignWork"), ...accessTarget, toId: id, expected: transferCounts }),
   z.strictObject({ type: z.literal("setMemberRole"), ...accessTarget, role: z.enum(["Manager", "Employee"]) }),
+  z.strictObject({ type: z.literal("setPageAccess"), ...accessTarget, pageAccess }),
   z.object({ type: z.literal("setMemberTeam"), employeeId: id, team: memberTeam, revision: accessTarget.revision.optional() }).strict(),
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),

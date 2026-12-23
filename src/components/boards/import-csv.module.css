@@ -1,11 +1,45 @@
+.dialog[open] { width: min(890px, calc(100vw - 24px)); display: flex; flex-direction: column; overflow: hidden }
+.dialog header { flex: none }
+.dialog .form { display: flex; flex-direction: column; min-height: 0; gap: 12px }
+.scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 1px 8px 1px 1px; display: flex; flex-direction: column; gap: 13px }
+.scroll > * { flex: none; min-width: 0 }
 .form p { font-size: 13px; line-height: 1.5; color: var(--bd-soft) }
-.form p[role=alert] { color: var(--bd-danger); overflow-wrap: anywhere }
-.form input::file-selector-button { color:var(--bd-text);background: var(--bd-hover); border-radius: 4px; cursor: pointer; padding: 5px 9px; margin-right: 10px }
-.mapping summary { cursor: pointer; font-weight: 600 }
-.mapping label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; margin-top: 5px; overflow-wrap: anywhere }
-.mapping select { min-width: 0 }
-.preview { overflow: auto; width: 100%; border: 1px solid var(--bd-edge); border-radius: 5px }
+.form p[role=alert] { background: var(--bd-danger-bg); padding: 8px 12px; border-radius: 6px; color: var(--bd-danger); overflow-wrap: anywhere; max-height: 15dvh; overflow: auto }
+.form footer { align-items: center; border-top: 1px solid var(--bd-edge); padding-top: 13px; flex: none }
+.form footer small { margin-right: auto; font-size: 12px }
+.file { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 15px; padding: 14px 17px; align-items: center; background: var(--bd-well); border-radius: 8px; border: 1px dashed var(--bd-border) }
+.file label { font-weight: 600 }
+.file p { grid-column: 2 }
+.file svg { color: var(--bd-green) }
+.file input[type=file]:not([type=checkbox]) { padding: 0; border: none; background: transparent; min-height: 30px; font-weight: 400 }
+.file input::file-selector-button { color:var(--bd-selected-text); background: var(--bd-selected); border-radius: 5px; cursor: pointer; padding: 5px 11px; margin-right: 10px }
+.controls { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(160px,100%), 1fr)); align-items: center }
+.controls:empty { display: none }
+.board { display: grid; gap: 8px 18px; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(180px, auto) }
+.board p { margin-top: 4px; font-size: 12px }
+.controls label:has(input[type=number]) { grid-template-columns: minmax(0, 1fr) }
+.summary { display: flex; gap: 5px 18px; align-items: center; flex-wrap: wrap; color: var(--bd-soft); font-size: 13px }
+.summary strong { color: var(--bd-green); font-size: 14px }
+.mapping { border: 1px solid var(--bd-edge); border-radius: 7px; overflow: hidden }
+.mapping summary { cursor: pointer; font-weight: 600; padding: 9px 12px; background: var(--bd-header) }
+.list { max-height: min(29dvh, 272px); overflow: auto; padding: 0 12px; scrollbar-width: thin }
+.list label { display: grid; grid-template-columns: 1fr 1fr minmax(155px, .9fr); gap: 12px; align-items: center; padding: 5px 0 }
+.list label + label { border-top: 1px solid var(--bd-edge) }
+.list span, .list small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.list small { font-size: 12px }
+.preview { overflow: auto; width: 100%; border: 1px solid var(--bd-edge); border-radius: 6px; scrollbar-width: thin }
 .preview table { width: 100%; text-align: left; font-size: 13px; border-collapse: collapse }
 .preview :is(td,th) { padding: 6px 9px; min-width: 80px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .preview th { background: var(--bd-header) }
 .preview tr + tr { border-top: 1px solid var(--bd-edge) }
+@media (max-width: 580px) {
+  .board { grid-template-columns: minmax(0,1fr) }
+  .controls { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .list label { grid-template-columns: 1fr 1fr; gap: 2px 6px }
+  .list select { grid-column: 2; grid-row: 1 / span 2 }
+  .list small { grid-row: 2 }
+  .file { padding: 11px; grid-template-columns: minmax(0, 1fr) }
+  .file svg { display: none }
+  .file p { grid-column: 1 }
+  .form footer { gap: 5px }
+}

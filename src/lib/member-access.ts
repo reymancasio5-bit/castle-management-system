@@ -2,6 +2,7 @@ import {
   CastleError, type AccessEvent, type Command, type Employee, type TransferCounts, type Workspace,
 } from "./domain";
 import { isActiveMember } from "./teams";
+import { pageIds, pageLabels } from "./page-access";
 import { transferSummary, transferWork } from "./member-transfer";
 import { readList } from "./workspace-lists";
 
@@ -99,6 +100,17 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
     }
   }
   switch (command.type) {
+    case "setPageAccess": {
+      const changes = pageIds.filter(page => person.pageAccess?.[page] !== command.pageAccess[page]);
+      if (!changes.length) return;
+      log("Page access changed", changes.map(page => {
+        const value = command.pageAccess[page];
+        return pageLabels[page] + " → " + (value === undefined ? "Default" : value ? "Full access" : "Blocked");
+      }).join(" · "));
+      if (Object.keys(command.pageAccess).length) person.pageAccess = { ...command.pageAccess };
+      else delete person.pageAccess;
+      break;
+    }
     case "setMemberTeam":
       if (command.team === person.team) return;
       log("Team changed", person.team + " → " + command.team);

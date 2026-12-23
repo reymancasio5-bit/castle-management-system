@@ -49,6 +49,43 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
   const employeeId = (await workspace(joined)).viewerId;
   const target = (state: Workspace) => state.employees.find(person => person.id === employeeId)!;
   const revision = (state: Workspace) => target(state).accessRevision ?? 0;
+  // Exercise the same two sessions before, during and after a change in page access.
+  const pages = {
+    type: "setPageAccess", employeeId, revision: 0,
+    pageAccess: { messages: false, onboarding: true, projects: true, board: false, work: false },
+  } as const;
+  const listings = {type:"list", view:"table", filter:"all", today:"2030-04-10", page:1,
+    sort:"recent", search:"", assigneeId:"", stage:""};
+  await rejected(await post("onboarding", joined, listings), 403);
+  await ok("messenger", another, {type:"sync"});
+  for (const cookie of [member, manager, joined]) await rejected(await post("commands", cookie, pages), 403);
+  await rejected(await post("commands", admin, {...pages, employeeId:ownerId}), 403);
+  await rejected(await post("commands", admin, {...pages, pageAccess:{access:true}}), 400);
+  const configured = await workspace(admin, pages);
+  assert.deepEqual(target(configured).pageAccess, pages.pageAccess);
+  await rejected(await post("commands", admin, pages), 409, "STALE_ACCESS");
+  for (const cookie of [joined, another]) {
+    const allowed = await workspace(cookie);
+    assert.equal(target(allowed).role, "Employee");
+    assert.deepEqual(target(allowed).pageAccess, pages.pageAccess);
+    assert.deepEqual(allowed.tasks, []);
+    assert(!allowed.boards.standalone?.length);
+    await ok("onboarding", cookie, listings);
+    await rejected(await post("messenger", cookie, {type:"sync"}), 403, "FORBIDDEN");
+    await rejected(await post("messenger/calls", cookie, {type:"start", conversationId:randomUUID(), tab:randomUUID(), video:false}), 403, "FORBIDDEN");
+    await rejected(await fetch(origin + "/api/messenger/files?id=" + randomUUID(), { headers: { cookie } }), 403, "FORBIDDEN");
+    await rejected(await post("access", cookie, history), 403);
+  }
+  const contacts = await ok<ChatSync>("messenger", admin, {type:"sync"});
+  assert(!contacts.contacts.some(person => person.id === employeeId));
+  await rejected(await post("messenger", admin, {type:"start", memberIds:[employeeId]}), 400, "INVALID_MEMBERS");
+  const reloadedAccess = await workspace(admin);
+  assert.deepEqual(target(reloadedAccess).pageAccess, pages.pageAccess);
+  const reset = await workspace(admin, {...pages, revision:revision(reloadedAccess), pageAccess:{}});
+  assert.equal(target(reset).pageAccess, undefined);
+  await ok("messenger", joined, {type:"sync"});
+  await rejected(await post("onboarding", another, listings), 403);
+  console.log("Page access persisted across sessions, with Onboarding Team, Messages, calls and files enforced.");
   const initial = await workspace(admin);
   const first = { employeeId, revision: revision(initial) };
   const grant = { type: "setMemberTeam", ...first, team: ONBOARDING_TEAM } as const;
@@ -174,6 +211,7 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
 
   const audit = await ok<{events: unknown[]; next?: string}>("access", admin, history);
   const events = accessEvent.array().parse(audit.events).filter(event => event.targetId === employeeId);
+  assert(events.some(event => event.action === "Page access changed" && event.detail.includes("Onboarding Team")));
   assert.deepEqual(events.slice(0, 6).map(event => event.action), [
     "Removed", "Reactivated", "Work reassigned", "Deactivated", "Role changed", "Team changed",
   ]);

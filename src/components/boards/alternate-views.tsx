@@ -1,5 +1,7 @@
 "use client";
 
+import { pageRole } from "@/lib/page-access";
+
 import { useState, type CSSProperties, type DragEvent } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import {
@@ -84,7 +86,8 @@ function useRowDrag(rows: BoardRow[], field: string, onEdit: ViewProps["onEdit"]
 }
 
 function Kanban({rows, kind, onOpen, onEdit, onCreate, canCreate}: ViewProps) {
-  const { workspace, role } = useCastle();
+  const { workspace, employee } = useCastle();
+  const role = pageRole(employee, kind === "tasks" ? "work" : "projects");
   const projects = projectLabels(workspace.projects);
   const { drag, drop } = useRowDrag(rows, "status", onEdit);
   const allowed = (next: string) => role !== "Employee" || !["Done","In Review"].includes(next);

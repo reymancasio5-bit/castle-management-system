@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "no
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { CastleError, defaultBoards, type Workspace } from "../domain";
+import { hasPage, type PageId } from "../page-access";
 import { acceptVerifiedInvitation } from "../workspace";
 import { database, loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 
@@ -22,6 +23,9 @@ const newToken = () => randomBytes(32).toString("base64url");
 export const sessionSeconds = 7 * 24 * 60 * 60;
 // All queries using this predicate alias the authenticated employee as e.
 export const activeEmployeeSql = "COALESCE(e.data->>'accessStatus', 'active') = 'active'";
+// Keep people who cannot use Messages out of chat contacts, new conversations and calls.
+export const messagingEmployeeSql = `(${activeEmployeeSql} AND
+  (e.role = 'Administrator' OR COALESCE(e.data->'pageAccess'->>'messages', 'true') = 'true'))`;
 const invalidCredentials = () => new CastleError("Check your email address and password.", "INVALID_CREDENTIALS", 401);
 
 function derive(password: string, salt: string) {
@@ -55,15 +59,21 @@ async function limitAttempts(key: string, limit: number) {
   }
 }
 
-export async function sessionViewer(db: PoolClient, session: string) {
+export async function sessionViewer(db: PoolClient, session: string, page?: PageId) {
   if (session) {
     // Workspace writers take the workspace lock first. Other routes only need
     // the viewer row to stay active for the duration of this transaction.
-    const result = await db.query(`SELECT s.employee_id FROM sessions s
+    const result = await db.query(`SELECT s.employee_id, e.data FROM sessions s
       JOIN employees e ON e.id = s.employee_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND ${activeEmployeeSql}
       FOR SHARE OF e`, [digest(session)]);
-    if (result.rows[0]) return result.rows[0].employee_id as string;
+    const viewer = result.rows[0];
+    if (viewer) {
+      if (page && !hasPage(viewer.data, page)) {
+        throw new CastleError("This page is unavailable for your account.", "FORBIDDEN", 403);
+      }
+      return viewer.employee_id as string;
+    }
   }
   if (!(await db.query("SELECT 1 FROM accounts LIMIT 1")).rowCount) {
     if (!process.env.CASTLE_SETUP_CODE) {
@@ -77,9 +87,13 @@ export async function sessionViewer(db: PoolClient, session: string) {
 // Called in the same transaction that changed the employee's access status.
 // Keep past messages, file references and membership for conversation history.
 export async function invalidateMemberSessions(db: PoolClient, employeeId: string) {
-  await db.query(`WITH revoked AS (
-      DELETE FROM sessions WHERE employee_id = $1
-    ), offline AS (
+  await db.query("DELETE FROM sessions WHERE employee_id = $1", [employeeId]);
+  await endMessaging(db, employeeId);
+}
+
+// Revoking just Messages ends live chat activity without signing the person out.
+export async function endMessaging(db: PoolClient, employeeId: string) {
+  await db.query(`WITH offline AS (
       DELETE FROM chat_presence WHERE employee_id = $1
     ), left_meetings AS (
       DELETE FROM chat_meeting_participants WHERE employee_id = $1

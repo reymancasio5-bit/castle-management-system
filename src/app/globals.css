@@ -16,7 +16,7 @@
   --header-h: 52px;
 }
 * {box-sizing:border-box}
-body {margin:0;font-family:"Geist Variable",Arial,sans-serif;font-size:16px;color:var(--ink);background:var(--back);-webkit-font-smoothing:antialiased}
+body {margin:0;font-family:"Geist Variable",Arial,"Microsoft YaHei","Microsoft JhengHei","PingFang SC","PingFang TC","Noto Sans CJK SC","Noto Sans CJK TC",sans-serif;font-size:16px;color:var(--ink);background:var(--back);-webkit-font-smoothing:antialiased}
 button,input,textarea,select {font:inherit}
 button,a,select {touch-action:manipulation}
 button {cursor:pointer}
@@ -79,7 +79,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .loading-shell main div {height:60vh;border-radius:25px;background:linear-gradient(110deg,#fbfaf5,#e7eefb)}
 :root:not([data-theme=dark]) .workspace-shell {--accent:#13715b}
 .workspace-shell .main-content {padding-bottom:110px}
-.castle-sidebar .castle-logo {width:clamp(108px,14vh,128px)}
+.castle-sidebar .side-brand {position:relative;display:flex;align-items:center;justify-content:center}
+.castle-sidebar .castle-logo {width:clamp(108px,14vh,128px);max-width:calc(100% - 68px)}
+.sidebar-toggle {
+  position:absolute;right:0;display:grid;place-items:center;width:32px;height:32px;
+  color:var(--secondary);border-radius:8px;background:transparent;
+}
+.sidebar-toggle:is(:hover,:focus-visible) {background:var(--active);color:var(--ink)}
 .castle-sidebar .side-navigation {margin-top:6px}
 .castle-sidebar .nav-group button {
   min-height:clamp(34px,4.85vh,44px);margin:3px 0;padding:0 12px;gap:12px;
@@ -87,6 +93,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 }
 .castle-sidebar .nav-group svg {width:20px;height:20px}
 .castle-sidebar .sidebar-bottom {padding:6px 0 14px}
+
+/* Keep the header, main area and portaled board controls aligned with the icon rail. */
+@media (width > 1100px) {
+  :root:has(.castle-sidebar[data-collapsed=true]) {--sidebar-w:68px}
+  .castle-sidebar[data-collapsed=true] {padding-inline:8px}
+  .castle-sidebar[data-collapsed=true] .side-brand {padding-block:6px}
+  .castle-sidebar[data-collapsed=true] .sidebar-toggle {position:static;width:40px;height:40px}
+  .castle-sidebar[data-collapsed=true] :is(.castle-logo,.sidebar-bottom,.nav-label) {display:none}
+  .castle-sidebar[data-collapsed=true] .nav-group button {
+    width:min(42px,100%);min-height:40px;margin:4px auto;justify-content:center;padding:0;
+  }
+  .castle-sidebar[data-collapsed=true] .nav-group button.selected {color:var(--accent)}
+  .castle-sidebar[data-collapsed=true] .chat-counter {
+    position:absolute;right:-4px;top:-2px;min-width:17px;height:17px;font-size:10px;padding:0 4px;
+  }
+  .castle-sidebar[data-collapsed=true] button:is(:hover,:focus-visible) .nav-label {
+    display:block;position:fixed;left:calc(var(--sidebar-w) + 8px);pointer-events:none;
+    font-size:14px;font-weight:500;white-space:nowrap;background:var(--ink);color:var(--panel);
+    padding:7px 10px;border-radius:6px;box-shadow:0 3px 10px #10183826;
+  }
+}
 
 @supports (appearance: base-select) and selector(select::picker(select)) {
   body select:not([multiple]):not([size]),

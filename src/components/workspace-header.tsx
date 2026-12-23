@@ -6,9 +6,10 @@ import {
   Settings, UserPlus, UserRound, Users,
 } from "lucide-react";
 import { roles } from "@/lib/domain";
-import { isActiveMember } from "@/lib/teams";
+import { isActiveMember, teamLabel } from "@/lib/teams";
 import { ThemePicker } from "./appearance";
-import { canOpenScreen, useCastle, type Screen } from "./castle-context";
+import { hasPage } from "@/lib/page-access";
+import { useCastle, type Screen } from "./castle-context";
 import { NotificationBell } from "./notifications/notification-bell";
 import { MessengerTrigger } from "./messenger/screen";
 import { SignOutButton } from "./sign-out-button";
@@ -90,9 +91,9 @@ function ProfileMenu() {
         </div>
         <div role="group" aria-label="Workspace">
           <h2>Workspace</h2>
-          {canOpenScreen("team", role) && <button onClick={() => go("team")}><Users/>Team</button>}
-          {canOpenScreen("access", role) && <button onClick={() => go("access")}><UserPlus/>User access</button>}
-          <button onClick={() => go("discussions")}><MessagesSquare/>Discussions</button>
+          {hasPage(employee, "team") && <button onClick={() => go("team")}><Users/>Team</button>}
+          {role === "Administrator" && <button onClick={() => go("access")}><UserPlus/>User access</button>}
+          {hasPage(employee, "discussions") && <button onClick={() => go("discussions")}><MessagesSquare/>Discussions</button>}
           <button onClick={() => openSettings("integrations")}><Cable/>Integrations</button>
         </div>
       </div>
@@ -117,7 +118,7 @@ export function WorkspaceHeader({navigationOpen, openNavigation}: {navigationOpe
       aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={navigationOpen}><Menu size={22}/></button>
     <div className="workspace-name">
       <Building2 size={17}/><strong>{workspace.settings.organization}</strong>
-      <ChevronRight size={14}/><span>{employee.team}</span>
+      <ChevronRight size={14}/><span>{teamLabel(employee.team)}</span>
     </div>
     {mode === "demo" && <small>Demo</small>}
     <MessengerTrigger/>

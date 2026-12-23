@@ -8,12 +8,18 @@ export function canonicalTeam(value: string) {
   return /^(?:listing\s+)?onboarding(?:\s+team)?$/i.test(team) ? ONBOARDING_TEAM : team;
 }
 
+// Keep the stored team key compatible with existing invitations and employee records.
+export function teamLabel(team: string) {
+  return canonicalTeam(team) === ONBOARDING_TEAM ? "Onboarding Team" : team;
+}
+
 export function isActiveMember(person: Pick<Employee, "accessStatus">) {
   return !person.accessStatus || person.accessStatus === "active";
 }
 
-export function canAccessOnboarding(person: Pick<Employee, "role" | "team" | "accessStatus">): boolean {
-  return isActiveMember(person) && (person.role === "Administrator" || canonicalTeam(person.team) === ONBOARDING_TEAM);
+export function canAccessOnboarding(person: Pick<Employee, "role" | "team" | "accessStatus" | "pageAccess">): boolean {
+  return isActiveMember(person) && (person.role === "Administrator" ||
+    (person.pageAccess?.onboarding ?? (canonicalTeam(person.team) === ONBOARDING_TEAM)));
 }
 
 // The organization label on its own must never grant an old invitation CRM access.

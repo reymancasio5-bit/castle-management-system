@@ -95,8 +95,23 @@
 .identity strong, .history strong { font-weight: 630; }
 .identity small:last-child, .history small { display: block; margin-top: 2px; }
 .role { display: grid; justify-items: start; gap: 3px; }
-.role .badge, .protected { display: inline-flex; align-items: center; gap: 5px; font-weight: 525; }
-.role .badge { color: var(--op-green); font-size: .75rem; }
+.role .pages, .protected { display: inline-flex; align-items: center; gap: 5px; font-weight: 525; }
+.role .pages {
+  color: var(--op-green);
+  font-size: .8rem;
+  min-height: 29px;
+  padding-inline: 5px;
+  margin-left: -5px;
+  border-radius: 7px;
+}
+.pages:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.pages span {
+  font-size: .72rem;
+  border-radius: 1rem;
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
 .members .protected { justify-self: center; }
 .members .manage { color: var(--op-green); }
 .history li {
@@ -135,7 +150,7 @@
   .members > li { grid-template-columns: minmax(0, 1fr) auto; gap: 9px 12px; padding: 16px; }
   .members > li:first-child { border-top: none; }
   .members .manage, .members .protected { grid-column: 2; grid-row: 1; }
-  .role { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+  .role { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 15px; }
   .role, .editor, .oldTeam { grid-column: 1 / -1; }
   .filters small { display: none; }
   .history li { grid-template-columns: minmax(0,1fr); gap: 9px; padding: 16px; }

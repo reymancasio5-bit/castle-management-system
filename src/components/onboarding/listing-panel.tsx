@@ -393,7 +393,7 @@ export function ListingPanel({
     <DialogContent ref={content} className={s.panel} overlayClassName={s.shade} aria-busy={busy || loading}>
       <header className={s.header}>
         <div className={s.eyebrow}>
-          <House size={15}/> Listing onboarding
+          <House size={15}/> Onboarding Team
           {ready && listing?.archived && <span>Archived</span>}
           {quickEdit && <small role="status">Saving…</small>}
         </div>

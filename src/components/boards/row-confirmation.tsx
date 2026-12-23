@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faBoxArchive, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { fullPage } from "@/lib/page-access";
 import { projectTaskIds, sameTaskSelection } from "@/lib/delete-rows";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
@@ -18,7 +19,7 @@ export function RowConfirmation({ target, rows, onClose, onSaved }: {
   target: RowAction; rows: BoardRow[]; onClose: () => void; onSaved: () => void;
 }) {
   const { run, pending, error } = useWorkMutation();
-  const { workspace } = useCastle();
+  const { workspace, employee } = useCastle();
   const descriptionId = useId();
   const { kind, ids, action } = target;
   const deleting = action === "delete";
@@ -52,7 +53,7 @@ export function RowConfirmation({ target, rows, onClose, onSaved }: {
             <p>{singular ? <strong>“{items[0].name}”</strong> : "These projects"} will be permanently deleted along with
               all related discussions, mistake records and unshared files.</p>
             <p>{count ? <><strong>{count} {count === 1 ? "task" : "tasks"}</strong> will also be deleted, including archived tasks.</>
-              : "No tasks are linked."}</p>
+              : fullPage(employee,"work") ? "No tasks are linked." : "No linked tasks are visible. Deletion requires access to every linked task."}</p>
             <p>Workspace members and invitations will remain. Their links to {singular ? "this project" : "these projects"} will be removed.</p>
           </> : <p>{singular ? <strong>“{items[0].name}”</strong> : "These tasks"} will be permanently deleted along with
             {singular ? " its" : " their"} subtasks, updates, submissions and unshared attachments.</p>}
