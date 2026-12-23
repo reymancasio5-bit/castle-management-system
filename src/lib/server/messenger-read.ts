@@ -15,8 +15,8 @@ const preview = (alias: "m" | "parent") => `CASE
 END`;
 
 // Call after authorizing membership. The extra row determines whether another page exists.
-export async function messagePage(db: PoolClient, id: string,
-  { before, search, only }: { before?: string; search?: string; only?: string } = {}): Promise<ChatPage> {
+export async function messagePage(db: PoolClient, viewer: string, id: string,
+  { before, search, only, archived = false }: { before?: string; search?: string; only?: string; archived?: boolean } = {}): Promise<ChatPage> {
   const { rows } = await db.query<ChatMessage>(`
     SELECT m.id::text, m.conversation_id AS "conversationId", m.sender_id AS "senderId",
       m.body, m.created_at AS "createdAt", m.edited_at AS "editedAt", m.deleted_at IS NOT NULL AS deleted,
@@ -30,13 +30,15 @@ export async function messagePage(db: PoolClient, id: string,
         SELECT emoji, array_agg(employee_id ORDER BY employee_id) AS "memberIds"
         FROM chat_reactions WHERE message_id = m.id GROUP BY emoji
       ) r), '[]') AS reactions
-    FROM chat_messages m
-    LEFT JOIN chat_messages parent ON parent.conversation_id = m.conversation_id AND parent.id = m.reply_to
-    WHERE m.conversation_id = $1 AND ($2::bigint IS NULL OR m.id < $2) AND ($3::bigint IS NULL OR m.id = $3)
-      AND ($4::text IS NULL OR (m.deleted_at IS NULL AND (strpos(lower(m.body), lower($4)) > 0 OR EXISTS (
-        SELECT 1 FROM chat_files f WHERE f.message_id = m.id AND strpos(lower(f.name), lower($4)) > 0
+    FROM chat_visible_messages m
+    LEFT JOIN chat_visible_messages parent ON parent.conversation_id = m.conversation_id AND parent.id = m.reply_to
+      AND parent.viewer_id = m.viewer_id AND ($3 OR NOT parent.archived)
+    WHERE m.viewer_id = $1 AND m.conversation_id = $2 AND m.archived = $3
+      AND ($4::bigint IS NULL OR m.id < $4) AND ($5::bigint IS NULL OR m.id = $5)
+      AND ($6::text IS NULL OR (m.deleted_at IS NULL AND (strpos(lower(m.body), lower($6)) > 0 OR EXISTS (
+        SELECT 1 FROM chat_files f WHERE f.message_id = m.id AND strpos(lower(f.name), lower($6)) > 0
       ))))
-    ORDER BY m.id DESC LIMIT $5`, [id, before, only, search, pageSize + 1]);
+    ORDER BY m.id DESC LIMIT $7`, [viewer, id, archived, before, only, search, pageSize + 1]);
   return { hasMore: rows.length > pageSize, messages: rows.slice(0, pageSize).reverse() };
 }
 
@@ -49,8 +51,9 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
     if (!id) throw new CastleError("Choose a conversation to mark as read.", "INVALID_COMMAND");
     // Only advance to a real message in this conversation. A stale tab cannot undo a receipt.
     await db.query(`
-      UPDATE chat_members c SET read_through = m.id FROM chat_messages m
+      UPDATE chat_members c SET read_through = m.id FROM chat_visible_messages m
       WHERE c.employee_id = $1 AND c.conversation_id = $2 AND m.conversation_id = c.conversation_id
+        AND m.viewer_id = c.employee_id AND NOT m.archived
         AND m.id = $3 AND c.read_through < m.id`, [viewerId, id, command.readThrough]);
   }
 
@@ -70,10 +73,15 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
       LEFT JOIN chat_presence p ON p.employee_id = e.id
       WHERE ${activeEmployeeSql}
     ), chats AS (
-      SELECT c.id, c.name, me.pinned, me.muted, c.id::text || ':' || c.version::text AS version,
+      SELECT c.id, c.name, me.pinned, me.muted, me.archived, me.hidden,
+        c.id::text || ':' || c.version::text || ':' || me.personal_version::text AS version,
+        (SELECT max(m.id)::text FROM chat_messages m WHERE m.conversation_id = c.id) AS "lastMessageId",
+        (SELECT count(*) FROM chat_message_preferences p WHERE p.conversation_id = c.id
+          AND p.employee_id = $1 AND p.state = 'archived') AS "archivedCount",
         roster."memberIds", roster."readThrough", roster.typing, last_message.latest, live.info AS meeting,
         CASE WHEN c.kind = 'direct' THEN roster.unavailable_name END AS "unavailableName",
-        (SELECT count(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
+        (SELECT count(*) FROM chat_visible_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
+          AND m.viewer_id = $1 AND NOT m.archived
           AND m.sender_id <> $1 AND m.deleted_at IS NULL) AS unread
       FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
       LEFT JOIN chat_meeting_status live ON live.conversation_id = c.id AND live.state IN ('ringing', 'active')
@@ -87,7 +95,8 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
       LEFT JOIN LATERAL (
         SELECT m.created_at, json_build_object('id', m.id::text, 'senderId', m.sender_id,
           'body', ${preview("m")}, 'createdAt', m.created_at) AS latest
-        FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1
+        FROM chat_visible_messages m WHERE m.conversation_id = c.id AND m.viewer_id = $1 AND NOT m.archived
+        ORDER BY m.id DESC LIMIT 1
       ) last_message ON true
       WHERE me.employee_id = $1
       ORDER BY me.pinned DESC, COALESCE(last_message.created_at, c.created_at) DESC, c.id
@@ -98,7 +107,7 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
   if (id) {
     const chat = overview.conversations.find(item => item.id === id);
     if (!chat) throw missingChat();
-    if (command.version !== chat.version) result.page = await messagePage(db, id);
+    if (command.version !== chat.version) result.page = await messagePage(db, viewerId, id);
   }
   return result;
 }

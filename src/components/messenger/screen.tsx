@@ -15,22 +15,22 @@ export function MessengerTrigger() {
   if (!chat || chat.full) return indicator;
   const open = chat.dock !== null && !chat.minimized;
   return <>{indicator}<button title="Quick messages" className={s.trigger} aria-label="Quick messages" aria-expanded={open}
-    onClick={() => { if (open) chat.minimize(true); else chat.open(chat.dock ?? ""); }}>
+    onClick={() => { if (open) chat.minimize(true); else chat.open(chat.dock ?? "", false, chat.dock === chat.archiveId); }}>
     <MessageCircle size={20}/>
     {!!chat.unread && <i aria-label={chat.unread + " unread messages"}/>}
   </button></>;
 }
 
 export function MessagesScreen() {
-  const { active, activeId } = useChat();
+  const { active, activeId, archiveId } = useChat();
   return <div className={s.screen} data-selected={!!activeId}>
     <Directory/>
-    {active ? <Thread key={active.id} chat={active}/> : <StartPanel/>}
+    {active ? <Thread key={active.id + archiveId} chat={active}/> : <StartPanel/>}
   </div>;
 }
 
 export function MessengerDock() {
-  const { dock, contacts, viewerId, conversations, close, active, open, minimized, minimize } = useChat();
+  const { dock, contacts, viewerId, conversations, close, active, open, minimized, minimize, archiveId } = useChat();
   const chat = conversations.find(c => c.id === dock);
   const name = chat ? chatName(chat, contacts, viewerId) : "Messages";
   useEffect(() => {
@@ -48,9 +48,9 @@ export function MessengerDock() {
         {!!chat?.unread && <span className="chat-counter">{chat.unread}</span>}
       </button>
       {!minimized && <button title="Minimize" aria-label="Minimize chat" onClick={() => minimize(true)}><Minus size={16}/></button>}
-      <button title="Open in Messages" aria-label="Open in Messages" onClick={() => open(dock, true)}><Maximize2 size={15}/></button>
+      <button title="Open in Messages" aria-label="Open in Messages" onClick={() => open(dock, true, archiveId === dock)}><Maximize2 size={15}/></button>
       <button title="Close" aria-label="Close quick messages" onClick={close}><X size={17}/></button>
     </div>
-    {!minimized && (active ? <Thread key={active.id} chat={active}/> : <Directory/>)}
+    {!minimized && (active ? <Thread key={active.id + archiveId} chat={active}/> : <Directory/>)}
   </aside>;
 }

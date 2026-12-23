@@ -6,10 +6,130 @@ import { chromium, expect, type Page, type Locator } from "@playwright/test";
 
 const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
 const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+const article = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
+const directory = (page: Page) => page.getByRole("region", { name: "Conversations", exact: true });
 const call = (page: Page) => page.getByRole("region", { name: "Castle call" });
 const pass = () => randomBytes(24).toString("hex");
 const out = "test-results/messenger/";
 let step = "checking the disposable database";
+
+async function messageAction(item: Locator, action: string) {
+  await item.hover();
+  await button(item, action).click();
+}
+
+async function personalMessages(a: Page, b: Page) {
+  step = "archiving sent and received messages";
+  const sent = "Please verify the staging date.";
+  const received = "Staging is on Friday.";
+  await input(a).fill(sent);
+  await input(a).press("Enter");
+  await article(b, sent).waitFor();
+  await input(b).fill(received);
+  await input(b).press("Enter");
+  await article(a, received).waitFor();
+  for (const text of [sent, received]) {
+    await messageAction(article(a, text), "Archive message");
+    await article(a, text).waitFor({ state: "detached" });
+  }
+  await a.reload();
+  await button(a, "Preview castle.png").waitFor();
+  for (const text of [sent, received]) await expect(article(a, text)).toHaveCount(0);
+  await button(a, "Chat details").click();
+  await button(a, "Archived messages").click();
+  await article(a, sent).waitFor();
+  await article(a, received).waitFor();
+  step = "searching and restoring archived messages";
+  await button(a, "Find messages").click();
+  await a.getByLabel("Search this chat").fill("friday");
+  await a.getByLabel("Search this chat").press("Enter");
+  await expect(article(a, sent)).toHaveCount(0);
+  await article(a, received).waitFor();
+  await messageAction(article(a, received), "Restore message");
+  await article(a, received).waitFor({ state: "detached" });
+  await button(a, "Close search").click();
+  await button(a, "Back to chat").click();
+  await article(a, received).waitFor();
+  await expect(article(a, sent)).toHaveCount(0);
+  await button(directory(a), "Archived").click();
+  await button(directory(a), "View archived messages in Jamie Lee").click();
+  await article(a, sent).hover();
+  await a.screenshot({ path: out + "archive.png" });
+  await messageAction(article(a, sent), "Restore message");
+  await article(a, sent).waitFor({ state: "detached" });
+  await button(a, "Back to chat").click();
+  await button(directory(a), "All").click();
+  step = "deleting sent and received messages only for me";
+  for (const text of [sent, received]) {
+    await messageAction(article(a, text), "Delete message");
+    const dialog = a.getByRole("dialog");
+    await button(dialog, "Delete for me").waitFor();
+    await expect(button(dialog, "Delete for everyone")).toHaveCount(text === sent ? 1 : 0);
+    await button(dialog, "Delete for me").click();
+    await dialog.waitFor({ state: "detached" });
+    await article(a, text).waitFor({ state: "detached" });
+  }
+  await Promise.all([a.reload(), b.reload()]);
+  await button(a, "Preview castle.png").waitFor();
+  for (const text of [sent, received]) {
+    await expect(article(a, text)).toHaveCount(0);
+    await article(b, text).waitFor();
+  }
+  step = "canceling deletion on a narrow screen";
+  await messageAction(article(b, sent), "Delete message");
+  const cancel = button(b.getByRole("dialog"), "Cancel");
+  await expect(cancel).toBeInViewport({ ratio: .99 });
+  await b.screenshot({ path: out + "delete-mobile.png" });
+  await cancel.click();
+  await expect(article(b, sent)).toBeVisible();
+  console.log("Personal message archive, search, restore and deletion passed.");
+}
+
+async function personalChat(a: Page, c: Page) {
+  const group = button(directory(a), "Open chat with Listing team");
+  const direct = button(directory(a), "Open chat with Jamie Lee");
+  step = "archiving and unarchiving a group chat";
+  await button(a, "Chat details").click();
+  await button(a, "Archive chat").click();
+  await group.waitFor({ state: "detached" });
+  await a.reload();
+  await direct.waitFor();
+  await expect(group).toHaveCount(0);
+  await button(directory(a), "Archived").click();
+  await group.click();
+  await article(a, "Handover item 40").waitFor();
+  await button(a, "Chat details").click();
+  await button(a, "Unarchive chat").click();
+  await group.waitFor({ state: "detached" });
+  await button(directory(a), "All").click();
+  await group.click();
+  step = "canceling chat deletion from the directory";
+  await direct.hover();
+  await button(directory(a), "Delete chat with Jamie Lee").click();
+  await button(a.getByRole("dialog"), "Cancel").click();
+  await expect(direct).toBeVisible();
+  step = "deleting a chat for one participant";
+  await button(a, "Chat details").click();
+  await button(a, "Delete chat").click();
+  await button(a.getByRole("dialog"), "Delete for me").click();
+  await a.getByRole("dialog").waitFor({ state: "detached" });
+  await group.waitFor({ state: "detached" });
+  await Promise.all([a.reload(), c.reload()]);
+  await direct.waitFor();
+  await expect(group).toHaveCount(0);
+  await button(directory(c), "Open chat with Listing team").waitFor();
+  await article(c, "Handover item 40").waitFor();
+  step = "receiving a new message after clearing conversation history";
+  const update = "Handover complete.";
+  await input(c).fill(update);
+  await input(c).press("Enter");
+  await group.click();
+  await article(a, update).waitFor();
+  await expect(a.getByRole("article")).toHaveCount(1);
+  await expect(button(a, "Load earlier messages")).toHaveCount(0);
+  await article(c, "Handover item 40").waitFor();
+  console.log("Group chat archive, restore, personal deletion and new message delivery passed.");
+}
 
 async function waitForAudio(page: Page, count: number) {
   await page.waitForFunction(expected => {
@@ -127,6 +247,16 @@ async function verify() {
       await button(b, "Minimize chat").click();
       await button(b, "Restore messages").click();
       await expect(input(b)).toHaveValue("Draft for Alex");
+      step = "archiving and restoring a message in Quick messages";
+      await messageAction(first, "Archive message");
+      await first.waitFor({ state: "detached" });
+      await button(b, "Chat details").click();
+      await button(b, "Archived messages").click();
+      await messageAction(first, "Restore message");
+      await first.waitFor({ state: "detached" });
+      await button(b, "Back to chat").click();
+      await expect(input(b)).toHaveValue("Draft for Alex");
+      await first.waitFor();
       await input(b).fill("");
       await a.getByText("Seen", { exact: true }).waitFor();
       await first.hover();
@@ -173,11 +303,12 @@ async function verify() {
       const edited = a.getByRole("article").filter({ hasText: "Approved by the team" });
       await edited.hover();
       await button(edited, "Delete message").click();
-      await button(a.getByRole("dialog"), "Delete").click();
+      await button(a.getByRole("dialog"), "Delete for everyone").click();
       await b.getByText("Message deleted", { exact: true }).last().waitFor();
       await button(b, "Back to messages").click();
       await button(b, "Open chat with Alex Reed").click();
       console.log("Edit, search and delete passed.");
+      await personalMessages(a, b);
 
       const probe = await prepareCaller(a);
       const receiver = await prepareCaller(b);
@@ -325,6 +456,7 @@ async function verify() {
       await expect(b.getByRole("dialog", { name: "Emoji picker" })).toBeInViewport({ ratio: .99 });
       await b.keyboard.press("Escape");
       assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await personalChat(a, c);
       assert.deepEqual(errors, []);
       console.log("Group chat, pinning and responsive layouts passed.");
     } catch (error) {

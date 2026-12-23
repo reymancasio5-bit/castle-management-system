@@ -53,15 +53,20 @@ Send one JSON command with a `type` to `POST /api/messenger`. See [Messenger typ
 | --- | --- | --- |
 | start | memberIds, name? | Returns `{ conversationId }`. Select 1–49 distinct active, registered teammates, excluding yourself. For a direct chat, select one person and omit `name` to open or create the pair's chat. For a group, supply a name of up to 80 characters. |
 | sync | conversationId?, version?, readThrough? | Updates presence and returns `{ viewerId, contacts, conversations, incoming, page? }`. Pass the selected chat's last version to omit its page when unchanged. A receipt advances only to a message in that chat. |
-| history | conversationId, before?, search? | Returns `{ messages, hasMore }` with up to 40 messages in chronological order. Pass the oldest ID as the exclusive cursor for earlier results. Search matches text and filenames case-insensitively. |
-| send | conversationId, body, nonce, replyTo? | Returns `{ message }`. Reuse the same UUID nonce on retries. Text is limited to 6,000 characters and may be empty with files. Replies must target an existing, undeleted message in the chat. |
+| history | conversationId, before?, search?, archived? | Returns `{ messages, hasMore }` with up to 40 messages in chronological order. Pass the oldest ID as the exclusive cursor for earlier results. Search matches text and filenames case-insensitively. Set `archived: true` to search or page through the viewer's individually archived messages. |
+| send | conversationId, body, nonce, replyTo? | Returns `{ message }`. Reuse the same UUID nonce on retries. Text is limited to 6,000 characters and may be empty with files. Replies must target a visible, unarchived, undeleted message in the chat. |
 | edit | conversationId, messageId, body | Only the sender can change the text. |
-| delete | conversationId, messageId | Only the sender can remove a message. A deleted marker replaces the text, reactions and files. |
+| delete | conversationId, messageId | Only the sender can delete for everyone. A deleted marker replaces the text, reactions and files. This also removes the message from all archives. |
+| deleteForMe | conversationId, messageId | Permanently hides a sent or received message, its quoted previews and attachments for the viewer, including in their archive. |
+| archiveMessage | conversationId, messageId, archived | Set true to move a message into the viewer's archive or false to restore it in chronological order. |
+| deleteChat | conversationId, through | Clear the viewer's history, including archived messages, through the `lastMessageId` from sync when confirmation opened. Use `null` for an empty chat. Later messages remain visible. |
 | react | conversationId, messageId, emoji | Select one reaction per member. Repeat it to remove it. |
 | typing | conversationId | Shows typing to other members for five seconds. |
-| preferences | conversationId, pinned?, muted? | Updates only the viewer's settings. |
+| preferences | conversationId, pinned?, muted?, archived? | Updates only the viewer's settings. Archiving a chat keeps its history together and stays in effect until reversed. |
 
-The last five commands return `{ ok: true }`. Each conversation includes its latest preview, unread count, typing members, per-member read receipts and version. Sends, edits, deletions and reactions change the version.
+Commands from `edit` through `preferences` return `{ ok: true }`. Each conversation includes its latest visible preview, unread count, typing members, per-member read receipts and a version specific to the viewer. Treat the version as opaque. Individually archived messages are excluded from the normal history, preview and unread count.
+
+Sync also returns `archived`, `archivedCount` (individual messages), `hidden` and `lastMessageId` (including archived and hidden messages). Omit hidden chats from the directory. A new message or an explicit direct chat start makes the chat visible again while preserving the viewer's history cutoff. Muted and archived chats are excluded from the workspace unread total.
 
 #### Private files
 

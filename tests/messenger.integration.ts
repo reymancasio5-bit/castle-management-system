@@ -52,6 +52,12 @@ export async function verifyMessenger(origin: string, admin: string, member: str
     assert.equal((await post(admin, { type, conversationId })).status, 404);
   }
   assert.equal((await post(admin, send(conversationId, "private"))).status, 404);
+  const clear = (conversationId: string, through: string | null) => ({ type: "deleteChat", conversationId, through } as const);
+  assert.equal(find(await sync(member)).lastMessageId, null);
+  await run(member, clear(conversationId, null));
+  assert(find(await sync(member)).hidden && !find(await sync(manager)).hidden);
+  assert.equal((await start(member, [lead])).conversationId, conversationId);
+  assert(!find(await sync(member)).hidden);
   await run(member, { type: "preferences", conversationId, pinned: true, muted: true });
   const preference = find(await sync(member));
   assert(preference.pinned && preference.muted && preference.name === null);
@@ -104,12 +110,44 @@ export async function verifyMessenger(origin: string, admin: string, member: str
   assert.equal(reply.message.reply?.body, edit.body);
   const search = { type: "history", conversationId, search: "CAPTION 100%" } as const;
   assert.equal((await run<ChatPage>(manager, search)).messages[0].id, messageId);
+
+  // Only the archiving viewer loses the ordinary message and its reply preview.
+  const archive = { type: "archiveMessage", conversationId, messageId, archived: true } as const;
+  const personal = { type: "deleteForMe", conversationId, messageId } as const;
+  for (const command of [archive, personal, clear(conversationId, messageId), { ...search, archived: true }]) {
+    assert.equal((await post(admin, command)).status, 404);
+  }
+  const before = find(await sync(manager));
+  const sender = find(await sync(member));
+  await run(manager, archive);
+  const archived = await sync(manager, conversationId, before.version);
+  assert.equal(find(archived).archivedCount, 1);
+  assert.deepEqual(archived.page?.messages.map(item => item.id), [reply.message.id]);
+  assert(!JSON.stringify(archived.page).includes(edit.body));
+  assert.deepEqual((await run<ChatPage>(manager, search)).messages, []);
+  const saved = await run<ChatPage>(manager, { ...search, archived: true });
+  assert.deepEqual(saved.messages.map(item => item.id), [messageId]);
+  assert.equal((await download(manager, saved.messages[0].files[0].id)).status, 200);
+  assert.deepEqual((await run<ChatPage>(member, { ...search, archived: true })).messages, []);
+  assert.equal(find(await sync(member)).version, sender.version);
+  assert.equal((await sync(member, conversationId)).page?.messages[1].reply?.body, edit.body);
+  await run(manager, { ...archive, archived: false });
+  const restored = await sync(manager, conversationId, find(archived).version);
+  assert.equal(find(restored).archivedCount, 0);
+  assert.equal(restored.page?.messages[1].reply?.body, edit.body);
+  await run(manager, archive);
   await run(member, remove);
+  assert.equal(find(await sync(manager)).archivedCount, 0);
+  assert.deepEqual((await run<ChatPage>(manager, { ...search, archived: true })).messages, []);
   assert.equal((await download(manager, image.id)).status, 404);
   assert.equal((await run<ChatPage>(member, search)).messages.length, 0);
   const deleted = (await sync(manager, conversationId)).page!.messages;
   assert(deleted[0].deleted && !deleted[0].body && !deleted[0].files.length && deleted[1].reply?.deleted);
   assert(!JSON.stringify(deleted).includes(edit.body));
+  assert.equal((await post(manager, archive)).status, 404);
+  await run(manager, personal);
+  assert.deepEqual((await sync(manager, conversationId)).page?.messages.map(item => item.id), [reply.message.id]);
+  assert((await sync(member, conversationId)).page?.messages[0].deleted);
 
   const group = (await start(admin, [lead, user], "Launch")).conversationId;
   const room = (await sync(member)).conversations.find(item => item.id === group);
@@ -130,6 +168,71 @@ export async function verifyMessenger(origin: string, admin: string, member: str
   assert.equal(stale.unread, 0);
   const wrongChat = await sync(member, conversationId, undefined, latest);
   assert.equal(find(wrongChat).unread, 1, "A group receipt must not mark a private reply as read");
+  for (const command of [{ ...archive, messageId: latest }, { ...personal, messageId: latest }, clear(conversationId, latest)]) {
+    assert.equal((await post(member, command)).status, 404);
+  }
   console.log("Private and group chats, receipts, files, reactions, replies, deletion and pagination passed.");
+
+  // Deleting a received message also removes its files, quotes and search results for just this viewer.
+  const note = "Personal deletion test";
+  const { message: original } = await run<{message: ChatMessage}>(manager, send(conversationId, note), files);
+  const attachment = original.files[0].id;
+  await run(member, send(conversationId, "Thanks", original.id));
+  await run(member, { ...personal, messageId: original.id });
+  const removed = await sync(member, conversationId);
+  assert(!removed.page?.messages.some(item => item.id === original.id));
+  assert(!JSON.stringify(removed.page).includes(note));
+  assert.equal(find(removed).unread, 1);
+  assert.equal((await download(member, attachment, true)).status, 404);
+  assert.equal((await download(manager, attachment)).status, 200);
+  assert.equal((await sync(manager, conversationId)).page?.messages.at(-1)?.reply?.body, note);
+  for (const archived of [false, true]) {
+    assert.deepEqual((await run<ChatPage>(member, { ...search, search: note, archived })).messages, []);
+    assert.equal((await post(member, { ...archive, messageId: original.id, archived })).status, 404);
+  }
+  assert.equal((await post(member, send(conversationId, "Hidden reply", original.id))).status, 404);
+  assert.equal((await post(member, { ...react, messageId: original.id })).status, 404);
+
+  await run(manager, { ...archive, messageId: original.id });
+  const snapshot = find(await sync(manager));
+  await run(manager, clear(conversationId, snapshot.lastMessageId));
+  const hidden = await sync(manager, conversationId, snapshot.version);
+  assert(find(hidden).hidden && !find(hidden).latest && !find(hidden).unread && !find(hidden).archivedCount);
+  assert.deepEqual(hidden.page?.messages, []);
+  assert.deepEqual((await run<ChatPage>(manager, { type: "history", conversationId, archived: true })).messages, []);
+  assert.equal((await download(manager, attachment)).status, 404);
+  assert.equal(find(await sync(member)).latest?.body, "Thanks");
+  assert.equal((await start(manager, [user])).conversationId, conversationId);
+  const reopened = await sync(manager, conversationId);
+  assert(!find(reopened).hidden);
+  assert.deepEqual(reopened.page?.messages, []);
+
+  const groupChat = (state: ChatSync) => state.conversations.find(item => item.id === group)!;
+  const archiveChat = { type: "preferences", conversationId: group, archived: true } as const;
+  await run(manager, archiveChat);
+  assert(groupChat(await sync(manager)).archived && !groupChat(await sync(admin)).archived);
+  await run(manager, { ...archiveChat, archived: false });
+  assert(!groupChat(await sync(manager)).archived);
+  await run(manager, { ...archive, conversationId: group, messageId: latest });
+  const groupBefore = groupChat(await sync(manager));
+  assert.equal(groupBefore.latest?.id, page.messages.at(-2)?.id);
+  assert.equal(groupBefore.lastMessageId, latest);
+
+  // A message arriving while a delete confirmation is open must survive, without the old quote.
+  await run(admin, send(group, "Arrived later", latest));
+  await run(manager, clear(group, groupBefore.lastMessageId));
+  const after = await sync(manager, group);
+  assert(!groupChat(after).hidden && !groupChat(after).archivedCount);
+  assert.equal(groupChat(after).unread, 1);
+  assert.deepEqual(after.page?.messages.map(item => item.body), ["Arrived later"]);
+  assert(!after.page?.hasMore && !JSON.stringify(after.page).includes("Message " + pageSize));
+  assert.equal((await sync(member, group)).page?.messages.at(-1)?.reply?.body, "Message " + pageSize);
+  await run(manager, clear(group, groupChat(after).lastMessageId));
+  assert(groupChat(await sync(manager)).hidden);
+  await run(member, send(group, "Welcome back"));
+  const returned = await sync(manager, group);
+  assert(!groupChat(returned).hidden);
+  assert.deepEqual(returned.page?.messages.map(item => item.body), ["Welcome back"]);
+  console.log("Personal message deletion, archive restoration, chat deletion and concurrent delivery passed.");
   await verifyCalls(origin, admin, member, manager, conversationId, group);
 }

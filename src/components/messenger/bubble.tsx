@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Check, CheckCheck, CircleSlash, Pencil, Reply, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Check, CheckCheck, CircleSlash, Pencil, Reply, Trash2 } from "lucide-react";
 import type { ChatContact, ChatMessage } from "@/lib/messenger";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
+import { DeleteButton } from "./manage";
 import { MessageFiles } from "./attachments";
 import { EmojiButton } from "./emoji";
 import styles from "./bubble.module.css";
@@ -13,7 +13,8 @@ interface Props {
   own: boolean; grouped: boolean; groupChat: boolean; seenBy: string[];
   unavailableName?: string | null;
   onReply: () => void; onEdit: () => void;
-  onDelete: () => Promise<void>; onReact: (emoji: string) => Promise<void>;
+  archived: boolean; onArchive: () => Promise<void>;
+  onDelete: (everyone: boolean) => Promise<void>; onReact: (emoji: string) => Promise<void>;
 }
 
 function messageText(body: string) {
@@ -32,53 +33,27 @@ function messageText(body: string) {
   return parts;
 }
 
-function DeleteMessage({ onDelete }: Pick<Props, "onDelete">) {
-  const [open, setOpen] = useState(false);
+export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, seenBy, unavailableName, onReply, onEdit,
+  archived, onArchive, onDelete, onReact }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  async function remove() {
-    setPending(true);
-    try {
-      await onDelete();
-      setOpen(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to delete this message.");
-    } finally { setPending(false); }
-  }
-  return <>
-    <button type="button" aria-label="Delete message" title="Delete message" className={styles.destructive}
-      aria-haspopup="dialog" onClick={() => { setError(""); setOpen(true); }}><Trash2 size={15}/></button>
-    {open && <Dialog open onOpenChange={next => { if (!pending) setOpen(next); }}>
-      <DialogContent className={styles.confirm} aria-busy={pending}>
-        <DialogTitle>Delete message?</DialogTitle>
-        <DialogDescription>This removes the message and its attachments for everyone in this conversation. This cannot be undone.</DialogDescription>
-        {error && <p role="alert">{error}</p>}
-        <footer>
-          <button type="button" disabled={pending} onClick={() => setOpen(false)}>Cancel</button>
-          <button type="button" disabled={pending} onClick={() => void remove()}>{pending ? "Deleting…" : "Delete"}</button>
-        </footer>
-      </DialogContent>
-    </Dialog>}
-  </>;
-}
-
-export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, seenBy, unavailableName, onReply, onEdit, onDelete, onReact }: Props) {
-  const [reacting, setReacting] = useState(false);
-  const [error, setError] = useState("");
+  const archiveLabel = archived ? "Restore message" : "Archive message";
+  const ArchiveIcon = archived ? ArchiveRestore : Archive;
   const { senderId, body, reply, deleted, files, reactions } = message;
   const sender = contacts.find(person => person.id === senderId);
   const name = (id: string) => id === viewerId ? "You" : contacts.find(person => person.id === id)?.name ?? unavailableName ?? "Unavailable member";
   const date = new Date(message.createdAt);
   const seen = seenBy.length > 0;
   const receipt = seen ? "Seen by " + seenBy.map(name).join(", ") : "Sent";
-  async function react(glyph: string) {
-    if (reacting) return;
-    setReacting(true);
+  async function update(action: () => Promise<void>) {
+    if (pending) return;
+    setPending(true);
     setError("");
-    try { await onReact(glyph); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update your reaction."); }
-    finally { setReacting(false); }
+    try { await action(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to update this message."); }
+    finally { setPending(false); }
   }
+  const react = (glyph: string) => update(() => onReact(glyph));
   return <article className={styles.message} aria-label={"Message from " + (sender?.name ?? name(senderId))}
     data-message-id={message.id} data-own={own} data-grouped={grouped}>
     <div className={styles.row}>
@@ -98,7 +73,7 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
             {body && <p dir="auto">{messageText(body)}</p>}
           </div>
           {!!reactions.length && <div className={styles.reactions} role="group" aria-label="Reactions">
-            {reactions.map(({ emoji, memberIds }) => <button type="button" key={emoji} disabled={reacting || !!unavailableName}
+            {reactions.map(({ emoji, memberIds }) => <button type="button" key={emoji} disabled={pending || archived || !!unavailableName}
               aria-label={emoji + " " + memberIds.length} title={memberIds.map(name).join(", ")}
               aria-pressed={memberIds.includes(viewerId)} onClick={() => void react(emoji)}>
               <span>{emoji}</span>{memberIds.length}
@@ -113,14 +88,17 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
           {own && !deleted && <span role="img" className={styles.receipt} title={receipt} aria-label={receipt}>
             {seen ? <><CheckCheck size={15}/>Seen{groupChat && " · " + seenBy.length}</> : <Check size={14}/>}
           </span>}
-          {!deleted && !unavailableName && <div className={styles.actions}>
-            <EmojiButton reaction onSelect={react} disabled={reacting}/>
-            <button type="button" title="Reply" aria-label="Reply" onClick={onReply}><Reply size={16}/></button>
-            {own && <>
-              <button type="button" title="Edit message" aria-label="Edit message" onClick={onEdit}><Pencil size={15}/></button>
-              <DeleteMessage onDelete={onDelete}/>
+          <div className={styles.actions}>
+            {!deleted && !archived && !unavailableName && <>
+              <EmojiButton reaction onSelect={react} disabled={pending}/>
+              <button type="button" title="Reply" aria-label="Reply" onClick={onReply}><Reply size={16}/></button>
+              {own && <button type="button" title="Edit message" aria-label="Edit message" onClick={onEdit}><Pencil size={15}/></button>}
             </>}
-          </div>}
+            {!deleted && <button type="button" aria-label={archiveLabel} title={archiveLabel} disabled={pending}
+              onClick={() => void update(onArchive)}><ArchiveIcon size={15}/></button>}
+            <DeleteButton label="Delete message" allowEveryone={own && !deleted && !unavailableName}
+              className={styles.destructive} remove={onDelete}><Trash2 size={15}/></DeleteButton>
+          </div>
         </footer>
         {error && <p className={styles.error} role="alert">{error}</p>}
       </div>

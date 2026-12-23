@@ -62,10 +62,17 @@ Check **Pending invitations** for outstanding links and **Access history** to se
 
 Open **Messages** and select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. The speech bubble beside the bell opens a compact window while you work elsewhere in Castle. Minimize it or expand it into the full page.
 
-- Press Enter to send, or Shift+Enter for another line. Use the smiley for emoji. You can reply, react, edit your own text and delete your own messages, including their attached files. Unsent drafts stay in memory until the page reloads.
+- Press Enter to send, or Shift+Enter for another line. Use the smiley for emoji. You can reply, react and edit your own text. Unsent drafts stay in memory until the page reloads.
 - Choose the photo or paperclip icon, paste a file, or drop files into the composer. Each message accepts up to five files totaling 4 MiB. JPEG, PNG, GIF and WebP have previews. Files download through a route that checks conversation membership.
 - Search within a conversation by message text or filename. Open **Chat details** to pin a chat, mute its message alerts or see its members. Muted chats keep their unread count in the list.
 - The directory includes active registered accounts across departments. Pending invitations and demo profiles have no access. Membership controls the chat history and files, including for administrators. This is application access control. Database operators can access stored messages and files.
+
+### Archive and delete
+
+- **Archive message** moves a sent or received message out of your history and search results. Open **Archived** in the conversation list or **Chat details → Archived messages** to search the archive and restore a message to its original place. Attachments stay available there.
+- **Delete message** opens a confirmation. **Delete for me** removes the message and attachment access from your account. For messages you sent, **Delete for everyone** removes the text, reactions and attachments for the entire conversation, including other people’s archives. Deletion can’t be undone.
+- **Archive chat** in **Chat details** moves the whole conversation to **Archived**. It stays there when new messages arrive. You can still see unread counts in Archived. Use **Unarchive chat** to return it to **All**.
+- **Delete chat** clears your copy of the conversation, including individually archived messages. Other members keep their copies and you remain a member. New messages bring the chat back with only the new history. You can also reopen a direct chat by starting a message to that person.
 
 ### Calls and group meetings
 
@@ -81,7 +88,7 @@ To use your own infrastructure, set the server environment variable `CASTLE_ICE_
 
 ### Database and verification
 
-Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
+Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Migration 010 adds personal archives and deletion. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
 
 After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging and calls with three temporary registered accounts and simulated microphone, camera and screen streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 

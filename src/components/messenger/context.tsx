@@ -10,6 +10,8 @@ import { chatRequest } from "./client";
 function useChatSession(viewerId: string, full: boolean, selected: string) {
   const [dock, setDock] = useState<string | null>(null);
   const [minimized, minimize] = useState(false);
+  const [archiveId, setArchiveId] = useState("");
+  const [filter, setFilter] = useState("All");
   const activeId = full ? selected : minimized ? "" : dock ?? "";
   const seen = useRef<{ conversation: string; through: string } | null>(null);
   const client = useQueryClient();
@@ -50,7 +52,9 @@ function useChatSession(viewerId: string, full: boolean, selected: string) {
       const page = current?.page;
       if (!current || !page || BigInt(page.messages.at(-1)?.id ?? 0) >= BigInt(message.id)) return current;
       const messages = [...page.messages, message];
-      return { ...current, page: { messages: messages.slice(-pageSize), hasMore: page.hasMore || messages.length > pageSize } };
+      const conversations = current.conversations.map(chat => chat.id === message.conversationId
+        ? { ...chat, lastMessageId: message.id } : chat);
+      return { ...current, conversations, page: { messages: messages.slice(-pageSize), hasMore: page.hasMore || messages.length > pageSize } };
     });
   }, [client, viewerId]);
   const markVisible = useCallback((conversation: string, through: string) => {
@@ -62,11 +66,12 @@ function useChatSession(viewerId: string, full: boolean, selected: string) {
   const denied = query.error instanceof CastleError && [401, 403, 404].includes(query.error.status);
   const data = denied ? undefined : query.data;
   const contacts = data?.contacts ?? [];
-  const conversations = data?.conversations ?? [];
+  const conversations = data?.conversations.filter(c => !c.hidden) ?? [];
   const active = conversations.find(c => c.id === activeId);
-  const unread = conversations.reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0);
+  const unread = conversations.reduce((sum, c) => sum + (c.muted || c.archived ? 0 : c.unread), 0);
 
-  function open(id = "", expand = full) {
+  function open(id = "", expand = full, archivedMessages = false) {
+    setArchiveId(archivedMessages ? id : "");
     minimize(false);
     if (expand) {
       setDock(null);
@@ -75,11 +80,12 @@ function useChatSession(viewerId: string, full: boolean, selected: string) {
   }
   async function start(memberIds: string[], name?: string) {
     const result = await chatRequest({ type: "start", memberIds, name });
+    setFilter("All");
     open(result.conversationId);
     if (activeId === result.conversationId) void refresh();
   }
   return {
-    activeId, active, full, dock, minimized, minimize, viewerId, contacts, conversations, unread,
+    activeId, active, full, dock, minimized, minimize, viewerId, contacts, conversations, unread, filter, setFilter, archiveId,
     incoming: data?.incoming, page: data?.page, error: query.error?.message, loading: query.isPending || query.isPlaceholderData,
     close: () => setDock(null), refresh, open, start, markVisible, showSent,
   };

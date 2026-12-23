@@ -120,7 +120,7 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
     <div key={String(unreadOnly)} className={styles.list} aria-busy={!!pending}>
       {!!chat?.unread && <button className={styles.chatLink} onClick={() => {
         close();
-        const unmuted = chat.conversations.filter(c => c.unread && !c.muted);
+        const unmuted = chat.conversations.filter(c => c.unread && !c.muted && !c.archived);
         chat.open(unmuted.length === 1 ? unmuted[0].id : "", true);
       }}><MessageCircle size={17}/>{plural(chat.unread, "unread message")}</button>}
       {syncError && <p className={styles.warning} role="status">Couldn’t check for new notifications. Showing saved activity.</p>}

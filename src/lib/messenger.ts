@@ -16,15 +16,19 @@ export const chatCommand = z.discriminatedUnion("type", [
     version: z.string().max(120).optional(), readThrough: messageId.optional() }),
   z.strictObject({ type: z.literal("start"), memberIds: z.array(employeeId).min(1).max(chatGroupLimit - 1),
     name: z.string().trim().min(1).max(80).optional() }),
-  z.strictObject({ type: z.literal("history"), conversationId, before: messageId.optional(),
+  z.strictObject({ type: z.literal("history"), conversationId, before: messageId.optional(), archived: z.boolean().optional(),
     search: z.string().trim().min(1).max(120).optional() }),
   z.strictObject({ type: z.literal("send"), conversationId, body, nonce: z.uuid(), replyTo: messageId.optional() }),
   z.strictObject({ type: z.literal("typing"), conversationId }),
   z.strictObject({ type: z.literal("edit"), conversationId, messageId, body: body.min(1) }),
   z.strictObject({ type: z.literal("delete"), conversationId, messageId }),
+  z.strictObject({ type: z.literal("deleteForMe"), conversationId, messageId }),
+  z.strictObject({ type: z.literal("archiveMessage"), conversationId, messageId, archived: z.boolean() }),
+  z.strictObject({ type: z.literal("deleteChat"), conversationId, through: messageId.nullable() }),
   z.strictObject({ type: z.literal("react"), conversationId, messageId,
     emoji: z.string().max(32).regex(/^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D]+$/u) }),
-  z.strictObject({ type: z.literal("preferences"), conversationId, pinned: z.boolean().optional(), muted: z.boolean().optional() }),
+  z.strictObject({ type: z.literal("preferences"), conversationId, pinned: z.boolean().optional(),
+    muted: z.boolean().optional(), archived: z.boolean().optional() }),
 ]);
 export type ChatCommand = z.infer<typeof chatCommand>;
 export type ChatContact = {
@@ -41,6 +45,7 @@ export type Conversation = {
   unavailableName?: string | null;
   meeting?: CallInfo | null;
   id: string; name: string | null; memberIds: string[]; pinned: boolean; muted: boolean;
+  archived: boolean; archivedCount: number; hidden: boolean; lastMessageId: string | null;
   unread: number; typing: string[]; readThrough: Record<string, string>; version: string;
   latest: { id: string; senderId: string; body: string; createdAt: string } | null;
 };

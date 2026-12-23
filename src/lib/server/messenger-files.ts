@@ -66,9 +66,8 @@ export async function messageFile(request: NextRequest) {
       const viewer = await sessionViewer(db, cookie);
       const { rows: [file] } = await db.query(`
         SELECT f.name, f.image_type, f.contents FROM chat_files f
-        JOIN chat_messages m ON m.id = f.message_id
-        JOIN chat_members c ON c.conversation_id = m.conversation_id
-        WHERE f.id = $1 AND c.employee_id = $2 AND m.deleted_at IS NULL`, [id, viewer]);
+        JOIN chat_visible_messages m ON m.id = f.message_id
+        WHERE f.id = $1 AND m.viewer_id = $2 AND m.deleted_at IS NULL`, [id, viewer]);
       if (!file) throw new CastleError("This file is unavailable.", "NOT_FOUND", 404);
       const response = attachmentResponse(file.name, file.contents);
       if (file.image_type && request.nextUrl.searchParams.get("inline") === "1") {

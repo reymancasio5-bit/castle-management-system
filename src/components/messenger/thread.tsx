@@ -2,19 +2,20 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, Bell, BellOff, Info, LockKeyhole, Phone, Pin, PinOff, Search, Video, X } from "lucide-react";
-import type { ChatMessage, Conversation } from "@/lib/messenger";
+import { Archive, ArrowDown, ArrowLeft, Bell, BellOff, Info, LockKeyhole, Phone, Pin, PinOff, Search, Video, X } from "lucide-react";
+import type { ChatCommand, ChatMessage, Conversation } from "@/lib/messenger";
 import { useCastle } from "../castle-context";
 import { Bubble } from "./bubble";
 import { Composer } from "./composer";
 import { useCalls } from "./calls";
 import { useChat } from "./context";
 import { Avatar } from "./directory";
+import { ChatActions } from "./manage";
 import { chatName, chatRequest, day, isOnline, peer, shortTime, typingText } from "./client";
 import s from "./messenger.module.css";
 
 function Details({ chat, close }: { chat: Conversation; close: () => void }) {
-  const { contacts, refresh, viewerId, start } = useChat();
+  const { contacts, refresh, viewerId, start, open, full } = useChat();
   const { notify } = useCastle();
   const [pending, setPending] = useState(false);
   async function save(change: { pinned?: boolean; muted?: boolean }) {
@@ -33,6 +34,10 @@ function Details({ chat, close }: { chat: Conversation; close: () => void }) {
     <button className={s.preference} disabled={pending} onClick={() => void save({ muted: !chat.muted })}>
       {chat.muted ? <Bell size={17}/> : <BellOff size={17}/>}{chat.muted ? "Unmute messages" : "Mute messages"}
     </button>
+    <button className={s.preference} aria-label="Archived messages" onClick={() => { close(); open(chat.id, full, true); }}>
+      <Archive size={17}/>Archived messages<span className={s.archiveCount}>{chat.archivedCount}</span>
+    </button>
+    <ChatActions chat={chat}/>
     <h4>Members · {chat.memberIds.length}</h4>
     {contacts.filter(c => chat.memberIds.includes(c.id)).map(c => {
       const canOpen = chat.name && c.id !== viewerId;
@@ -44,31 +49,34 @@ function Details({ chat, close }: { chat: Conversation; close: () => void }) {
   </aside>;
 }
 
-function Timeline({ chat, search, onReply, onEdit }: {
+function Timeline({ chat, search, archived, onReply, onEdit, onRemove }: {
+  archived: boolean; onRemove: (id: string) => void;
   chat: Conversation; search: string; onReply: (item: ChatMessage) => void; onEdit: (item: ChatMessage) => void;
 }) {
   const { viewerId, contacts, page, markVisible, refresh } = useChat();
+  const { notify } = useCastle();
   const scroll = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const bottom = useRef(true);
   const [expanded, setExpanded] = useState(false);
+  const historyEnabled = archived || !!search || expanded;
   const history = useInfiniteQuery({
-    queryKey: ["chat-history", viewerId, chat.id, search],
+    queryKey: ["chat-history", viewerId, chat.id, archived, search],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => chatRequest({ type: "history", conversationId: chat.id,
-      before: pageParam, search: search || undefined }, [], signal),
+      before: pageParam, search: search || undefined, archived }, [], signal),
     getNextPageParam: last => last.hasMore ? last.messages[0]?.id : undefined,
-    initialData: !search && page ? { pages: [page], pageParams: [undefined] } : undefined,
-    enabled: !!search || expanded, gcTime: 0, retry: false, refetchOnWindowFocus: false,
+    initialData: !archived && !search && page ? { pages: [page], pageParams: [undefined] } : undefined,
+    enabled: historyEnabled, gcTime: 0, retry: false, refetchOnWindowFocus: false,
   });
   const { refetch } = history;
   const previous = useRef(chat.version);
   useEffect(() => {
-    if (previous.current !== chat.version && (expanded || search)) void refetch();
+    if (previous.current !== chat.version && historyEnabled) void refetch();
     previous.current = chat.version;
-  }, [chat.version, expanded, search, refetch]);
-  const pages = search || expanded ? history.data?.pages : page ? [page] : undefined;
+  }, [chat.version, historyEnabled, refetch]);
+  const pages = historyEnabled ? history.data?.pages : page ? [page] : undefined;
   const items = pages ? [...pages].reverse().flatMap(p => p.messages) : [];
   const last = items.at(-1);
   const lastId = last?.id;
@@ -92,12 +100,12 @@ function Timeline({ chat, search, onReply, onEdit }: {
   }, []);
   useEffect(() => {
     function confirmVisible() {
-      if (!search && !away && lastId && lastId === latest && chat.unread) markVisible(chat.id, lastId);
+      if (!archived && !search && !away && lastId && lastId === latest && chat.unread) markVisible(chat.id, lastId);
     }
     confirmVisible();
     document.addEventListener("visibilitychange", confirmVisible);
     return () => document.removeEventListener("visibilitychange", confirmVisible);
-  }, [chat.id, chat.unread, lastId, latest, markVisible, search, away]);
+  }, [chat.id, chat.unread, lastId, latest, markVisible, search, away, archived]);
 
   async function earlier() {
     // Anchor the visible message even when the platform disables scroll anchoring.
@@ -106,19 +114,21 @@ function Timeline({ chat, search, onReply, onEdit }: {
     const offset = node.scrollHeight - node.scrollTop;
     bottom.current = false;
     setExpanded(true);
-    if (!expanded && !search) await history.refetch();
+    if (!historyEnabled) await history.refetch();
     await history.fetchNextPage();
     requestAnimationFrame(() => { node.scrollTop = node.scrollHeight - offset; });
   }
-  async function change(messageId: string, emoji?: string) {
-    if (emoji) await chatRequest({ type: "react", conversationId: chat.id, messageId, emoji });
-    else await chatRequest({ type: "delete", conversationId: chat.id, messageId });
+  async function change(command: Extract<ChatCommand, { type: "react" | "delete" | "deleteForMe" | "archiveMessage" }>) {
+    await chatRequest(command);
+    if (command.type !== "react") onRemove(command.messageId);
     await refresh();
+    if (command.type === "archiveMessage") notify(archived ? "Message restored to chat." : "Message moved to Archived.");
+    if (command.type === "deleteForMe") notify("Message deleted for you.");
   }
   const other = peer(chat, contacts, viewerId);
   const name = chatName(chat, contacts, viewerId);
   return <div className={s.viewport}>
-    <div className={s.timeline} ref={scroll} role="log" aria-label="Message history" aria-live="polite"
+    <div className={s.timeline} ref={scroll} role="log" aria-label={archived ? "Archived messages" : "Message history"} aria-live="polite"
       onScroll={({ currentTarget: node }) => {
         bottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 65;
         setAway(!bottom.current);
@@ -130,6 +140,7 @@ function Timeline({ chat, search, onReply, onEdit }: {
         {history.isError && <p className={s.note}>Couldn’t load message history. <button onClick={() => void refetch()}>Try again</button></p>}
         {!pages && !history.isError && <p className={s.note}>Loading messages…</p>}
         {pages && !items.length && (search ? <p className={s.note}>No messages match your search.</p> :
+          archived ? <p className={s.note}>No archived messages in this chat.</p> :
           <div className={s.beginning}><Avatar contact={other} large unavailable={!!chat.unavailableName}/><h3>{name}</h3>
             <p>{chat.name ? chat.memberIds.length + " members" : other?.team}</p>
             <small>{chat.name ? "Only members of this group can see these messages." : "Only the two of you can see this conversation."}</small>
@@ -142,21 +153,24 @@ function Timeline({ chat, search, onReply, onEdit }: {
             {newDay && <div className={s.day}>{day(item.createdAt)}</div>}
             <Bubble message={item} own={item.senderId === viewerId} grouped={grouped} groupChat={!!chat.name}
               contacts={contacts} viewerId={viewerId} unavailableName={chat.unavailableName}
-              seenBy={item.id === lastOwn?.id && !search ? readers : []}
+              archived={archived} seenBy={item.id === lastOwn?.id && !search && !archived ? readers : []}
               onReply={() => onReply(item)} onEdit={() => onEdit(item)}
-              onDelete={() => change(item.id)} onReact={emoji => change(item.id, emoji)}/>
+              onArchive={() => change({ type: "archiveMessage", conversationId: chat.id, messageId: item.id, archived: !archived })}
+              onDelete={everyone => change({ type: everyone ? "delete" : "deleteForMe", conversationId: chat.id, messageId: item.id })}
+              onReact={emoji => change({ type: "react", conversationId: chat.id, messageId: item.id, emoji })}/>
           </Fragment>;
         })}
       </div>
     </div>
     {away && !search && <button className={s.jump} aria-label="Jump to latest message" onClick={() => {
       if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-    }}><ArrowDown size={16}/>{!!chat.unread && chat.unread}</button>}
+    }}><ArrowDown size={16}/>{!archived && !!chat.unread && chat.unread}</button>}
   </div>;
 }
 
 export function Thread({ chat }: { chat: Conversation }) {
-  const { contacts, viewerId, open, refresh, showSent, error } = useChat();
+  const { contacts, viewerId, open, refresh, showSent, error, archiveId } = useChat();
+  const archived = archiveId === chat.id;
   const { startCall, busy } = useCalls();
   const [panel, setPanel] = useState<"search" | "info" | null>(null);
   const [search, setSearch] = useState("");
@@ -200,13 +214,14 @@ export function Thread({ chat }: { chat: Conversation }) {
       closePanel();
     }
   }} onPointerDown={event => {
-    if (panel === "info" && event.target instanceof Element && !event.target.closest("." + s.details + ", header")) closePanel();
+    if (panel === "info" && event.target instanceof Element && event.currentTarget.contains(event.target) &&
+        !event.target.closest("." + s.details + ", header")) closePanel();
   }}>
     <header className={s.chatHead}>
       <button className={s.back} onClick={() => open()} aria-label="Back to messages"><ArrowLeft size={19}/></button>
       <button className={s.identity} onClick={() => { closePanel(); if (panel !== "info") setPanel("info"); }}>
         <Avatar contact={other} unavailable={readOnly}/><span className={s.label}><strong>{name}</strong>
-          <small data-typing={!!typing}>{error ? "Reconnecting…" : typing || status}</small>
+          <small data-typing={!!typing}>{chat.archived && "Archived · "}{error ? "Reconnecting…" : typing || status}</small>
         </span>
       </button>
       {meeting && !busy ?
@@ -225,15 +240,20 @@ export function Thread({ chat }: { chat: Conversation }) {
       <button className={s.tool} title="Chat details" aria-label="Chat details" aria-expanded={panel === "info"}
         onClick={() => { closePanel(); if (panel !== "info") setPanel("info"); }}><Info size={18}/></button>
     </header>
+    {archived && <div className={s.archiveBar}>
+      <Archive size={16}/><strong>Archived messages</strong>
+      <button type="button" onClick={() => open(chat.id)}>Back to chat</button>
+    </div>}
     {panel === "search" && <form className={s.find} onSubmit={e => { e.preventDefault(); setTerm(search.trim()); }}>
-      <Search size={16}/><input autoFocus aria-label="Search this chat" placeholder="Search messages or file names"
+      <Search size={16}/><input autoFocus aria-label="Search this chat" placeholder={archived ? "Search archived messages" : "Search messages or file names"}
         value={search} maxLength={120} onChange={e => { setSearch(e.target.value); if (!e.target.value) setTerm(""); }}
         onKeyDown={e => { if (e.key === "Escape") closePanel(); }}/>
       <button type="submit">Search</button><button type="button" aria-label="Close search" onClick={closePanel}><X size={17}/></button>
     </form>}
-    <Timeline chat={chat} key={term} search={term}
+    <Timeline chat={chat} key={term} search={term} archived={archived}
+      onRemove={id => { if (edit?.id === id || reply?.id === id) cancel(); }}
       onEdit={item => { cancel(); setEdit(item); }} onReply={item => { cancel(); setReply(item); }}/>
-    {readOnly ? <p className={s.readOnly} role="status"><LockKeyhole size={17}/>
+    {archived ? null : readOnly ? <p className={s.readOnly} role="status"><LockKeyhole size={17}/>
       This member is unavailable. You can still read and search past messages.
     </p> : <Composer viewerId={viewerId} conversationId={chat.id} contacts={contacts} reply={reply} edit={edit}
       onCancel={cancel} onSend={send} onTyping={() => {

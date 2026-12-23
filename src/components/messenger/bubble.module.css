@@ -53,16 +53,8 @@
 .reactions span {font:15px/1.25 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
 .reactions button:hover {border-color:var(--muted)}
 .reactions button[aria-pressed=true] {border-color:#5894dd;background:color-mix(in srgb,#1877df 10%,var(--panel))}
-.confirm.confirm {width:min(410px,calc(100vw - 24px));padding:24px;border-radius:17px}
-.confirm.confirm h2 {font-size:20px;margin:0 35px 10px 0;letter-spacing:-.03em}
-.confirm p {font-size:14px;line-height:1.55}
-.confirm footer {display:flex;gap:10px;justify-content:flex-end;margin-top:19px}
-.confirm footer button {padding:8px 16px;font-weight:550;border:1px solid var(--line);border-radius:9px;font-size:14px}
-.confirm footer button:hover {background:var(--active)}
-.confirm footer button:last-child {background:#bd263e;color:white;border-color:transparent}
-.confirm footer button:last-child:hover {background:#a51f35}
-.confirm.confirm [role=alert],.error {font-size:12px;color:#b02840;overflow-wrap:anywhere}
-:global([data-theme=dark]) .confirm.confirm [role=alert],:global([data-theme=dark]) .error {color:#ffadbc}
+.error {font-size:12px;color:#b02840;overflow-wrap:anywhere}
+:global([data-theme=dark]) .error {color:#ffadbc}
 @container (max-width:570px) {
   .content {max-width:calc(100% - 38px)}
   .row {gap:6px}

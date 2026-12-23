@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Pin, Search, SquarePen, UserRoundMinus, Users, X } from "lucide-react";
+import { Archive, BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Pin, Search, SquarePen, UserRoundMinus, Users, X } from "lucide-react";
 import { chatGroupLimit, type ChatContact, type Conversation } from "@/lib/messenger";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useChat } from "./context";
+import { ChatActions } from "./manage";
 import { chatName, isOnline, peer, shortTime, typingText } from "./client";
 import s from "./messenger.module.css";
 
@@ -93,29 +94,32 @@ export function NewConversation({ children, className, label = "New message" }: 
 }
 
 function ChatRow({ chat }: {chat: Conversation}) {
-  const { contacts, viewerId, activeId, open } = useChat();
+  const { contacts, viewerId, activeId, archiveId, open } = useChat();
   const other = peer(chat, contacts, viewerId);
   const name = chatName(chat, contacts, viewerId);
   const latest = chat.latest;
   const author = latest && (latest.senderId === viewerId ? "You" :
     chat.name ? contacts.find(person => person.id === latest.senderId)?.name.split(" ")[0] : "");
   const typing = typingText(chat, contacts);
-  return <button className={s.item} data-unread={!!chat.unread} aria-current={activeId === chat.id ? "true" : undefined}
-    onClick={() => open(chat.id)} aria-label={"Open chat with " + name}>
-    <Avatar contact={other} unavailable={!!chat.unavailableName}/>
-    <span className={s.label}>
-      <span className={s.line}><strong>{name}</strong>
-        {chat.unavailableName && <LockKeyhole size={13} aria-label="Read-only"/>}
-        {chat.muted && <BellOff size={13} aria-label="Muted"/>}
-        {latest && <time dateTime={latest.createdAt}>{shortTime(latest.createdAt)}</time>}
+  return <div className={s.chatRow}>
+    <button className={s.item} data-unread={!!chat.unread} aria-current={activeId === chat.id && archiveId !== chat.id ? "true" : undefined}
+      onClick={() => open(chat.id)} aria-label={"Open chat with " + name}>
+      <Avatar contact={other} unavailable={!!chat.unavailableName}/>
+      <span className={s.label}>
+        <span className={s.line}><strong>{name}</strong>
+          {chat.unavailableName && <LockKeyhole size={13} aria-label="Read-only"/>}
+          {chat.muted && <BellOff size={13} aria-label="Muted"/>}
+          {latest && <time dateTime={latest.createdAt}>{shortTime(latest.createdAt)}</time>}
+        </span>
+        <span className={s.line}>
+          <small data-typing={!!typing}>{typing || (latest ? (author ? author + ": " : "") + latest.body :
+            chat.unavailableName ? "Conversation history" : "Start the conversation")}</small>
+          {!!chat.unread && <span className="chat-counter" data-muted={chat.muted}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
+        </span>
       </span>
-      <span className={s.line}>
-        <small data-typing={!!typing}>{typing || (latest ? (author ? author + ": " : "") + latest.body :
-          chat.unavailableName ? "Conversation history" : "Start the conversation")}</small>
-        {!!chat.unread && <span className="chat-counter" data-muted={chat.muted}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
-      </span>
-    </span>
-  </button>;
+    </button>
+    <div className={s.rowActions}><ChatActions chat={chat} compact/></div>
+  </div>;
 }
 
 function QuickStart({ contact, compact }: { contact: ChatContact; compact?: boolean }) {
@@ -139,12 +143,14 @@ function QuickStart({ contact, compact }: { contact: ChatContact; compact?: bool
 }
 
 export function Directory() {
-  const { contacts, conversations, viewerId, loading, full, error } = useChat();
+  const { contacts, conversations, viewerId, loading, full, error, filter, setFilter, open, archiveId } = useChat();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("All");
   const term = search.trim().toLowerCase();
-  const chats = conversations.filter(chat => (filter === "All" || (filter === "Groups" ? chat.name : chat.unread)) &&
-    chatName(chat, contacts, viewerId).toLowerCase().includes(term))
+  const archived = filter === "Archived";
+  const matchesName = (chat: Conversation) => chatName(chat, contacts, viewerId).toLowerCase().includes(term);
+  const messageArchives = archived ? conversations.filter(chat => chat.archivedCount && matchesName(chat)) : [];
+  const chats = conversations.filter(chat => !!chat.archived === archived && matchesName(chat) &&
+    (filter === "Groups" ? chat.name : filter === "Unread" ? chat.unread : true))
     .sort((a, b) => (b.latest?.createdAt ?? "").localeCompare(a.latest?.createdAt ?? ""));
   const pinned = chats.filter(chat => chat.pinned);
   const rest = chats.filter(chat => !chat.pinned);
@@ -157,19 +163,32 @@ export function Directory() {
       </div>
       <SearchField label="Search chats or people" value={search} setValue={setSearch}/>
       <div className={s.tabs} role="group" aria-label="Filter conversations">
-        {["All", "Unread", "Groups"].map(item => <button key={item} aria-pressed={filter === item}
+        {["All", "Unread", "Groups", "Archived"].map(item => <button key={item} aria-pressed={filter === item}
           onClick={() => setFilter(item)}>{item}</button>)}
       </div>
     </div>
     <div className={s.results}>
       {error && <p className={s.error} role="status">Can’t update messages. Reconnecting…</p>}
-      {!!pinned.length && <h3><Pin size={13}/>Pinned</h3>}
+      {archived && !!chats.length && <h3><Archive size={14}/>Archived chats</h3>}
+      {!archived && !!pinned.length && <h3><Pin size={13}/>Pinned</h3>}
       {pinned.map(c => <ChatRow key={c.id} chat={c}/>)}
-      {!!rest.length && !!pinned.length && <h3>Recent</h3>}
+      {!archived && !!rest.length && !!pinned.length && <h3>Recent</h3>}
       {rest.map(c => <ChatRow key={c.id} chat={c}/>)}
+      {!!messageArchives.length && <h3><Archive size={14}/>Archived messages</h3>}
+      {messageArchives.map(chat => {
+        const name = chatName(chat, contacts, viewerId);
+        return <button key={chat.id} className={s.item} aria-label={"View archived messages in " + name}
+          aria-current={archiveId === chat.id ? "true" : undefined} onClick={() => open(chat.id, full, true)}>
+          <Avatar contact={peer(chat, contacts, viewerId)} unavailable={!!chat.unavailableName}/>
+          <span className={s.label}><strong>{name}</strong>
+            <small>{chat.archivedCount} archived {chat.archivedCount === 1 ? "message" : "messages"}</small>
+          </span>
+        </button>;
+      })}
       {!!available.length && <h3>{term ? "People" : "Start a chat"}</h3>}
       {available.map(person => <QuickStart key={person.id} contact={person}/>)}
-      {!chats.length && !available.length && !error && <p className={s.note}>{loading ? "Loading…" : term ? "No matches found." :
+      {!chats.length && !messageArchives.length && !available.length && !error && <p className={s.note}>{loading ? "Loading…" : term ? "No matches found." :
+        archived ? "Chats and messages you archive will appear here." :
         filter === "Unread" ? "You’re all caught up." : filter === "Groups" ? "No group chats yet." : "No conversations yet."}</p>}
     </div>
   </section>;
