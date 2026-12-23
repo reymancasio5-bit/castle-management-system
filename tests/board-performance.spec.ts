@@ -22,6 +22,43 @@ function makeBoard(ownerId: string): StandaloneBoard {
   };
 }
 
+for (const dark of [false, true]) {
+  test(`imported board summaries stay clear of the frozen columns in ${dark ? "dark" : "light"} mode`, async ({page}) => {
+    const workspace = createSeed();
+    const board = makeBoard(workspace.viewerId);
+    // Keep the first footer in view. Exercise both windowed and small tables.
+    board.rows = board.rows.filter((_, i) => i < 8 || (!dark && i >= 24));
+    workspace.boards.standalone = [board];
+    await page.route("**/api/workspace", route => route.fulfill({json:{mode:"demo", workspace}}));
+    await page.addInitScript(value => localStorage.setItem("castle-dark", String(value)), dark);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto("/#castle/board");
+    const region = page.getByRole("region", {name:"Board table"});
+    const table = region.getByRole("table", {name:"Group 0", exact:true});
+    await expect(table.locator("tfoot")).toBeInViewport();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({width, height:900});
+      for (const left of [225, 3000]) {
+        await region.evaluate((el, x) => { el.scrollLeft = x; }, left);
+        await expect.poll(() => table.evaluate(el => {
+          const header = el.querySelector('th[data-field="name"]')!.getBoundingClientRect();
+          const foot = el.querySelector("tfoot")!.getBoundingClientRect();
+          const y = foot.top + foot.height / 2;
+          const cell = (x:number) => document.elementFromPoint(x,y)?.closest("td");
+          const spacer = cell(header.right - 5);
+          const data = cell(header.right + 30);
+          const field = document.elementFromPoint(header.right + 30,header.top + 10)?.closest("th");
+          return {
+            frozen: spacer === cell(header.left - 10) && spacer?.getBoundingClientRect().right === header.right,
+            opaque: !!spacer && getComputedStyle(spacer).backgroundColor === getComputedStyle(document.body).backgroundColor,
+            aligned: !!data?.querySelector(".bd-summary") && data.getBoundingClientRect().left === field?.getBoundingClientRect().left,
+          };
+        })).toEqual({frozen:true, opaque:true, aligned:true});
+      }
+    }
+  });
+}
+
 test("large imported boards keep editors bounded and retain edits across scrolling and slow saves", async ({page}) => {
   test.setTimeout(90000);
   let workspace = createSeed();

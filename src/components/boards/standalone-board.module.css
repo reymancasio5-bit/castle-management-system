@@ -103,7 +103,7 @@
 .tools > button:first-child { display: flex; gap: 6px; align-items: center; margin-right: 6px }
 .tools > button:first-child svg, .empty > button svg { color: white }
 .settings { padding: 6px; display: grid; gap: 8px; width: min(240px, 85vw) }
-.scroll { --name-width: 266px; --marker-width: 38px; --back: var(--bd-bg); padding-right: 10px }
+.scroll { --name-width: 266px; --marker-width: 38px; padding-right: 10px }
 .scroll .group { margin: 3px 0 28px; width: max(100%, calc(var(--name-width) + var(--marker-width) + var(--fields))) }
 .scroll .group table { width: 100% }
 .window { position: relative; overflow-anchor: none }
@@ -131,7 +131,14 @@
 .group :global(.bc-cell), .group tbody td select:global(.bc-cell) { height: 34px }
 .group :global(.bd-grouphead) { margin-bottom: 6px }
 .group :global(.bd-grouphead) button { font-size: 17px; font-weight: 550; gap: 8px }
-.group tfoot tr > td:first-child { background: transparent; border: none }
+/* The footer spacer spans the frozen checkbox and item name columns. */
+.group tfoot tr > td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--back);
+  border: none;
+}
 .group tfoot tr > td:last-child { background: var(--bd-header); border: solid var(--bd-edge); border-width: 0 1px 1px 0 }
 .group tfoot tr > td:nth-child(2) { border-left: 1px solid var(--bd-edge); border-bottom-left-radius: 5px }
 .scroll .none { padding: 20px 0 }
