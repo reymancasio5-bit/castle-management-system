@@ -18,7 +18,7 @@ Send JSON to `POST /api/auth`. All actions return `{ ok: true }` on success exce
 
 The administrator shares the link privately. The browser places the token in the URL fragment `#join/<token>` and exchanges it through the auth endpoint. Email delivery and mailbox verification are outside this flow. The PostgreSQL backend rejects direct `acceptInvitation` commands, client-selected acting identities and changes to the sign-in email. It scopes every returned snapshot to the session. A member’s saved profile and preferences come from the employee record.
 
-For a Files column, `POST /api/board-files` takes multipart form fields `board`, `rowId`, `columnId` and repeated `files` entries. The server validates the same headers and row permissions as a command. It accepts up to 20 files totaling 10 MiB, saves the bytes and updates the cell atomically, then returns a workspace envelope. `GET /api/board-files?key=<uuid>` returns an attachment only when the caller can see a referencing cell. An ordinary `setBoardCell` command can remove file references. It cannot attach arbitrary keys. Downloads bypass caches.
+For a Files column, `POST /api/board-files` takes multipart form fields `board`, `rowId`, `columnId` and repeated `files` entries. The server validates the same headers and row permissions as a command. It accepts up to 20 files totaling 10 MiB, saves the bytes and updates the cell atomically, then returns a workspace envelope. `GET /api/board-files?key=<uuid>` requires access to a referencing cell, task attachment, update or reply. An ordinary `setBoardCell` command can remove file references. It cannot attach arbitrary keys. Downloads bypass caches.
 
 Each database holds one workspace. A row lock serializes changes. Each collection has a table with one JSONB record per domain object and generated relational keys. Account credentials, sessions and file contents stay outside the snapshot. The full snapshot is loaded on the server, so capacity planning should account for workspace size and concurrent writers.
 
@@ -33,7 +33,9 @@ Send same-origin JSON to `POST /api/access` with the session cookie and `X-Castl
 | preview | employeeId | Returns `{ listings: number }` for the member’s open listings. |
 | history | before? | Returns `{ events: AccessEvent[], next?: string }`, newest first, up to 30 events per page. Pass `next` as `before` for older events. |
 
-The optional employee field `pageAccess` maps page IDs to booleans. Accepted IDs are `dashboard`, `work`, `projects`, `board`, `onboarding`, `team`, `messages`, `discussions`, `assistant` and `reports`. An omitted entry inherits the existing role and team policy. False denies access. True enables all actions available on the page. An explicit grant to Tasks, Projects or Discussions applies workspace-wide for that page. Other pages respect the underlying task and project scopes. Keep private boards, conversation membership, user administration and personal account controls separate. Project update feeds use Discussions access. Require access to all affected tasks for cascading project deletions.
+The optional employee field `pageAccess` maps page IDs to booleans. Accepted IDs are `dashboard`, `work`, `projects`, `board`, `onboarding`, `team`, `messages`, `sop`, `assistant` and `reports`. An omitted entry inherits the existing role and team policy. False denies access. True enables all actions available on the page. An explicit grant to Tasks or Projects applies workspace-wide for that page. Other pages respect the underlying task and project scopes. Keep private boards, conversation membership, user administration and personal account controls separate. Require access to all affected tasks for cascading project deletions.
+
+Use `projects` for all project conversations, including existing threads. Ignore `pageAccess.discussions` when reading older records and omit it from new grants. The legacy `#castle/discussions` link redirects to Projects. Links in the form `#castle/discussions/<projectId>?update=<updateId>` open the corresponding project update, subject to current access. The conversation records remain in `workspace.threads`.
 
 Check the current employee on each request, including uploads, downloads and calls. End live messaging sessions on Messages revocation. Scope workspace responses, notifications and activity to the allowed records. Return other members’ page settings only to administrators. Store changes in employee JSON, increment the revision and record `Page access changed` in access history. Do not change the member’s role, team or sessions for unrelated pages.
 
@@ -117,17 +119,31 @@ Start polling with an empty `peers` array. Each response lists the other current
 
 In both modes, negotiate audio, then camera video if requested, then a separate send/receive video transceiver for the screen. Set `sharing` when sending display video. The microphone and camera remain independent.
 
-### Project and task updates
+### Board, task and project updates
 
-Send these commands to `POST /api/commands` in PostgreSQL mode. Each target uses `board` (`tasks` or `projects`) and `rowId`. The server verifies the current session can see the active item and that the root update belongs to that item.
+Send these commands to `POST /api/commands` in PostgreSQL mode. The server checks the page permission, the active record and any referenced root update. Each panel reads only its own conversation, attachments and activity.
+
+| Panel | Target fields | Required access | Link to the panel |
+| --- | --- | --- | --- |
+| Board item | `board: "standalone"`, `boardId` (UUID), `rowId` | Board page and visibility of this board and item | `#castle/board/<boardId>/updates/<rowId>` |
+| Task | `board: "tasks"`, `rowId` | Tasks page and task access | `#castle/work/updates/<rowId>` |
+| Project | `board: "projects"`, `rowId` | Projects page and project access | `#castle/projects/updates/<rowId>` |
+
+Include `boardId` only for standalone boards. URL-encode each path component. Append `/<updateId>` to open a specific root post.
 
 | Command | Additional fields | Effect |
 | --- | --- | --- |
-| postUpdate | body, parentId? | Post an update or reply. Project updates are threads with an automatically derived subject and `inlineUpdate: true`. Task replies have a `parentId` in the task's flat comment list. |
+| postUpdate | body, parentId? | Post an update or reply to a root post. Project updates are threads with an automatically derived subject and `inlineUpdate: true`. Task replies store `parentId`. Standalone replies store the resolved `parentIndex`. |
 | toggleUpdateLike | updateId | Toggle the authenticated viewer in the root update's `likedBy` array. |
 | seeUpdates | updateIds | Record the viewer once per root update in `seenBy`. |
 
-For real attachments, use `POST /api/update-files` with the same origin and Castle request header. Send multipart form data with one `command` containing serialized `postUpdate` JSON and up to 20 `files` totaling 10 MiB. PostgreSQL commits the post and all attachments together. Download an authorized attachment with `GET /api/board-files?key=<attachment.id>` when `downloadable` is true. Older file name references lack this flag. The browser demo uses IndexedDB and local metadata. API clients cannot supply `demoFiles`.
+Standalone updates append to the row’s `updates` array. For a historical entry without an ID, use `import-<index>` where the index is its zero-based position in the original array including replies. Sorting the panel does not change that ID. Send the root ID as `parentId` when replying, even for imported posts. A new post or reply increments the board revision and records activity on that row. Likes and read receipts leave the revision unchanged.
+
+When a shared board is visible, `workspace.boardMentionIds` lists visible teammates with Board access for mention suggestions. Private boards further restrict suggestions to their owner and administrators. The server checks the recipient’s access before sending a mention. Bell notifications include `boardId`, `rowId` and the root `updateId`, including for mentions in replies. Filter notifications against current item access on every read. Imported messages do not generate mention notifications.
+
+For attachments on any of these panels, use `POST /api/update-files` with the same origin and Castle request header. Send multipart form data with one `command` containing serialized `postUpdate` JSON and up to 20 `files` totaling 10 MiB. PostgreSQL commits the post and all attachments together. Download an authorized attachment with `GET /api/board-files?key=<attachment.id>` when `downloadable` is true. Older file name references lack this flag. The browser demo uses IndexedDB and local metadata. API clients cannot supply `demoFiles`.
+
+Archived board items retain files for restoration. Only an accessible, active reference permits download. A duplicate item or board keeps its own references. Deleting an item or board removes the underlying bytes only after the last reference disappears.
 
 ## Common endpoints and optional upstream mapping
 
@@ -142,7 +158,7 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 
 | Type | Fields |
 | --- | --- |
-| Workspace | viewerId, employees, projects, tasks, mistakes, boards, notifications, threads, activity, settings, invitations |
+| Workspace | viewerId, employees, projects, tasks, mistakes, boards, notifications, threads, activity, settings, invitations, optional boardMentionIds |
 | Employee | id, name, role, title, team, email, initials, color, optional emailNotifications, desktopNotifications, accessStatus (active by default, deactivated or removed) and accessRevision (zero by default) |
 | AccessEvent | id, createdAt, actor, actorId?, target, targetId?, email, action, detail |
 | TransferCounts | tasks, projects, listings (nonnegative integers) |
@@ -153,18 +169,19 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | MistakeInput | projectId, memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
 | Mistake | All MistakeInput fields plus id, createdAt and updatedAt |
 | BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules, optional variants |
-| StandaloneBoard | id (UUID), name, ownerId, shared (boolean), columns, groups and rows in source order |
-| StandaloneRow | id, optional groupId, cells keyed by column ID and optional updates |
+| StandaloneBoard | id (UUID), name, ownerId, shared (boolean), columns, groups, ordered rows and optional revision (defaults to 0) |
+| StandaloneRow | id, cells keyed by column ID, optional groupId, parentId, updates, activity, archived and archivedWithParent |
+| Standalone update | body, optional parentIndex, id, authorId, authorName, createdAt, attachments, likedBy and seenBy |
 | BoardColumn | id, name, type, width in pixels, optional options, colors, formula and builtin |
 | BoardGroup | id, name, color |
 | BoardRule | id, when (status), field (priority, person or date), value (priority name, employee ID or string containing a day offset from 0 through 365) |
 | Subtask | id, title, done |
-| Comment | id, authorId, body, createdAt, optional attachment metadata array |
-| Attachment | id, name, size label, createdAt |
+| Comment | id, authorId, body, createdAt, optional parentId, attachments, likedBy and seenBy |
+| Attachment | id, name, size label, createdAt and optional downloadable |
 | Submission | id, authorId, note, createdAt, optional attachment filename |
 | Activity | id, actorId, text, createdAt, optional projectId and taskId |
-| Notification | id, recipientId, kind, title, body, read, createdAt, optional taskId and projectId |
-| DiscussionThread | id, projectId, title, authorId, body, createdAt, comments, attachments |
+| Notification | id, recipientId, kind, title, body, read, createdAt, optional taskId, projectId, boardId, rowId and updateId |
+| DiscussionThread | id, projectId, title, authorId, body, createdAt, comments, attachments, optional inlineUpdate, likedBy and seenBy |
 | Settings | displayName, email, organization, teamName, emailNotifications, desktopNotifications |
 
 IDs are opaque strings. Deadline and target dates are ISO calendar dates. Timestamps include a time zone. Status values are `To Do`, `In Progress`, `Blocked`, `In Review`, and `Done`. Priority values are `Low`, `Medium`, and `High`. Roles are `Administrator`, `Manager`, and `Employee`. Notification kinds are `Assignment`, `Mention`, `Reminder`, and `Review request`.
@@ -190,9 +207,11 @@ Send the discriminator in a string field named `type`. The body also contains th
 | updateTask | taskId, input: Partial<TaskInput> | Apply only supplied fields. Validate assignment changes and record the update. |
 | editSubtask | taskId, subtaskId?, title? | Provide only a title to create, both fields to rename or only a subtaskId to remove. |
 | importBoard | id, name, shared, columns, groups, rows | Create an independent board for the authenticated member in one transaction. |
+| createBoard | id, name, shared | Start an empty board with a group, item name, status, person and due date. |
+| changeBoard | boardId, action, revision? | Apply one board operation. A mismatched revision returns HTTP 409 STALE_BOARD. |
 | addBoardItem | boardId, groupId?, name | Append an item with a generated ID to a visible board. |
-| editBoardItem | boardId, rowId, columnId, value | Set a visible board cell. An empty string clears any field except the item name. |
-| renameBoard | boardId, name | Only the creator or an administrator can rename a board. |
+| editBoardItem | boardId, rowId, columnId, value, expectedValue? | Set an active cell. A mismatch returns HTTP 409 STALE_CELL. An empty string clears any field except the item name. |
+| renameBoard | boardId, name | Requires board management access. |
 | setBoardCell | board, rowId, columnId, value | Write a custom cell. An empty string clears its value. |
 | setBoardColumns | board, columns: BoardColumn[] | Replace the ordered column list. Keep the name column first and retain built-in fields and their active replacements. Deleting a custom column removes all its saved types and cells. |
 | changeColumnType | board, columnId, to | Select one single-column type from Column Center for an existing column other than the item name. The active column stays in position and retains its name and width. Use the returned ID for future edits. |
@@ -228,7 +247,9 @@ The browser reads the spreadsheet locally and sends one `importBoard` JSON comma
 
 The optional `workspace.boards.standalone` array contains independent boards. PostgreSQL stores it in the existing workspace `boards` JSONB field. Append a board with the authenticated member’s ID as `ownerId`. Leave assignments, task and project tables, discussions, notifications and activity unchanged.
 
-- Any active member with Board access can import. The owner and administrators can view, edit and rename the board. With `shared: true`, members with Board access can view, add and edit items. A full Board grant also allows renaming shared boards. Filter the entire board list on every response. Return HTTP 404 when a requested board is hidden or missing.
+- Any active member with Board access can import or create a board. The owner and administrators can manage it. When shared, members with Board access can work on items, including deletion, and members with a full Board grant can manage the board. Filter the board list on every response. Return HTTP 404 for hidden or missing boards.
+- Use `changeBoard.action.kind` for item operations (`saveItem`, `setCells`, `moveItems`, `duplicateItems`, `archiveItems`, `restoreItems`, `deleteItems`). The older `postUpdate` action accepts a row ID and optional `parentIndex`. For new integrations, use the [update commands](#board-task-and-project-updates) with the root post ID for replies. Only imports can supply historical updates. A row's optional `parentId` must identify a top-level row in its own group. Moving or deleting a parent includes its subitems. Restoring it also restores subitems archived with it.
+- Management operations add, update, move, duplicate or delete a column or group, change sharing (`setSharing`), create a private copy (`duplicateBoard`) or delete the board (`deleteBoard`). Deleting a group clears its rows' group IDs. See `BoardAction` in `src/lib/domain.ts` for the payloads. Successful mutations increment the affected board's revision. Refresh before retrying a conflicting edit.
 - The board `id` is a UUID. Reject a repeated board ID with HTTP 409. Board, group and column names are nonempty and limited to 180 characters. Column, group and row IDs must be unique within their respective lists. IDs can be reused across boards.
 - Supply 1–512 `columns`, up to 5,000 `groups` and 1–5,000 `rows`. Preserve their order. The first column has ID `name`, type `text` and the selected heading. Exclude built-in and formula columns. Use `#RRGGBB` colors for groups and labels. Each label column supports up to 100 distinct options. Validate each row’s optional `groupId` and every cell key against the same board. Require a nonempty `cells.name` for every item.
 - Each cell is a string of up to 32,000 characters. Supported column types include `text`, `long-text`, `person-name` (display names without workspace account links), `label` (one of the column’s options), `numbers` (finite decimal), `tags` (JSON string array), `link` (HTTP or HTTPS URL, optionally encoded as `[url, label]`), `checkbox` (`true` or `false`), `email` and `date` (ISO calendar date).

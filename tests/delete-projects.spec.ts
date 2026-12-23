@@ -33,7 +33,7 @@ test("bulk project deletion counts archived tasks, preserves selection on cancel
   await expect(single).toContainText("Data Operations");
   await expect(single).toContainText("3 tasks");
   await expect(single).toContainText("including archived tasks");
-  await expect(single).toContainText("discussions, mistake records and unshared files");
+  await expect(single).toContainText(/(?:updates|comments), mistake records and unshared files/i);
   await expect(single).toContainText("Workspace members and invitations will remain");
   await expect(single).toContainText("This cannot be undone");
   await button(single, "Cancel").click();

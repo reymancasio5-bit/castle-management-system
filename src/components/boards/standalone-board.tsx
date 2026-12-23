@@ -1,24 +1,24 @@
 "use client";
 
-import { fullPage } from "@/lib/page-access";
-
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  ChevronDown, ChevronsLeft, ChevronsRight, Columns3, FileUp, FolderOpen, LockKeyhole,
-  PanelLeft, Plus, Search, Table2, Users,
+  ChevronDown, ChevronsLeft, ChevronsRight, Columns3, FileUp, FolderOpen, LockKeyhole, Copy, Pencil, Trash2,
+  PanelLeft, Plus, RefreshCw, Search, Table2, Users,
 } from "lucide-react";
 import { faEllipsis } from "@fortawesome/free-solid-svg-icons";
-import { visibleStandaloneBoards } from "@/lib/board-import";
-import type { StandaloneBoard } from "@/lib/domain";
+import { canManage, visibleStandaloneBoards } from "@/lib/board-import";
+import type { BoardAction, StandaloneBoard } from "@/lib/domain";
 import { useCastle } from "../castle-context";
 import { ImportCsv } from "./import-csv";
-import { Menu, Modal, NamePrompt } from "./ui";
+import { Menu, Modal } from "./ui";
 import { StandaloneTable } from "./standalone-table";
+import { BoardUpdatesPanel } from "./board-updates";
 import "./board.css";
 import styles from "./standalone-board.module.css";
 
-function BoardList({boards, selected, onSelect, onImport}: {
-  boards: StandaloneBoard[]; selected?: string; onSelect: (id: string) => void; onImport: () => void;
+function BoardList({boards, selected, onSelect, onNew}: {
+  boards: StandaloneBoard[]; selected?: string; onSelect: (id: string) => void; onNew: () => void;
 }) {
   const [search, setSearch] = useState("");
   const matching = boards.filter(b => b.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
@@ -27,7 +27,7 @@ function BoardList({boards, selected, onSelect, onImport}: {
       <input type="search" aria-label="Find a board" placeholder="Find a board" value={search} onChange={e => setSearch(e.target.value)}/>
     </label>
     <div className={styles.section}><strong>Content</strong>
-      <button className="bd-tool" aria-label="Import another board" title="Import A Board" onClick={onImport}><Plus size={17}/></button>
+      <button className="bd-tool" aria-label="New Board" title="New Board" onClick={onNew}><Plus size={17}/></button>
     </div>
     <nav aria-label="Boards" className={styles.list}>
       {[true, false].map(shared => {
@@ -47,10 +47,81 @@ function BoardList({boards, selected, onSelect, onImport}: {
   </>;
 }
 
+
+type Operation = "new" | "rename" | "share" | "duplicate" | "delete";
+function BoardDialog({operation,board,close,select}:{
+  operation:Operation; board?:StandaloneBoard; close:()=>void; select:(id:string)=>void;
+}) {
+  const {mutate} = useCastle();
+  const [snapshot] = useState(board);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [name,setName] = useState(operation==="rename" ? snapshot!.name :
+    operation==="duplicate" ? snapshot!.name.slice(0,173)+" (Copy)" : "");
+  const [shared,setShared] = useState(false);
+  const title = {new:"New Board",rename:"Rename Board",share:snapshot?.shared ? "Make Private":"Share With Workspace",
+    duplicate:"Duplicate Board", delete:"Delete Board"}[operation];
+  const submit = operation==="new" ? "Create Board" : operation==="rename" ? "Save" : title;
+  const removing = operation==="delete";
+  async function save(event:FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);setError("");
+    try {
+      const id = crypto.randomUUID();
+      if (operation==="new") await mutate({type:"createBoard",id,name:name.trim(),shared},"Board created");
+      else if (operation==="rename") await mutate({type:"renameBoard",boardId:snapshot!.id,name:name.trim()},"Board renamed");
+      else if (snapshot) {
+        const action:BoardAction = operation==="share" ? {kind:"setSharing",shared:!snapshot.shared} :
+          removing ? {kind:"deleteBoard"} : {kind:"duplicateBoard",id,name:name.trim()};
+        await mutate({type:"changeBoard",boardId:snapshot.id,revision:snapshot.revision??0,action},
+          removing ? "Board deleted" : operation==="share" ? "Board visibility updated" : "Board duplicated");
+      }
+      if (removing) select("");
+      else if (operation==="new" || operation==="duplicate") select(id);
+      close();
+    } catch (e) {
+      setBusy(false);setError(e instanceof Error ? e.message : "Could not save this board.");
+    }
+  }
+  return <Modal title={title} onClose={close} busy={busy}>
+    <form className="bd-form" onSubmit={save}>
+      {operation==="share" ? <p>{snapshot?.shared
+        ? "Only the board owner and administrators will have access. Other workspace members will lose access."
+        : "Everyone with Board access will be able to read and edit the items, including their updates and subitems."}</p> :
+        <>
+          {removing && <p>All groups, items, archived rows and conversations on this board will be permanently deleted.
+            Enter <strong>{snapshot!.name}</strong> to confirm.</p>}
+          <label>Board Name<input autoFocus required value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></label>
+        </>}
+      {operation==="new" && <label className="bd-check"><input type="checkbox" checked={shared}
+        onChange={e=>setShared(e.target.checked)}/>Share With Workspace</label>}
+      {operation==="duplicate" && <p>The new board is private. You can share it later from Board Options.</p>}
+      {error && <p role="alert">{error}</p>}
+      <footer><button type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button disabled={busy || (operation!=="share" && !name.trim()) || (removing && name!==snapshot!.name)}
+          className={removing ? styles.danger : "bd-primary"}>{submit}</button>
+      </footer>
+    </form>
+  </Modal>;
+}
+
 const collapsedKey = "castle-board-list-collapsed";
 
-export default function StandaloneBoards({section}: {section?: string}) {
-  const {workspace, employee, mutate} = useCastle();
+export default function StandaloneBoards({section,boardUpdates}: {
+  section?: string; boardUpdates?: {boardId:string; rowId:string; updateId?:string};
+}) {
+  const {workspace, employee, notify} = useCastle();
+  const client = useQueryClient();
+  const [refreshing,setRefreshing] = useState(false);
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await client.invalidateQueries({queryKey:["workspace"],exact:true},{throwOnError:true});
+      notify("Board refreshed");
+    } catch { notify("Could not refresh this board. Please try again."); }
+    finally { setRefreshing(false); }
+  }
   const boards = visibleStandaloneBoards(workspace, employee) ?? [];
   const selectedKey = "castle-last-board-" + employee.id;
   const [last, setLast] = useState(() => {
@@ -60,7 +131,7 @@ export default function StandaloneBoards({section}: {section?: string}) {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(collapsedKey) === "true"; } catch { return false; }
   });
-  const [dialog, setDialog] = useState<"import" | "rename" | "boards">();
+  const [dialog, setDialog] = useState<"import" | Operation | "boards">();
   const close = () => setDialog(undefined);
   const openImport = () => setDialog("import");
   function remember(id: string) {
@@ -71,8 +142,13 @@ export default function StandaloneBoards({section}: {section?: string}) {
     setCollapsed(!collapsed);
     try { localStorage.setItem(collapsedKey, String(!collapsed)); } catch { /* Storage may be disabled. */ }
   }
-  const list = <BoardList boards={boards} selected={board?.id} onImport={openImport} onSelect={id => {remember(id); close();}}/>;
-  const canRename = board && (board.ownerId === employee.id || fullPage(employee, "board"));
+  const list = <BoardList boards={boards} selected={board?.id} onNew={() => setDialog("new")} onSelect={id => {remember(id); close();}}/>;
+  const manage = !!board && canManage(board,employee);
+  function navigate(id:string) {
+    remember(id);
+    window.location.assign(id ? "#castle/board/"+id : "#castle/board");
+    close();
+  }
   return <div className={"bd-theme " + styles.layout}>
     {!collapsed && <aside className={styles.sidebar}>
       <div className={styles.section}><h2>Boards</h2>
@@ -87,33 +163,40 @@ export default function StandaloneBoards({section}: {section?: string}) {
         </button>}
         <button className={"bd-tool " + styles.mobile} aria-label="Show boards" onClick={() => setDialog("boards")}><PanelLeft size={18}/></button>
         <h1 title={board?.name}>{board?.name ?? "Board"}</h1>
-        {board && canRename && <Menu compact label="Board Options" icon={faEllipsis}>{dismiss =>
-          <button onClick={() => {dismiss(); setDialog("rename");}}>Rename Board</button>}
+        {board && manage && <Menu compact label="Board Options" icon={faEllipsis}>{dismiss =>
+          <>
+            <button onClick={() => {dismiss(); setDialog("rename");}}><Pencil size={15}/>Rename Board</button>
+            <button onClick={() => {dismiss(); setDialog("duplicate");}}><Copy size={15}/>Duplicate Board</button>
+            <button onClick={() => {dismiss(); setDialog("share");}}>
+              {board.shared ? <><LockKeyhole size={15}/>Make Private</> : <><Users size={15}/>Share With Workspace</>}
+            </button>
+            <button className="bd-delete" onClick={() => {dismiss(); setDialog("delete");}}><Trash2 size={15}/>Delete Board</button>
+          </>}
         </Menu>}
-        {board && <button className={"bd-tool " + styles.import} onClick={openImport}><FileUp size={16}/>Import</button>}
+        {board && <>
+          <button className={"bd-tool " + styles.import} aria-label="Refresh Board" title="Refresh Board"
+            disabled={refreshing} onClick={refresh}><RefreshCw size={15}/></button>
+          <button className="bd-tool" onClick={openImport}><FileUp size={16}/>Import</button>
+        </>}
       </header>
-      {board ? <>
-        <div className={styles.view}><strong><Table2 size={15}/>Main Table</strong>
-          <span>{board.rows.length} {board.rows.length === 1 ? "item" : "items"}</span>
-          <span className={styles.access} title={board.shared ? "All Workspace Members Can Edit" : "Only the owner and administrators can access this board"}>
-            {board.shared ? <><Users size={14}/>Workspace</> : <><LockKeyhole size={14}/>Private</>}
-          </span>
-        </div>
-        <StandaloneTable board={board} key={board.id}/>
-      </> : <section className={styles.empty}>
+      {board ? <StandaloneTable board={board} key={board.id}/> : <section className={styles.empty}>
         <Table2 size={42} strokeWidth={1.4}/>
-        <h2>Import Your First Board</h2>
-        <p>Choose an Excel workbook or CSV from monday.com, Plaky or another spreadsheet. Review the groups and columns before saving.</p>
-        <button className="bd-primary bd-tool" onClick={openImport}><FileUp size={16}/>Import</button>
+        <h2>Create Your First Board</h2>
+        <p>Start with a blank board or import a CSV or Excel file. You can edit the groups, columns and items after importing.</p>
+        <div className={styles.emptyActions}>
+          <button className="bd-primary bd-tool" onClick={openImport}><FileUp size={16}/>Import</button>
+          <button className="bd-tool" onClick={()=>setDialog("new")}><Plus size={16}/>Create Board</button>
+        </div>
       </section>}
     </div>
     {dialog === "boards" && <Modal title="Boards" onClose={close}><div className={styles.picker}>{list}</div></Modal>}
-    {dialog === "import" && <ImportCsv onClose={close} onImported={({id}) => {
-      remember(id);
-      window.location.hash = "castle/board/" + id;
-      close();
-    }}/>}
-    {dialog === "rename" && canRename && <NamePrompt title="Rename Board" label="Board Name" initial={board.name} onClose={close}
-      onSave={name => {void mutate({type:"renameBoard", boardId:board.id, name}).then(close).catch(() => {});}}/>}
+    {boardUpdates && <BoardUpdatesPanel key={JSON.stringify([boardUpdates.boardId,boardUpdates.rowId,boardUpdates.updateId])}
+      {...boardUpdates} onClose={()=>{
+        window.history.replaceState(null,"","#castle/board"+(board ? "/"+board.id : ""));
+        window.dispatchEvent(new Event("hashchange"));
+      }}/>}
+    {dialog === "import" && <ImportCsv onClose={close} onImported={({id}) => navigate(id)}/>}
+    {dialog && dialog !== "import" && dialog !== "boards" && (dialog==="new" || manage) &&
+      <BoardDialog operation={dialog} board={board} close={close} select={navigate}/>}
   </div>;
 }

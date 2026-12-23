@@ -5,29 +5,51 @@ import {
   ArrowDownWideNarrow, ArrowUpWideNarrow, Check, ChevronDown, Clock3, Files, Link2, Mail,
   Maximize2, MessageCircleHeart, MessagesSquare, Minimize2, Plus, X,
 } from "lucide-react";
-import { hasMention, type BoardName } from "@/lib/domain";
+import { hasMention } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { Drawer, Empty } from "./elements";
 import { useWorkMutation } from "./mutations";
 import { TaskActions, TaskInfo, type TaskSection } from "./task-controls";
 import { TaskForm } from "./task-form";
-import { updateFeed, type Feed } from "./update-data";
+import { updateFeed, updateTarget, type Feed } from "./update-data";
 import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
 import { emailLink, FileLinks, Options, Timestamp, UpdateCard, updateLink } from "./update-card";
 import s from "./updates.module.css";
 
-type PanelProps = {
-  board: BoardName; rowId: string; updateId?: string; onClose: () => void;
-};
+type PanelProps = { rowId: string; updateId?: string; onClose: () => void };
+type ConversationProps = { feed: Feed; updateId?: string; onClose: () => void };
 
-export function UpdatesDrawer(props: PanelProps) {
+export function TaskUpdatesPanel({rowId,updateId,onClose}: PanelProps) {
   const {workspace, employee} = useCastle();
-  const feed = useMemo(()=>updateFeed(workspace,employee,props.board,props.rowId),[workspace,employee,props.board,props.rowId]);
-  if (!feed) return <Drawer label="updates" title="Updates Unavailable" onClose={props.onClose}>
-    <Empty title="This item is no longer available."/>
+  const feed = useMemo(()=>updateFeed(workspace,employee,"tasks",rowId),[workspace,employee,rowId]);
+  if (!feed) return <Drawer label="updates" title="Updates Unavailable" onClose={onClose}>
+    <Empty title="This task is no longer available."/>
   </Drawer>;
-  return <Updates feed={feed} drawer={props}/>;
+  return <TaskConversation key={JSON.stringify([employee.id,rowId])} feed={feed} updateId={updateId} onClose={onClose}/>;
+}
+
+function TaskConversation({feed,updateId,onClose}: ConversationProps) {
+  const {header,body,className} = useUpdateControls(feed,updateId);
+  return <Drawer label="updates" title={feed.title} onClose={onClose} renderHeader={header} className={className}>
+    {body}
+  </Drawer>;
+}
+
+export function ProjectUpdatesPanel({rowId,updateId,onClose}: PanelProps) {
+  const {workspace, employee} = useCastle();
+  const feed = useMemo(()=>updateFeed(workspace,employee,"projects",rowId),[workspace,employee,rowId]);
+  if (!feed) return <Drawer label="updates" title="Updates Unavailable" onClose={onClose}>
+    <Empty title="This project is no longer available."/>
+  </Drawer>;
+  return <ProjectConversation key={JSON.stringify([employee.id,rowId])} feed={feed} updateId={updateId} onClose={onClose}/>;
+}
+
+function ProjectConversation({feed,updateId,onClose}: ConversationProps) {
+  const {header,body,className} = useUpdateControls(feed,updateId);
+  return <Drawer label="updates" title={feed.title} onClose={onClose} renderHeader={header} className={className}>
+    {body}
+  </Drawer>;
 }
 
 function ActivityLog({entries}: {entries:Feed["activity"]}) {
@@ -51,7 +73,9 @@ const filterOptions = {
   "Activity Log": { label: "Filter Activity", options: ["All", "Mine", "Others"] },
 };
 
-export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps; updateId?:string}) {
+// Each page mounts its own drawer and calls this hook inside its keyed conversation.
+// Changing the viewer or item discards the old drafts, observer, filters and tab.
+export function useUpdateControls(feed:Feed,updateId?:string) {
   const {employee, mutate, mode, localAuth} = useCastle();
   const [tab, setTab] = useState<Tab>("Updates");
   const [taskSection, setTaskSection] = useState<TaskSection>();
@@ -84,7 +108,7 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
   );
 
   const markRead = useEffectEvent((updateIds:string[])=>{
-    void mutate({type:"seeUpdates",board:feed.board,rowId:feed.rowId,updateIds}).catch(()=>{});
+    void mutate({type:"seeUpdates",...updateTarget(feed),updateIds}).catch(()=>{});
   });
   // Count only posts that enter the visible feed. Batch intersections so a
   // page of older updates does not issue one workspace write per card.
@@ -155,7 +179,7 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
       <label className={s.filter}>
         <span>{filters[tab]}</span><ChevronDown size={16}/>
         <select aria-label={filterOptions[tab].label} value={filters[tab]} onChange={e=>setFilter(tab,e.target.value)}>
-          {filterOptions[tab].options.filter(name=>!feed.discussionLink || name!=="Board").map(name=><option key={name}>{name}</option>)}
+          {filterOptions[tab].options.filter(name=>name!=="Board" || feed.board!=="standalone").map(name=><option key={name}>{name}</option>)}
         </select>
       </label>
       <button className={s.icon} aria-label="New update" title="New Update" onClick={()=>write()}><Plus/></button>
@@ -171,11 +195,11 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
           <button onClick={()=>write(true)}><MessageCircleHeart/>Give Feedback</button>
         </div>
         <UpdateComposer feed={feed} ref={composer} onPosted={()=>{setFilter("Updates","All");setOldest(false);stream.current?.scrollTo({top:0});}}/>
-        {updates.map(u=><UpdateCard key={u.id} feed={feed} update={u} highlighted={(drawer?.updateId ?? updateId)===u.id} copy={copy}/>)}
+        {updates.map(u=><UpdateCard key={u.id} feed={feed} update={u} highlighted={updateId===u.id} copy={copy}/>)}
         {!updates.length && <div className={s.empty}>
           <MessagesSquare/>
           <strong>{filter==="All" ? "No Updates Yet" : "No Matching Updates"}</strong>
-          {filter==="All" ? <span>Post the first update for this {feed.board==="tasks"?"task":"project"}.</span> :
+          {filter==="All" ? <span>Post the first update for this {feed.board==="tasks"?"task":feed.board==="projects"?"project":"item"}.</span> :
             <button onClick={()=>setFilter("Updates","All")}>Show All Updates</button>}
         </div>}
       </div>
@@ -193,7 +217,5 @@ export function Updates({feed, drawer, updateId}: {feed:Feed; drawer?:PanelProps
     {manual && <div className={s.notice}><input aria-label="Copy manually" readOnly autoFocus value={manual} onFocus={e=>e.currentTarget.select()}/>
       <button className={s.icon} aria-label="Close copy field" onClick={()=>setManual("")}><X/></button></div>}
   </>;
-  if (!drawer) return <section aria-label={feed.title+" updates"} className={s.feed+" "+s.inline}>{body}</section>;
-  return <Drawer label="updates" title={feed.title} onClose={drawer.onClose} renderHeader={header}
-    className={[s.feed,s.drawer,wide?s.wide:""].join(" ")}>{body}</Drawer>;
+  return { header, body, className:[s.feed,s.drawer,wide?s.wide:""].join(" ") };
 }

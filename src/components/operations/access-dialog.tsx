@@ -33,7 +33,7 @@ const success: Record<Action, string> = {
   reactivate: "Access restored", remove: "Access permanently removed",
 };
 
-const scopedPages = new Set(["dashboard", "work", "projects", "board", "discussions", "sop"]);
+const scopedPages = new Set(["dashboard", "work", "projects", "board", "sop"]);
 
 function PageChoices({ person, value, onChange, disabled }: {
   person: Employee; value: PageAccess; onChange: (pages: PageAccess) => void; disabled: boolean;
@@ -78,7 +78,7 @@ function PageChoices({ person, value, onChange, disabled }: {
         </div>;
       })}
     </fieldset>
-    <small>Defaults follow the user’s role and team. Full access to Tasks, Projects or Discussions
+    <small>Defaults follow the user’s role and team. Full access to Tasks or Projects
       covers the whole workspace for that page. Other pages respect task and project permissions.
       Only board owners and administrators can see private boards. SOP is read-only by default.</small>
     <small>Personal settings are always available. Only administrators can manage user access.</small>

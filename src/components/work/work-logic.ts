@@ -36,14 +36,9 @@ export function accessibleProjects(projects: Project[], role: Role, personId: st
   return projects.filter(project => project.ownerId === personId || project.memberIds.includes(personId));
 }
 
-// Project membership can be used in a task form or discussion without granting
-// the ability to open and manage the Projects page.
-export function projectAccess(project: Project, viewer: Employee, page: "projects" | "discussions") {
-  return !project.archived && canUseProject(viewer, page, project);
-}
-
-export function canDiscuss(project: Project, viewer: Employee) {
-  return projectAccess(project, viewer, "discussions");
+// A project may be visible in a task's fields without granting Projects access.
+export function projectAccess(project: Project, viewer: Employee) {
+  return !project.archived && canUseProject(viewer, "projects", project);
 }
 
 export function memberTasks(tasks: Task[], projects: Project[], viewer: Employee) {

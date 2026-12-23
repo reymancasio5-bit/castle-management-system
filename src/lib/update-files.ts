@@ -111,7 +111,7 @@ export function useUpdateFiles() {
     try {
       if (mode === "api" && !localAuth) {
         if (files.length) throw new CastleError("This workspace does not support file uploads on updates.");
-        await mutate(legacyCommand(command));
+        await mutate(command.board === "standalone" ? command : legacyCommand(command));
       } else if (!files.length) {
         await mutate(command);
       } else {

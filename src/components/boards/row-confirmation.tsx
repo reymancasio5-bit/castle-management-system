@@ -51,7 +51,7 @@ export function RowConfirmation({ target, rows, onClose, onSaved }: {
         : deleting ? <>
           {projectDelete ? <>
             <p>{singular ? <strong>“{items[0].name}”</strong> : "These projects"} will be permanently deleted along with
-              all related discussions, mistake records and unshared files.</p>
+              all related updates, mistake records and unshared files.</p>
             <p>{count ? <><strong>{count} {count === 1 ? "task" : "tasks"}</strong> will also be deleted, including archived tasks.</>
               : fullPage(employee,"work") ? "No tasks are linked." : "No linked tasks are visible. Deletion requires access to every linked task."}</p>
             <p>Workspace members and invitations will remain. Their links to {singular ? "this project" : "these projects"} will be removed.</p>

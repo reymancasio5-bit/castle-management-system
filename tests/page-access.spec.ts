@@ -17,7 +17,8 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await page.goto("/#castle/access");
   await expect(page.getByRole("button",{name:"Page access for Arfey Li"})).toHaveCount(0);
   const {dialog,permission,save} = await editJoey(page);
-  await expect(dialog.getByRole("checkbox")).toHaveCount(11);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(10);
+  await expect(permission("Discussions")).toHaveCount(0);
   await expect(permission("SOP")).toHaveJSProperty("indeterminate",true);
   await permission("SOP").check();
   await expect(permission("Onboarding Team")).not.toBeChecked();
@@ -40,7 +41,7 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await dialog.getByRole("button",{name:"Cancel"}).click();
   await selectDemoRole(page,"Employee");
   await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
-  for (const name of ["User Access","Messages","AI Assistant","Projects"]) await expect(button(page,name)).toHaveCount(0);
+  for (const name of ["User Access","Messages","AI Assistant","Projects","Discussions"]) await expect(button(page,name)).toHaveCount(0);
   await expect(button(page,"Reports")).toBeVisible();
   await button(page,"SOP").click();
   await expect(page.getByRole("button",{name:"Upload SOP"})).toBeVisible();
@@ -50,10 +51,12 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await button(page,"Tasks").click();
   await expect(page.getByRole("button",{name:"Automate",exact:true})).toBeVisible();
   await expect(page.locator('tr[data-row="t1"]')).toBeVisible();
-  await page.goto("/#castle/projects/updates/p1");
-  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
-  await expect(page).toHaveURL(/#castle\/dashboard$/);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const link of ["projects/updates/p1","discussions/p1?update=old","discussions"]) {
+    await page.goto("/#castle/"+link);
+    await expect(page).toHaveURL(/#castle\/dashboard$/);
+    await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
   await selectDemoRole(page,"Administrator");
   await button(page,"User Access").click();
   await editJoey(page);
@@ -65,6 +68,9 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await expect(button(page,"My Work")).toBeVisible();
   await expect(button(page,"Projects")).toBeVisible();
   await expect(button(page,"Onboarding Team")).toHaveCount(0);
+  await page.goto("/#castle/discussions/p1");
+  await expect(page).toHaveURL(/#castle\/projects\/updates\/p1$/);
+  await expect(page.getByRole("dialog",{name:"Data Operations"})).toBeVisible();
   await page.goto("/#castle/onboarding/sample-0");
   await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
   await expect(page.getByText("Willow House")).toHaveCount(0);
@@ -82,7 +88,7 @@ test("a member with no workspace pages can still use personal settings and sign 
     if (await box.evaluate(node => (node as HTMLInputElement).indeterminate)) await box.click();
     await box.uncheck();
   }
-  await expect(dialog).toContainText("0 of 11 pages allowed");
+  await expect(dialog).toContainText("0 of 10 pages allowed");
   await save();
   await selectDemoRole(page,"Employee");
   await expect(page.getByRole("heading",{name:"Workspace Settings"})).toBeVisible();

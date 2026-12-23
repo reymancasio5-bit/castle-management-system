@@ -99,7 +99,7 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
 
   for (const table of collections) {
-    const existing = new Map<string, { id: string; taskId?: string; projectId?: string | null }>();
+    const existing = new Map<string, { id: string; taskId?: string; projectId?: string | null; boardId?:string; rowId?:string }>();
     for (const item of previous?.[table] ?? []) existing.set(item.id, item);
     const changed = state[table].filter(item => {
       const old = existing.get(item.id);
@@ -121,6 +121,9 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
       }
     } else if (existing.size) {
       for (const item of existing.values()) {
+        if (table==="notifications" && command?.type==="changeBoard" && item.boardId===command.boardId &&
+            (command.action.kind==="deleteBoard" || (command.action.kind==="deleteItems" &&
+              !state.boards.standalone?.find(b=>b.id===item.boardId)?.rows.some(row=>row.id===item.rowId)))) continue;
         if (table === "mistakes" && command?.type === "deleteMistake" && item.id === command.mistakeId) continue;
         if (table === "notifications" || table === "activity") {
           if (item.taskId && tasks.has(item.taskId)) continue;

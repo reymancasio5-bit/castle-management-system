@@ -1,0 +1,211 @@
+.view {
+  container-type: inline-size;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px 12px 0;
+  font-size: 13px;
+}
+.bar, .picker, .month, .lane header, .card footer, .day header,
+.view button, .day .event, .event {
+  display: flex;
+  align-items: center;
+}
+.view :is(button, input, select), .agenda button { border-radius: 6px; cursor: pointer }
+.view button, .agenda button { gap: 6px; justify-content: center; color: inherit }
+.view button:enabled:hover, .agenda button:hover { color: var(--bd-accent); background: var(--bd-hover) }
+.view svg, .agenda svg { flex-shrink: 0 }
+.view :is(input,select) {
+  border: 1px solid var(--bd-edge);
+  background: var(--bd-cell);
+  color: var(--bd-strong);
+  min-width: 0;
+  padding: 6px 10px;
+}
+.view :is(input,select):hover { border-color: var(--bd-border) }
+.view :is(input,button,select):focus-visible { outline: 2px solid var(--bd-focus); outline-offset: -2px }
+.view button:disabled { opacity: .5; cursor: default }
+.bar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 12px;
+  color: var(--bd-soft);
+}
+.bar small { font-size: 12px }
+.picker { gap: 8px; min-width: 0; white-space: nowrap }
+.picker select { min-width: 0; max-width: min(260px, 54cqw); text-overflow: ellipsis }
+.lanes, .cards, .calendar, .tray {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bd-scroll) transparent;
+  overscroll-behavior: contain;
+}
+.lanes {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  gap: 14px;
+  padding-bottom: 8px;
+}
+.lane {
+  width: min(90cqw, clamp(260px, 26cqw, 316px));
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  background: linear-gradient(color-mix(in srgb, var(--tone) 9%, var(--bd-well)), var(--bd-well) 200px);
+  border: 1px solid var(--bd-edge);
+  border-top: 4px solid var(--tone);
+  border-radius: 13px;
+}
+.lane header { gap: 9px; padding: 10px 12px 6px }
+.lane h3, .card :is(dt,dd), .event button:first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.view h3 { color: var(--bd-strong); font-size: 14px; font-weight: 620 }
+.lane header span, .tray h3 span {
+  font-size: 12px;
+  font-weight: 530;
+  font-variant-numeric: tabular-nums;
+  border-radius: 10px;
+  padding: 1px 7px;
+  background: var(--bd-cell);
+  color: var(--bd-soft);
+}
+.lane header button { margin-left: auto; padding: 6px; color: var(--bd-soft) }
+.cards { flex: 1; overflow-y: auto; padding: 5px 10px 10px }
+.cards p { color: var(--bd-soft); text-align: center; padding: 24px 6px; border: 1px dashed var(--bd-border); border-radius: 10px }
+.card {
+  background: var(--bd-cell);
+  color: var(--bd-text);
+  border: 1px solid var(--bd-edge);
+  border-radius: 11px;
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--bd-shadow) 32%, transparent);
+  padding: 10px 10px 7px;
+  cursor: grab;
+}
+.card + .card { margin-top: 10px }
+.card:hover, .card:focus-within {
+  border-color: color-mix(in srgb, var(--tone) 58%, var(--bd-edge));
+  box-shadow: 0 3px 9px var(--bd-shadow);
+}
+.view .open {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  align-items: flex-start;
+  color: var(--bd-strong);
+  padding: 2px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.open span, .title { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.open svg { color: var(--bd-icon); cursor: grab; margin-top: 2px }
+.card dl { margin: 10px 3px; font-size: 12px }
+.card dl div { display: grid; align-items: center; grid-template-columns: minmax(0,38%) minmax(0,1fr); gap: 8px; padding: 2px 0 }
+.card dt { color: var(--bd-soft) }
+.card dd { text-align: right; font-weight: 500 }
+.card dd i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--tone) }
+.card footer { border-top: 1px solid var(--bd-edge); margin-top: 9px; padding-top: 5px; justify-content: space-between; color: var(--bd-soft) }
+.card footer button { padding: 4px 7px; font-size: 12px }
+.view .more, .agenda .more { padding: 8px; margin-top: 6px; color: var(--bd-accent); font-weight: 550; width: 100% }
+.lanes > .more { align-self: flex-start; flex: 0 0 160px; margin: 0; background: var(--bd-cell) }
+.empty { flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; color: var(--bd-soft); text-align: center; padding: 12px; overflow: auto }
+.empty h2 { color: var(--bd-strong); font-weight: 620; font-size: 20px }
+.month { gap: 4px; min-width: 0 }
+.month button { color: var(--bd-text); height: 32px; padding: 7px }
+.month button:first-child { background: var(--bd-cell); border: 1px solid var(--bd-edge); padding-inline: 12px }
+.month input { font-weight: 550; height: 32px }
+.calendar {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  align-items: flex-start;
+}
+.grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+  min-height: 100%;
+  grid-template-rows: auto;
+  grid-auto-rows: minmax(114px, 1fr);
+  border: 1px solid var(--bd-edge);
+  border-radius: 12px;
+  background: var(--bd-edge);
+  overflow: hidden;
+  gap: 1px;
+}
+.weekday { color: var(--bd-soft); text-align: center; padding-block: 7px; font-size: 12px; font-weight: 600; background: var(--bd-header) }
+.day { background: var(--bd-cell); padding: 5px; min-width: 0 }
+.day[data-outside=true] { background: var(--bd-well); color: var(--bd-soft) }
+.day header { justify-content: space-between; margin-bottom: 4px }
+.day header button { width: 24px; height: 24px; font-weight: 550; border-radius: 50% }
+.day header button:last-child { color: var(--bd-soft) }
+.day header button[aria-current=date] { background: var(--bd-accent); color: var(--bd-bg) }
+.schedule > button { font-size: 11px; padding: 3px; color: var(--bd-accent) }
+.view .badge { display: none }
+.tray {
+  position: sticky;
+  top: 0;
+  width: clamp(184px, 20cqw, 260px);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--bd-well);
+  border: 1px solid var(--bd-edge);
+  border-radius: 12px;
+  padding: 14px;
+}
+.tray p { font-size: 12px; color: var(--bd-soft); margin: 7px 0 12px }
+.event {
+  background: color-mix(in srgb, var(--tone) 12%, var(--bd-cell));
+  border-left: 3px solid var(--tone);
+  border-radius: 5px;
+  min-width: 0;
+  overflow: hidden;
+  cursor: grab;
+  color: var(--bd-strong);
+  font-size: 12px;
+}
+.event + .event { margin-top: 3px }
+.event button:first-child { text-align: left; flex: 1; display: block; padding: 4px 5px; font-weight: 520 }
+.event button:not(:first-child) { flex: none; padding: 5px; color: var(--bd-soft) }
+:is(.tray, .agenda) .event { margin-top: 6px; padding: 4px; font-size: 13px }
+.agenda .event button:first-child { overflow-wrap: anywhere; white-space: normal; max-height: 6.5em }
+.clear { color: var(--bd-danger); margin-right: auto }
+.view [data-dragging=true] { opacity: .45 }
+.view [data-over=true] {
+  background: var(--bd-selected);
+  outline: 2px solid var(--bd-focus);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card, .event, .lane, .tray, .day {
+    transition: border-color .2s, box-shadow .2s, opacity .16s, background-color .2s, translate .2s var(--flow);
+  }
+  .card:hover { translate: 0 -1px }
+  .view { animation: screen-arrive .24s var(--flow) }
+}
+@container (width < 930px) {
+  .calendar { flex-direction: column; align-items: stretch; justify-content: flex-start }
+  .grid { flex: none; min-height: 0 }
+  .tray { width: auto; position: static; flex: none; max-height: none }
+}
+@container (width < 675px) {
+  .grid { grid-auto-rows: minmax(57px, auto) }
+  .day { padding: 3px; display: flex; flex-direction: column; align-items: center }
+  .day header { margin: 0; justify-content: center }
+  .day header button:last-child, .schedule, .bar small { display: none }
+  .day header button { width: 30px; height: 28px }
+  .view .badge { display: flex; padding: 1px 6px; border-radius: 10px; background: var(--bd-selected); color: var(--bd-selected-text); font-size: 11px }
+  .picker, .month { width: 100% }
+  .picker select, .month input { flex: 1; max-width: none }
+  .card footer button, .event button:not(:first-child), .lane header button { min-height: 34px; min-width: 34px }
+}

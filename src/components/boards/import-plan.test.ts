@@ -49,6 +49,19 @@ test("Monday people columns keep external display names and allow overriding the
   assert.equal(command.rows[0].cells[command.columns[1].id], "林小明, Yuki");
 });
 
+test("CSV and Plaky suggest editable assignees instead of fixed options for repeated names", () => {
+  for (const id of ["Reference","Item/Subitem Id"]) {
+    const {options,run} = setup([
+      ["Title",id,"Assigned To","负责人","Owner","Sales"],
+      ...["A","B","C","D"].map(name=>[name,name,"Ana","李丽","name@example.com","25"]),
+    ]);
+    assert.deepEqual(options.mapping.slice(2),["new:person-name","new:person-name","new:email","new:numbers"]);
+    const {command}=run();
+    const person=command.columns.find(c=>c.name==="负责人")!;
+    assert.equal(command.rows[0].cells[person.id],"李丽");
+  }
+});
+
 test("Plaky keeps duplicate item titles, multiple date fields, tags, links, long notes and metadata", () => {
   const long = "评论\n".repeat(800).trim();
   const {run,options} = setup([
@@ -84,7 +97,7 @@ test("editing mappings, dates and the board name preserves original source line 
   const {options,run} = setup([
     ["Report"], [], ["编号","自定义名称","Due date","Cost","Owner"], ["003","窗户","08/11/2026","1","Someone"],
   ]);
-  assert.deepEqual(options.mapping,["new:text","name","new:date","new:numbers","new:text"]);
+  assert.deepEqual(options.mapping,["new:text","name","new:date","new:numbers","new:person-name"]);
   options.mapping[4]="new:email";
   assert.throws(run, /Row 4.*Owner/);
   options.mapping[4]="new:text";
@@ -101,6 +114,45 @@ test("editing mappings, dates and the board name preserves original source line 
   assert.equal(run().command.rows[0].cells.name,"Someone");
   options.mapping[1]=options.mapping[0]="@group";
   assert.throws(run, /one group/);
+});
+
+test("Plaky source IDs become board links even when the child comes first and names match", () => {
+  const {run,options,sheet} = setup([
+    ["Item/Subitem ID","Item Parent ID","Item/Subitem","Group","Status"],
+    ["3","01","Child","","Open"],["1","","房源","Other","Done"],["01","","房源","Team","Done"],
+    ["4","01","Explicit Group","Other","Done"],
+  ]);
+  const {command} = run();
+  const [child,,parent,independent] = command.rows;
+  assert.equal(child.parentId,parent.id);
+  assert.equal(child.groupId,parent.groupId);
+  assert.equal(independent.parentId,undefined);
+  const field = (label:string) => command.columns.find(c=>c.name === label)!.id;
+  assert.equal(child.cells[field("Item Parent ID")],"01");
+  assert.equal(child.cells[field("Parent item")],"房源");
+  const state = applyWorkspaceCommand(createSeed(),"e3",command);
+  assert.equal(state.boards.standalone![0].rows[0].parentId,parent.id);
+  options.mapping[sheet.groupIndex] = "new:text";
+  options.mapping[4] = "@group";
+  const regrouped = run().command;
+  assert.equal(regrouped.rows[0].parentId,undefined);
+  assert.equal(regrouped.rows[3].parentId,undefined);
+});
+
+test("nested Monday subitems use the preceding row and retain imported child fields and updates", () => {
+  const sheet = structureSheet([{name:"Board",rows:[
+    ["Listing Review"],["Pending"],["Name","Subitems","Status","Item ID"],
+    ["House"],["","Subitems","Status","Item ID"],["","Kitchen","Done","02"],
+    ["House","","Ready","03"],["","Subitems","Inspector","Item ID"],["","101","张三","04"],["","102"],
+  ]},{name:"Updates",rows:[["Item ID","Update Content"],["04","已确认"]]}],0);
+  const {command} = planImport(sheet,defaultOptions(sheet,"Review.xlsx"));
+  const [first,child,second,other,last] = command.rows;
+  assert.equal(child.parentId,first.id);
+  assert.equal(other.parentId,second.id);
+  assert.equal(last.parentId,second.id);
+  assert.equal(other.cells[command.columns.find(c=>c.name==="Inspector")!.id],"张三");
+  assert.equal(other.updates?.[0].body,"已确认");
+  assert.equal(last.cells.name,"102");
 });
 
 test("employee imports do not assign tasks, link projects or default empty fields", () => {

@@ -12,7 +12,7 @@ import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
 import { useWorkMutation } from "../work/mutations";
 import { TaskForm } from "../work/task-form";
-import { canDiscuss, noProjectLabel, taskStatuses, taskPriorities } from "../work/work-logic";
+import { noProjectLabel, taskStatuses, taskPriorities } from "../work/work-logic";
 import { AlternateViews } from "./alternate-views";
 import { ColumnCenter,columnTitle,columnOptions } from "./column-center";
 import { displayCustom } from "./column-values";
@@ -46,14 +46,7 @@ export function Board({kind}:{kind:BoardKind}) {
   const allRows=boardRows(workspace,employee,false,kind);
   const all=allRows[kind],related=tasks?allRows.projects:allRows.tasks;
   const canCreate=tasks || role!=="Employee";
-  function open(id:string) {
-    if (tasks) return openTask(id);
-    const target = all.find(r=>r.id===id)?.project;
-    if (!target) return;
-    if (canDiscuss(target, employee)) return openProject(id);
-    setProject(target);
-    setPanel("edit");
-  }
+  const open = tasks ? openTask : openProject;
   const [panel,setPanel]=useState<Panel>();
   const [defaults,setDefaults]=useState<Record<string,string>>({});
   const [project,setProject]=useState<Project>();

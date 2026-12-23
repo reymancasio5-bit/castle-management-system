@@ -37,6 +37,7 @@ test("Plaky groups and subitems follow the headers and IDs even when names repea
   assert.equal(sheet.groupIndex, 2);
   assert.equal(sheet.headers.at(-1), "Parent item");
   assert.deepEqual(sheet.rows[2], ["Child", "01", "Now", "3", "c", "房间"]);
+  assert.deepEqual([...sheet.parents], [[2,0]]);
   assert.deepEqual(sheet.rowNumbers, [2, 3, 4]);
 });
 
@@ -110,7 +111,29 @@ test("nested Monday headings retain child details and carry their parent", () =>
   assert.deepEqual(sheet.rows.map(row => row[0]), ["House", "Room 1", "Room 2", "Lot"]);
   assert.equal(sheet.rows[1][sheet.headers.indexOf("Inspector")], "H");
   assert.equal(sheet.rows[2][sheet.headers.indexOf("Parent item")], "House");
+  assert.deepEqual([...sheet.parents], [[1,0],[2,0]]);
   assert.equal(sheet.rows[3][sheet.headers.indexOf("Status")], "Ready");
+});
+
+test("ambiguous Plaky relationships retain their source columns without guessing a family or group", () => {
+  const sheet = table([
+    ["Title","Item/Subitem ID","Item Parent ID","Group"],
+    ["Duplicate","D","","First"], ["Other","D","","Second"], ["Unclear","C","D"],
+    ["Absent","A","missing"], ["Self","B","B"], ["Cycle A","X","Y"], ["Cycle B","Y","X"],
+    ["Valid Parent","P","","List"], ["Valid Child","F","P"], ["Grandchild","G","F"],
+    ["Duplicate Child","H","P"], ["Another Child","H","P"], ["Different Group","I","P","Other"],
+  ]);
+  assert.deepEqual([...sheet.parents],[[8,7]]);
+  assert.equal(sheet.rows[2][sheet.groupIndex],"");
+  assert.equal(sheet.rows[3][2],"missing");
+  assert.equal(sheet.rows[8][sheet.groupIndex],"List");
+  assert.equal(sheet.rows[12][sheet.groupIndex],"Other");
+  assert.equal(sheet.rows[12][sheet.headers.indexOf("Parent item")],"Valid Parent");
+  const conflicting = table([
+    ["Title","Item/Subitem ID","Item Parent ID","Item Parent ID"],
+    ["One","1"],["Two","2"],["Both","3","1","2"],
+  ]);
+  assert.equal(conflicting.parents.size,0);
 });
 
 test("plain single-column and unnamed rows are data, not headers or footers", () => {

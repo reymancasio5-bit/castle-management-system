@@ -10,13 +10,11 @@ import { useUpdateFiles } from "@/lib/update-files";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "./mutations";
 import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
-import { updatesHash, type Feed, type Update } from "./update-data";
+import { updatesHash, updateTarget, type Feed, type Update } from "./update-data";
 import s from "./updates.module.css";
 
 export function updateLink(feed: Feed, updateId?: string) {
-  const hash = feed.discussionLink
-    ? "#castle/discussions/" + encodeURIComponent(feed.rowId) + (updateId ? "?update=" + encodeURIComponent(updateId) : "")
-    : updatesHash(feed.board, feed.rowId, updateId);
+  const hash = updatesHash(feed.board, feed.rowId, updateId, feed.boardId);
   return window.location.origin + window.location.pathname + hash;
 }
 
@@ -67,6 +65,21 @@ export function Timestamp({value}: {value:string}) {
   return <time dateTime={value} title={date.toLocaleString()}>{date.toLocaleString(undefined, options)}</time>;
 }
 
+type Message = Update["replies"][number];
+
+function AuthorAvatar({message, person}: {message:Message; person?:Employee}) {
+  if (!person && !message.authorId && !message.authorName) {
+    return <span className={s.initials} aria-hidden="true" style={{backgroundColor:"var(--muted)"}}><FileText size={16}/></span>;
+  }
+  return <Initials person={person} fallback={message.authorName}/>;
+}
+
+function Byline({message, person}: {message:Message; person?:Employee}) {
+  const author = person?.name ?? message.authorName ??
+    (message.authorId ? "Former member" : message.parentId ? "Imported Reply" : "Imported Update");
+  return <div className={s.who}><strong>{author}</strong>{message.createdAt && <Timestamp value={message.createdAt}/>}</div>;
+}
+
 function Body({text, members}: {text:string; members:Employee[]}) {
   const names = members.map(p=>p.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).sort((a,b)=>b.length-a.length);
   const pattern = new RegExp("((?<![\\p{L}\\p{N}_@])@(?:" + names.join("|") + ")(?![\\p{L}\\p{N}_])|https?://[^\\s<>]+)","giu");
@@ -84,7 +97,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
   const {run,pending,error} = useWorkMutation();
   const reply = useRef<ComposerHandle>(null);
   const article = useRef<HTMLElement>(null);
-  const person = (id:string) => workspace.employees.find(p=>p.id===id);
+  const person = (id?:string) => id ? workspace.employees.find(p=>p.id===id) : undefined;
   const author = person(update.authorId);
   const liked = update.likedBy?.includes(employee.id);
   const listNames = (ids?:string[]) => ids?.map(id=>person(id)?.name).filter(Boolean).join(", ");
@@ -97,11 +110,12 @@ export function UpdateCard({update, feed, highlighted, copy}: {
     data-unread={!readers.includes(employee.id)}>
     <div className={s.message}>
       <header className={s.byline}>
-        <Initials person={author}/>
-        <div className={s.who}><strong>{author?.name ?? "Former member"}</strong><Timestamp value={update.createdAt}/></div>
+        <AuthorAvatar person={author} message={update}/>
+        <Byline person={author} message={update}/>
         <div className={s.shortcuts}>
           <button className={s.icon} title="Reply To Author" aria-label="Reply to author"
-            onClick={()=>reply.current?.focus(author && isActiveMember(author) ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
+            onClick={()=>reply.current?.focus(author && isActiveMember(author) && feed.members.some(p=>p.id===author.id)
+              ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
           <button className={s.icon} title="Copy Update Link" aria-label="Copy update link" onClick={()=>copy(updateLink(feed,update.id))}><Link2/></button>
           <Options label="Update Actions">
             <button onClick={()=>copy(update.body)}><Copy/>Copy Text</button>
@@ -121,7 +135,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
     </div>
     <div className={s.actions}>
       {reactions && <button aria-pressed={!!liked} title={listNames(update.likedBy)} disabled={pending}
-        onClick={()=>void run({type:"toggleUpdateLike", board:feed.board, rowId:feed.rowId, updateId:update.id})}>
+        onClick={()=>void run({type:"toggleUpdateLike", ...updateTarget(feed), updateId:update.id})}>
         <ThumbsUp size={17} fill={liked?"currentColor":"none"}/>Like{update.likedBy?.length ? " "+update.likedBy.length : ""}
       </button>}
       <button onClick={()=>reply.current?.focus()}><Reply size={18}/>Reply</button>
@@ -129,9 +143,9 @@ export function UpdateCard({update, feed, highlighted, copy}: {
     {error && <p role="alert" className={s.error}>{error}</p>}
     <div className={s.replies}>
       {update.replies.map(item=><div key={item.id} className={s.reply}>
-        <Initials person={person(item.authorId)}/>
+        <AuthorAvatar person={person(item.authorId)} message={item}/>
         <div className={s.replyText}>
-          <div className={s.who}><strong>{person(item.authorId)?.name ?? "Former member"}</strong><Timestamp value={item.createdAt}/></div>
+          <Byline person={person(item.authorId)} message={item}/>
           <Body text={item.body} members={feed.members}/>
           <FileLinks files={item.attachments}/>
         </div>

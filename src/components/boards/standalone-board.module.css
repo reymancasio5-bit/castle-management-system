@@ -19,7 +19,7 @@
   border-right: 1px solid var(--bd-edge);
   background: color-mix(in srgb, var(--bd-bg) 75%, var(--back));
 }
-.section, .heading, .view, .tools, .view > *, .find, .list a, .list summary, .none {
+.section, .heading, .view, .tools, .view > :is(button,span), .find, .list a, .list summary, .none {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -65,6 +65,8 @@
 .list span, .heading h1, .group th button { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .picker { display: grid; grid-template-columns: minmax(0,1fr); padding: 16px; gap: 14px }
 .main {
+  position: relative;
+  container: board-main / inline-size;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -76,7 +78,21 @@
 .heading .import { margin-left: auto }
 .heading .mobile { display: none }
 .view { border-bottom: 1px solid var(--bd-edge); margin-top: 4px; gap: 14px; color: var(--bd-soft); font-size: 13px }
-.view strong { padding: 8px 7px; font-weight: 500; color: var(--bd-strong); border-bottom: 2px solid #2592ff }
+.view { overflow-x:auto; flex:none; scrollbar-width:thin; gap:4px }
+.view > :is(button,span) { flex-shrink:0; white-space:nowrap }
+.view > button { position:relative; padding:10px 12px; border-radius:7px 7px 0 0; font-weight:500; outline-offset:-3px }
+.view > button[aria-pressed=true] { color:var(--bd-accent) }
+.view > button:hover { background:var(--bd-hover) }
+.view > button::after { content:""; position:absolute; inset:auto 4px 0; height:3px; background:var(--bd-accent); border-radius:3px; transform:scaleX(0) }
+.view > button[aria-pressed=true]::after { transform:scaleX(1) }
+.count { margin-left:10px; font-size:12px; font-variant-numeric:tabular-nums }
+.saved { min-width:230px;max-width:min(300px,80vw) }
+.saved small { display:block;padding:7px 9px;color:var(--bd-soft) }
+.saved > div { display:flex;align-items:center }
+.saved > div button:last-child { width:32px;flex:none;justify-content:center }
+.saved > div button:last-child:hover { color:var(--bd-danger) }
+.saved span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+@media(prefers-reduced-motion:no-preference){ .view > button::after { transition:transform .22s ease } }
 .access { margin-left: auto; padding-right: 20px; gap: 5px }
 .tools {
   flex-shrink: 0;
@@ -103,7 +119,7 @@
 .tools > button:first-child { display: flex; gap: 6px; align-items: center; margin-right: 6px }
 .tools > button:first-child svg, .empty > button svg { color: white }
 .settings { padding: 6px; display: grid; gap: 8px; width: min(240px, 85vw) }
-.scroll { --name-width: 266px; --marker-width: 38px; padding-right: 10px }
+.scroll { --name-width: clamp(175px, var(--primary-width), min(43vw, 620px)); --marker-width: 38px; padding-right: 10px }
 .scroll .group { margin: 3px 0 28px; width: max(100%, calc(var(--name-width) + var(--marker-width) + var(--fields))) }
 .scroll .group table { width: 100% }
 .window { position: relative; overflow-anchor: none }
@@ -156,9 +172,58 @@
 .empty h2 { color: var(--bd-strong); font-size: 22px; font-weight: 600 }
 .empty > svg, .none button { color: var(--bd-accent) }
 .empty > button { margin-top: 8px }
-.discussion { overflow-wrap: anywhere; padding: 20px; white-space: pre-wrap }
-.discussion article { padding: 14px 0; border-bottom: 1px solid var(--bd-edge) }
-.discussion blockquote { margin: 12px 0 0 12px; border-left: 2px solid var(--bd-edge); padding-left: 12px; color: var(--bd-soft) }
+.emptyActions, .parent, .archived > div, .archived button { display:flex;align-items:center;gap:8px }
+.emptyActions button { border:1px solid var(--bd-edge);padding:9px 16px }
+.emptyActions :global(.bd-primary) svg { color:white }
+.editor:global(.bd-modal) { width:min(680px,calc(100vw - 24px)); font-size:14px; border-radius:16px }
+.editor form footer { position:sticky; bottom:-23px; border-top:1px solid var(--bd-edge); padding:14px 0; background:var(--bd-panel); z-index:1 }
+.fields, .pair { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px }
+.fields { align-items:start }
+.full, .pair { grid-column:1/-1 }
+.full textarea { resize:vertical }
+.parent { overflow-wrap:anywhere; font-size:13px; padding:9px 12px; background:var(--bd-selected);border-radius:7px;color:var(--bd-selected-text) }
+
+.archived { margin-top:14px }
+.archived > div { padding:9px 0;border-bottom:1px solid var(--bd-edge);font-size:13px }
+.archived span { flex:1;overflow-wrap:anywhere;min-width:40px }
+.archived button { color:var(--bd-accent);padding:6px 8px;border-radius:6px }
+.archived button:hover { background:var(--bd-hover) }
+:global(.bd-modal) button.danger { background:#bb2943;color:white }
+:global(.bd-modal) button.danger:enabled:hover { background:#9a1d34 }
+/* The board list collapses independently of the navigation rail. Center the
+   Tasks-style selection bar in the remaining space, outside the scroll area. */
+.main > :global(.bd-bulk) {
+  position:absolute;
+  left:0;
+  max-width:calc(100% - 20px);
+}
+@media (min-width:721px) {
+  @container board-main (max-width:670px) {
+    .main > :global(.bd-bulk) { display:grid;grid-template-columns:1fr auto;gap:4px;padding:6px 10px }
+    .main :global(.bd-bulk-actions) { grid-area:2/1/3/3;border-top:1px solid var(--bd-edge);padding-top:4px }
+    .main :global(.bd-bulk-actions button) { min-width:0;flex:1;padding-inline:2px }
+    .main :global(.bd-bulk > button)::before { display:none }
+    .main :global(.bd-bulk) ~ .scroll { --bd-bulk-space:156px }
+  }
+}
+.columnHead { display:flex;align-items:center;position:relative;height:33px }
+.group .columnHead .configure { width:24px;min-width:24px; padding:0; margin:0 5px 0 0; height:24px;border-radius:5px; color:var(--bd-soft) }
+.group .columnHead .configure svg { margin:0 }
+.group .columnHead button:first-child { flex:1;min-width:0;padding-inline:9px 3px }
+.group .columnHead .configure:is(:hover,:focus-visible) { background:var(--bd-selected);color:var(--bd-accent) }
+.resize { position:absolute;inset:0 -3px 0 auto;width:7px;cursor:col-resize;touch-action:none;z-index:2 }
+.resize:hover, .resize[data-size] { background:var(--bd-accent);border-radius:4px }
+.resize[data-size]::before { content:attr(data-size);position:absolute;right:5px;top:3px;background:var(--bd-selected-text);color:var(--bd-selected);padding:3px 6px;border-radius:5px;font-size:12px }
+.drag, .indent { color:var(--bd-soft);flex:none }
+.drag { cursor:grab;display:grid;place-items:center;min-width:13px;opacity:.6 }
+.drag:hover { opacity:1 }
+.drag:active, .columnHead:active { cursor:grabbing }
+.indent { margin-left:12px }
+.group :global(.bd-namecell) button.nested { color:var(--bd-accent);gap:1px;padding-inline:2px }
+.group [data-drop=true] { outline:2px solid var(--bd-focus);outline-offset:-2px }
+.group tbody tr[data-drop=true] td { box-shadow:inset 0 2px var(--bd-accent) }
+.group[data-drop=true] :global(.bd-grouphead) { background:var(--bd-selected);border-radius:6px }
+.group th[data-drop=true] { box-shadow:inset 3px 0 var(--bd-accent) }
 @media (max-width: 980px) {
   .sidebar, .heading .desktop { display: none }
   .heading .mobile { display: flex }
@@ -168,7 +233,12 @@
   .scroll { --name-width: min(235px, 45vw); --marker-width: 32px }
 }
 @media (max-width: 580px) {
-  .view { gap: 8px; font-size: 12px }
+  .view { gap: 0; font-size: 12px }
+  .view > button { padding-inline:9px;gap:4px }
+  .fields,.pair { grid-template-columns:minmax(0,1fr) }
+  .drag { display:none }
+  .group :global(.bd-namecell) { gap:0 }
+  .indent { margin-left:0 }
   .access { padding-right: 6px }
   .heading h1 { font-size: 18px }
   .tools { padding-block: 8px }

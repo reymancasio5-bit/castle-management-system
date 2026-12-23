@@ -53,12 +53,6 @@
   overflow-wrap: anywhere;
 }
 .drawer .stream { overflow-y: auto; overscroll-behavior: contain; }
-.page { max-width: 850px; margin: 0 auto; }
-.page > header { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:0 0 24px; flex-wrap:wrap; }
-.page h1 { font-size: clamp(28px, 3vw, 40px); font-weight: 680; letter-spacing: -.045em; }
-.page > header label { width: min(295px,100%); }
-.page > header label > span { position: absolute; clip-path: inset(100%); }
-.inline { border-radius: 12px; border: 1px solid var(--line); padding-top: 10px; min-height: 490px; --pad: 22px; }
 .feed :is(h2,strong) { color: var(--text); }
 .feed button:not(:where(:global(.cw-btn))) { color: inherit; font: inherit; border: 0; background: transparent; border-radius: 5px; }
 .feed button:not(:where(:global(.cw-btn))):enabled:is(:hover,[aria-expanded=true]), .filter:hover, .feed .suggestions button[aria-selected=true] { background: var(--hover); }

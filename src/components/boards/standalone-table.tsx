@@ -1,20 +1,30 @@
 "use client";
 
-import { memo, useCallback, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, MessageCircle, Plus, Search } from "lucide-react";
-import { faArrowDownShortWide, faEyeSlash, faFilter, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
-import type { BoardColumn, StandaloneBoard, StandaloneRow } from "@/lib/domain";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
+import { Archive, ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronRight, Columns3, CornerDownRight, Copy,
+  Download, Ellipsis, FolderPlus, GripVertical, Kanban, LockKeyhole, MessageCircle, MoveRight, Pencil, Plus,
+  Search, Table2, Trash2, Users } from "lucide-react";
+import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
+import { faArrowDownShortWide, faArrowRight, faBoxArchive, faClone, faEllipsis, faEyeSlash,
+  faFileArrowDown, faFilter, faLayerGroup, faTableColumns, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { canManage } from "@/lib/board-import";
+import type { BoardAction, BoardColumn, StandaloneBoard, StandaloneRow } from "@/lib/domain";
 import { useCastle } from "../castle-context";
+import { updatesHash } from "../work/update-data";
 import { csvFromRows } from "../operations/metrics";
 import { CustomCell } from "./custom-cell";
 import { readList } from "./column-values";
 import { Summary } from "./cells";
 import { columnSlots, groupLayout, inView, rowHeight, rowSlots, useBoardWindow, type Slot } from "./board-window";
 import { accents, labelColor, type BoardRow } from "./types";
-import { Menu, Modal } from "./ui";
+import { Menu } from "./ui";
+import { ItemDialog, PeopleList, type BatchKind, type ItemPanel } from "./board-item-editor";
+import { StructureEditor, type StructurePanel } from "./structure-editor";
+import { ImportedViews } from "./imported-views";
+import { SavedBoardViews, type BoardPreferences } from "./saved-board-views";
 import styles from "./standalone-board.module.css";
 
-type Item = BoardRow & Pick<StandaloneRow, "groupId" | "updates">;
+type Item = BoardRow & Pick<StandaloneRow, "groupId" | "updates" | "parentId">;
 type Group = {id: string; name: string; color: string; rows: Item[]};
 type Order = {column: string; desc: boolean};
 const ColumnSummary = memo(Summary);
@@ -26,7 +36,7 @@ function display(row: Item, column: BoardColumn) {
   return value;
 }
 
-function groupItems(board: StandaloneBoard, rows: Item[], by: string) {
+function groupItems(board: StandaloneBoard, rows: Item[], by: string, keepEmpty:boolean) {
   const groups = new Map<string, Group>();
   const field = board.columns.find(c => c.id === by);
   if (by === "source") {
@@ -43,7 +53,8 @@ function groupItems(board: StandaloneBoard, rows: Item[], by: string) {
     }
     group.rows.push(row);
   }
-  return [...groups.values()].filter(group => group.rows.length);
+  if (keepEmpty && by === "source" && !groups.size) groups.set("",{id:"",name:"All Items",color:accents[0],rows:[]});
+  return [...groups.values()].filter(group => keepEmpty || group.rows.length);
 }
 
 function exportCsv(board: StandaloneBoard, rows: Item[], columns: BoardColumn[]) {
@@ -72,7 +83,7 @@ function PeopleNames({label, value, onChange}: {label: string; value: string; on
       </span>;
     })}
     {names.length > 2 && <span aria-hidden>+{names.length-2}</span>}
-    <input aria-label={label} title={value} key={value} defaultValue={value} maxLength={32000}
+    <input aria-label={label} list="board-people" title={value} key={value} defaultValue={value} maxLength={32000}
       onBlur={e => {if (e.target.value !== value) onChange(e.target.value);}}
       onKeyDown={e => {
         if (e.key === "Escape") e.currentTarget.value = value;
@@ -81,85 +92,83 @@ function PeopleNames({label, value, onChange}: {label: string; value: string; on
   </div>;
 }
 
-function ItemForm({board, initial, row, onClose}: {
-  board: StandaloneBoard; initial: string; row?: Item; onClose: () => void;
-}) {
-  const {mutate} = useCastle();
-  const [name, setName] = useState(row?.name ?? "");
-  const [group, setGroup] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  async function save() {
-    if (!name.trim() || saving) return;
-    setSaving(true);
-    try {
-      await mutate(row
-        ? {type:"editBoardItem", boardId:board.id, rowId:row.id, columnId:"name", value:name.trim()}
-        : {type:"addBoardItem", boardId:board.id, name:name.trim(), groupId:group || undefined},
-      row ? "Item renamed" : "Item added");
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save the item.");
-      setSaving(false);
-    }
-  }
-  return <Modal title={row ? "Rename Item" : "New Item"} onClose={onClose} busy={saving}>
-    <form className="bd-form" onSubmit={event => {event.preventDefault(); void save();}}>
-      <label>Item Name<input autoFocus required maxLength={32000} value={name} onChange={e => setName(e.target.value)}/></label>
-      {!row && !!board.groups.length && <label>Group
-        <select value={group} onChange={e => setGroup(e.target.value)}>
-          {board.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-          <option value="">Ungrouped</option>
-        </select>
-      </label>}
-      {error && <p role="alert">{error}</p>}
-      <footer><button type="button" disabled={saving} onClick={onClose}>Cancel</button>
-        <button className="bd-primary" disabled={saving || !name.trim()}>{row ? "Save" : "Add Item"}</button></footer>
-    </form>
-  </Modal>;
+
+const modes = [
+  {id:"table",label:"Main Table", icon:Table2}, {id:"kanban",label:"Kanban",icon:Kanban},
+  {id:"calendar",label:"Calendar",icon:CalendarDays},
+] as const;
+type ViewMode = typeof modes[number]["id"];
+type FilterMode = BoardPreferences["filterMode"];
+
+function readView(key:string):ViewMode {
+  try {
+    const stored = localStorage.getItem(key);
+    return modes.find(mode=>mode.id===stored)?.id ?? "table";
+  } catch { return "table"; }
 }
 
-function ItemUpdates({row, onClose}: {row:Item; onClose:()=>void}) {
-  const updates = row.updates ?? [];
-  return <Modal title="Item Updates" onClose={onClose}>
-    <div className={styles.discussion}><strong>{row.name}</strong>
-      {updates.map((update, i) => update.parentIndex === undefined && <article key={i}>
-        <p>{update.body}</p>
-        {updates.map((reply, j) => reply.parentIndex === i && <blockquote key={j}>{reply.body}</blockquote>)}
-      </article>)}
-      {!updates.length && <p>No updates were imported for this item.</p>}
-    </div>
-  </Modal>;
+function useViewColumn(key:string, options:BoardColumn[], type:"date"|"label") {
+  const [choice,setChoice]=useState(()=>{
+    try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; }
+  });
+  const field=type==="label" && choice==="" ? "" : options.find(c=>c.type===type && c.id===choice)?.id ??
+    options.find(c=>c.type===type)?.id;
+  function choose(id?:string) {
+    setChoice(id);
+    try {
+      if(id===undefined) localStorage.removeItem(key);
+      else localStorage.setItem(key,id);
+    } catch { /* Session only. */ }
+  }
+  return {field,choose};
 }
 
 export function StandaloneTable({board}: {board:StandaloneBoard}) {
-  const {mutate} = useCastle();
+  const {mutate,employee} = useCastle();
+  const manage = canManage(board,employee);
+  const pref = "castle.board.view."+employee.id+"."+board.id;
+  const [mode,setMode] = useState<ViewMode>(()=>readView(pref));
+  const lane = useViewColumn(pref+".kanban",board.columns,"label");
+  const date = useViewColumn(pref+".calendar",board.columns,"date");
+  const viewColumn = mode==="kanban" ? lane : mode==="calendar" ? date : undefined;
   const [search, setSearch] = useState("");
   const [field, setField] = useState(board.columns[0].id);
   const [filter, setFilter] = useState("");
-  const [sort, setSort] = useState<Order>();
-  const [by, setBy] = useState("source");
+  const [filterMode,setFilterMode] = useState<FilterMode>("contains");
+  const [orderBy, setSort] = useState<Order>();
+  const sort = orderBy && board.columns.some(c=>c.id===orderBy.column) ? orderBy : undefined;
+  const [grouping, setBy] = useState("source");
   const [hidden, setHidden] = useState<string[]>([]);
+  const by = grouping==="none" || board.columns.some(c=>c.id===grouping) ? grouping : "source";
   const query = search.trim().toLocaleLowerCase();
   const match = filter.trim().toLocaleLowerCase();
   const [selected, setSelected] = useState(new Set<string>());
-  const [form, setForm] = useState<{group:string; row?: Item}>();
-  const [updates, setUpdates] = useState<Item>();
+  const [panel,setPanel] = useState<ItemPanel>();
+  const [structure,setStructure] = useState<StructurePanel>();
   const [failed, setFailed] = useState({key:"", attempt:0});
-  const rows = useMemo(() => board.rows.map(({id, cells, groupId, updates}): Item => ({
-    id, name:cells.name, values:cells, groupId, updates, editable:true, createdAt:"", updatedAt:"",
-  })), [board.rows]);
-  // Normalize once per search session. Keep the result in sync with the
-  // input so a subsequent edit or export never targets stale search results.
+  const filterColumn = board.columns.find(c=>c.id===field);
+  const filtering = !!filterColumn && (!!match || filterMode==="empty" || filterMode==="notEmpty");
+  const activeRows = useMemo(()=>board.rows.filter(r=>!r.archived),[board.rows]);
+  const rows = useMemo(() => activeRows.map(({id, cells, groupId, updates, parentId}): Item => ({
+    id, name:cells.name, values:cells, groupId, updates, parentId, editable:true, createdAt:"", updatedAt:"",
+  })), [activeRows]);
   const searching = !!query;
   const index = useMemo(() => searching
     ? rows.map(row => Object.values(row.values).join("\u0000").toLocaleLowerCase())
     : undefined, [rows, searching]);
   const groups = useMemo(() => {
-    const filterColumn = board.columns.find(c => c.id === field)!;
-    const filtered = rows.filter((row, i) =>
-      (!match || display(row, filterColumn).toLocaleLowerCase().includes(match)) &&
-      (!index || index[i].includes(query)));
+    const filtered = rows.filter((row, i) => {
+      if (index && !index[i].includes(query)) return false;
+      if (!filtering || !filterColumn) return true;
+      const value = display(row,filterColumn).toLocaleLowerCase();
+      switch(filterMode) {
+        case "exact":return value===match;
+        case "excludes":return !value.includes(match);
+        case "empty":return !value.trim();
+        case "notEmpty":return !!value.trim();
+        default:return value.includes(match);
+      }
+    });
     const order = board.columns.find(c => c.id === sort?.column);
     if (order) {
       const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
@@ -169,12 +178,19 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
         return sort?.desc ? -delta : delta;
       });
     }
-    return groupItems(board, filtered, by);
-  }, [rows, board, index, query, field, match, sort, by]);
+    return groupItems(board,filtered,by,!query && !filtering);
+  }, [rows,board,index,query,filterColumn,filtering,filterMode,match,sort,by]);
   const columns = useMemo(() => board.columns.filter(c => !hidden.includes(c.id)), [board.columns, hidden]);
   const matching = useMemo(() => groups.flatMap(group => group.rows), [groups]);
+  const viewRows = useMemo(() => {
+    if (mode==="table") return [];
+    const byId = new Map(activeRows.map(r=>[r.id,r]));
+    return matching.map(r=>byId.get(r.id)!);
+  },[mode,activeRows,matching]);
   const chosen = matching.filter(row => selected.has(row.id));
   const options = board.columns.map(c => <option value={c.id} key={c.id}>{c.name}</option>);
+  const clearSelection = () => setSelected(new Set());
+  const clearFilter = () => {setFilter("");setFilterMode("contains");};
   function check(items: Item[], checked: boolean) {
     const next = new Set(selected);
     for (const item of items) {
@@ -183,12 +199,53 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
     }
     setSelected(next);
   }
+  function changeView(view:ViewMode) {
+    clearSelection();
+    setMode(view);
+    try { localStorage.setItem(pref,view); } catch { /* Session only. */ }
+  }
+  function applyView(view?:BoardPreferences) {
+    const keys = new Set(board.columns.map(c=>c.id));
+    const canFilter = view && keys.has(view.field);
+    setSearch(view?.search ?? "");
+    setField(canFilter ? view.field : "name");
+    setFilter(canFilter ? view.filter : "");
+    setFilterMode(canFilter ? view.filterMode : "contains");
+    setSort(view?.sort && keys.has(view.sort.column) ? view.sort : undefined);
+    setBy(view?.grouping ?? "source");
+    setHidden(view?.hidden.filter(id=>id!=="name" && keys.has(id)) ?? []);
+    if(!view || view.mode==="kanban") lane.choose(view?.viewColumn);
+    if(!view || view.mode==="calendar") date.choose(view?.viewColumn);
+    changeView(view?.mode ?? "table");
+  }
+  function add(groupId?:string,defaults?:Record<string,string>) {
+    setPanel({kind:"item",groupId,defaults});
+  }
+  function openUpdates(rowId:string) {
+    window.location.hash=updatesHash("standalone",rowId,undefined,board.id);
+  }
+  function change(action:BoardAction) {
+    // Dropping onto the next column or group should visibly swap the two.
+    // Use the underlying order so hidden columns retain their position.
+    if (action.kind==="moveColumn" || action.kind==="moveGroup") {
+      const keys = action.kind==="moveColumn" ? board.columns : board.groups;
+      const id = action.kind==="moveColumn" ? action.columnId : action.groupId;
+      const target = action.beforeId;
+      const to = keys.findIndex(entry=>entry.id===target);
+      if (to>keys.findIndex(entry=>entry.id===id)) action={...action,beforeId:keys[to+1]?.id};
+    }
+    void mutate({type:"changeBoard",boardId:board.id,revision:board.revision??0,action})
+      .then(clearSelection).catch(()=>{});
+  }
+  function batch(operation:BatchKind, ids=chosen.map(r=>r.id)) {
+    setPanel({kind:"batch",operation,ids});
+  }
   const renderCell = useCallback((row: Item, column: BoardColumn) => {
-    const key = row.id + column.id;
+    const key = row.id + ":" + column.id;
     const revision = failed.key === key ? failed.attempt : 0;
     const value = row.values[column.id] ?? "";
     function onChange(text: string) {
-      void mutate({type:"editBoardItem", boardId:board.id, rowId:row.id, columnId:column.id, value:text}).catch(() => {
+      void mutate({type:"editBoardItem", boardId:board.id, rowId:row.id, columnId:column.id, value:text, expectedValue:value}).catch(() => {
         // Remount the uncontrolled input with the last saved value on rejected edits.
         setFailed(prev => ({key, attempt:prev.attempt + 1}));
       });
@@ -200,14 +257,37 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
       related={[]} value={value} readOnly={false} onChange={onChange}/>;
   }, [board.id, board.columns, rows, failed, mutate]);
   return <>
+    <div className={styles.view}>
+      {modes.map(({id,label,icon:Icon})=><button key={id} aria-pressed={mode===id} onClick={()=>changeView(id)}>
+        <Icon size={15}/>{label}
+      </button>)}
+      <SavedBoardViews storageKey={pref+".saved"} current={{mode,field,filter,filterMode,search,sort,grouping:by,hidden,viewColumn:viewColumn?.field}}
+        apply={applyView}/>
+      <span className={styles.count}>{matching.length!==activeRows.length && matching.length+" / "}{activeRows.length} {activeRows.length===1 ? "item":"items"}</span>
+      <span className={styles.access} title={board.shared ? "Workspace members with Board access can edit items" : "Only the owner and administrators can access this board"}>
+        {board.shared ? <><Users size={14}/>Workspace</> : <><LockKeyhole size={14}/>Private</>}
+      </span>
+    </div>
+    <PeopleList id="board-people"/>
     <div className={styles.tools}>
-      <button className="bd-primary" onClick={() => setForm({group:board.groups[0]?.id ?? ""})}><Plus size={15}/>New Item</button>
+      <button className="bd-primary" onClick={() => add(board.groups[0]?.id)}><Plus size={15}/>New Item</button>
+      {manage && <>
+        <button className="bd-tool" onClick={()=>{setBy("source");changeView("table");setStructure({kind:"addGroup"});}}><FolderPlus size={15}/>Add Group</button>
+        <button className="bd-tool" onClick={()=>setStructure({kind:"addColumn"})}><Columns3 size={15}/>Add Column</button>
+      </>}
       <label className="bd-search"><Search size={15}/><input type="search" aria-label="Search items" placeholder="Search"
-        value={search} onChange={e => setSearch(e.target.value)}/></label>
-      <Menu label="Filter" icon={faFilter} active={!!filter}>{close => <div className={styles.settings}>
-        <label>Column<select value={field} onChange={e => setField(e.target.value)}>{options}</select></label>
-        <label>Contains<input value={filter} onChange={e => setFilter(e.target.value)}/></label>
-        <button onClick={() => {setFilter(""); close();}}>Clear Filter</button>
+        value={search} onChange={e => {clearSelection();setSearch(e.target.value);}}/></label>
+      <Menu label="Filter" icon={faFilter} active={filtering}>{close => <div className={styles.settings}>
+        <label>Column<select value={filterColumn?.id ?? "name"} onChange={e => {clearSelection();setField(e.target.value); clearFilter();}}>{options}</select></label>
+        <label>Condition<select value={filterMode} onChange={e=>{clearSelection();setFilterMode(e.target.value as FilterMode);setFilter("");}}>
+          <option value="contains">Contains</option><option value="exact">Is</option><option value="excludes">Does Not Contain</option>
+          <option value="empty">Is Empty</option><option value="notEmpty">Is Not Empty</option>
+        </select></label>
+        {filterMode!=="empty" && filterMode!=="notEmpty" && <label>{filterMode==="contains"?"Contains":"Value"}
+          <input value={filter} list="board-filter-options" onChange={e=>{clearSelection();setFilter(e.target.value);}}/>
+          <datalist id="board-filter-options">{filterColumn?.options?.map(value=><option key={value} value={value}/>)}</datalist>
+        </label>}
+        <button onClick={() => {clearFilter(); close();}}>Clear Filter</button>
       </div>}</Menu>
       <Menu label="Sort" icon={faArrowDownShortWide} active={!!sort}>{() => <div className={styles.settings}>
         <label>Sort By<select value={sort?.column ?? ""} onChange={e => setSort(e.target.value ? {column:e.target.value, desc:false} : undefined)}>
@@ -217,51 +297,99 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
           <option value="asc">Ascending</option><option value="desc">Descending</option>
         </select></label>}
       </div>}</Menu>
-      <Menu label="Hide" icon={faEyeSlash} active={!!hidden.length}>{() => <>
+      <Menu label="Hide" icon={faEyeSlash} active={columns.length!==board.columns.length}>{() => <>
         <button onClick={() => setHidden([])}>Show All Columns</button>
         {board.columns.slice(1).map(c => <label key={c.id} className="bd-check">
           <input type="checkbox" checked={!hidden.includes(c.id)} onChange={e =>
             setHidden(e.target.checked ? hidden.filter(id => id !== c.id) : [...hidden, c.id])}/>{c.name}
         </label>)}
       </>}</Menu>
-      <Menu label="Group By" icon={faLayerGroup} active={by !== "source"}>{close => <div className={styles.settings}>
+      {mode==="table" && <Menu label="Group By" icon={faLayerGroup} active={by !== "source"}>{close => <div className={styles.settings}>
         <label>Group Items By<select value={by} onChange={e => {setBy(e.target.value); close();}}>
           <option value="source">Original Groups</option><option value="none">No Grouping</option>{options}
         </select></label>
-      </div>}</Menu>
-      <button className="bd-tool" disabled={!matching.length} title="Export Visible Columns To CSV"
+      </div>}</Menu>}
+      <button className="bd-tool" onClick={()=>setPanel({kind:"archived"})}><Archive size={15}/>Archived Items{activeRows.length!==board.rows.length ? " ("+(board.rows.length-activeRows.length)+")" : ""}</button>
+      <button className="bd-tool" disabled={!matching.length}
+        title={chosen.length ? "Export Selected Items To CSV" : "Export Visible Columns To CSV"}
+        aria-label={chosen.length ? "Export selected (" + chosen.length + ")" : "Export CSV"}
         onClick={() => exportCsv(board, chosen.length ? chosen : matching, columns)}>
-        <Download size={15}/>{chosen.length ? "Export selected (" + chosen.length + ")" : "Export CSV"}
+        <Download size={15}/>Export CSV
       </button>
     </div>
-    <BoardTables key={by} groups={groups} columns={columns} sort={sort} onSort={setSort}
-      windowed={board.rows.length * board.columns.length > 800 || board.columns.length > 40 || groups.length > 30}
-      query={query} filter={match} field={field} clear={() => {setFilter(""); setSearch("");}}
-      selected={selected} check={check} onRename={row => setForm({group:"",row})} onUpdates={setUpdates}
-      onAdd={by === "source" ? group => setForm({group}) : undefined} renderCell={renderCell}/>
-    {form && <ItemForm board={board} initial={form.group} row={form.row} onClose={() => setForm(undefined)}/>}
-    {updates && <ItemUpdates row={updates} onClose={() => setUpdates(undefined)}/>}
+    {!!chosen.length && <div className="bd-bulk" role="group" aria-label="Selected items">
+      <strong aria-live="polite" aria-atomic="true">
+        <span>{chosen.length}</span> {chosen.length===1 ? "item" : "items"} selected
+      </strong>
+      <div className="bd-bulk-actions">
+        <button aria-haspopup="dialog" onClick={()=>batch("duplicateItems")}><Icon icon={faClone}/>Duplicate</button>
+        <button title="Export Selected Items To CSV" onClick={()=>exportCsv(board,chosen,columns)}><Icon icon={faFileArrowDown}/>Export</button>
+        <button aria-haspopup="dialog" onClick={()=>batch("archiveItems")}><Icon icon={faBoxArchive}/>Archive</button>
+        <button aria-haspopup="dialog" disabled={board.columns.length<2} onClick={()=>batch("setCells")}><Icon icon={faTableColumns}/>Change</button>
+        <button aria-haspopup="dialog" onClick={()=>batch("moveItems")}><Icon icon={faArrowRight}/>Move To</button>
+        <button className="bd-delete" aria-haspopup="dialog" onClick={()=>batch("deleteItems")}><Icon icon={faTrash}/>Delete</button>
+      </div>
+      <button aria-label="Clear selection" title="Clear Selection" onClick={clearSelection}><Icon icon={faXmark}/></button>
+    </div>}
+    {mode==="table" ? <BoardTables key={by} groups={groups} columns={columns} sort={sort} onSort={setSort}
+      windowed={activeRows.length * board.columns.length > 800 || board.columns.length > 40 || groups.length > 30}
+      query={query} filter={match+filterMode} field={field} clear={() => {clearFilter(); setSearch("");}}
+      selected={selected} check={check} onItem={setPanel} onUpdates={openUpdates} change={change}
+      onStructure={manage ? setStructure : undefined} canDrag={by==="source" && !sort && !filtering && !searching}
+      onAdd={by === "source" ? add : undefined} renderCell={renderCell}/> :
+      <ImportedViews board={board} view={mode} rows={viewRows} columns={columns}
+        preferred={viewColumn?.field} choose={mode==="kanban" ? lane.choose : date.choose}
+        onOpen={rowId=>setPanel({kind:"item",rowId})} onUpdates={openUpdates} onAdd={add}/>}
+    {panel && <ItemDialog board={board} panel={panel} close={()=>{setPanel(undefined);if(panel.kind==="batch")clearSelection();}}/>}
+    {structure && <StructureEditor board={board} panel={structure} onClose={()=>setStructure(undefined)}/>}
   </>;
 }
 
 type TableProps = {
   columns: BoardColumn[]; sort?: Order; onSort: (order?: Order) => void;
   selected: Set<string>; check: (rows: Item[], checked: boolean) => void;
-  onRename: (row: Item) => void; onUpdates: (row: Item) => void; onAdd?: (id:string) => void;
+  onItem: (item:ItemPanel)=>void; onUpdates: (rowId:string)=>void; onStructure?: (panel:StructurePanel)=>void;
+  change:(action:BoardAction)=>void; canDrag:boolean;
+  onAdd?: (id:string) => void;
   renderCell: (row: Item, column: BoardColumn) => React.ReactNode;
 };
 
+type Drag = {kind:"row";id:string}|{kind:"column";id:string}|{kind:"group";id:string};
+function tree(rows:Item[], folded:Set<string>, counts:Map<string,number>) {
+  const present = new Set(rows.map(row=>row.id));
+  const children = new Map<string,Item[]>();
+  const roots:Item[] = [];
+  for (const row of rows) {
+    if (!row.parentId || !present.has(row.parentId)) roots.push(row);
+    else {
+      if (!children.has(row.parentId)) children.set(row.parentId,[]);
+      children.get(row.parentId)!.push(row);
+    }
+  }
+  if (!children.size) return rows;
+  for (const [id,items] of children) counts.set(id,items.length);
+  return roots.flatMap(row=>folded.has(row.id) ? row : [row,...(children.get(row.id)??[])]);
+}
 function BoardTables({groups, windowed, query, filter, field, clear, ...props}: TableProps & {
   groups:Group[]; windowed:boolean; query:string; filter:string; field:string; clear:()=>void;
 }) {
   const {ref, view} = useBoardWindow(windowed);
+  const add = !!props.onAdd;
+  const dragRef = useRef<Drag|null>(null);
+  const [folded,setFolded] = useState(new Set<string>());
+  const {counts,sections} = useMemo(()=>{
+    const counts = new Map<string,number>();
+    const sections = add && groups.some(g=>g.rows.some(r=>r.parentId))
+      ? groups.map(g=>({...g,rows:tree(g.rows,folded,counts)})) : groups;
+    return {counts,sections};
+  },[groups,folded,add]);
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const fields = useMemo(() => props.columns.slice(1), [props.columns]);
   const {left, width, column} = view ?? {};
   const slots = useMemo(() => columnSlots(fields, left, width, column),
     [fields, left, width, column]);
-  const add = !!props.onAdd;
-  const layout = useMemo(() => groupLayout(groups, collapsed, add, !!fields.length), [groups, collapsed, add, fields.length]);
+
+  const layout = useMemo(() => groupLayout(sections, collapsed, add, !!fields.length), [sections, collapsed, add, fields.length]);
   useLayoutEffect(() => {
     if (ref.current) ref.current.scrollTop = 0;
   }, [ref, query, filter, field, props.sort]);
@@ -272,7 +400,9 @@ function BoardTables({groups, windowed, query, filter, field, clear, ...props}: 
       return next;
     });
   }
-  return <div className={"bd-scroll " + styles.scroll} ref={ref} tabIndex={0} aria-label="Board table" role="region">
+  return <div className={"bd-scroll " + styles.scroll} ref={ref} tabIndex={0}
+    style={{"--primary-width":props.columns[0].width+"px"} as CSSProperties}
+    onDragEnd={()=>{dragRef.current=null;}} aria-label="Board table" role="region">
     {!groups.length && <div className={styles.none}>No Matching Items
       <button className="bd-tool" onClick={clear}>Clear Search And Filter</button>
     </div>}
@@ -280,7 +410,9 @@ function BoardTables({groups, windowed, query, filter, field, clear, ...props}: 
       style={view ? {height:layout.height, "--row-size":rowHeight + "px"} as CSSProperties : undefined}>
       {layout.sections.filter(section => inView(section,view)).map(({group, top, closed}) =>
         <TableGroup {...props} key={group.id} group={group} fields={fields} slots={slots}
-          top={top} view={view} collapsed={closed} toggle={toggle}/>)}
+          dragRef={dragRef} counts={counts} folded={folded} toggleChildren={id=>setFolded(prev=>{
+            const next=new Set(prev);if(!next.delete(id))next.add(id);return next;
+          })} top={top} view={view} collapsed={closed} toggle={toggle}/>)}
     </div>
   </div>;
 }
@@ -293,40 +425,111 @@ const ItemCells = memo(function ItemCells({row, slots, renderCell}: {
     : <td data-field={slot.item.id} key={slot.item.id}>{renderCell(row,slot.item)}</td>);
 });
 
-function TableGroup({group, columns, sort, onSort, selected, check, onRename, onUpdates, onAdd, renderCell,
-  fields, slots, top, view, collapsed, toggle}: TableProps & {
+function TableGroup({group, columns, sort, onSort, selected, check, onItem, onUpdates, onStructure, onAdd, renderCell,
+  fields, slots, top, view, collapsed, toggle, dragRef, change, canDrag, folded, counts, toggleChildren}: TableProps & {
   group:Group; fields:BoardColumn[]; slots:Slot<BoardColumn>[]; top:number;
   view:ReturnType<typeof useBoardWindow>["view"]; collapsed:boolean; toggle:(id:string)=>void;
+  dragRef:{current:Drag|null}; counts:Map<string,number>; folded:Set<string>; toggleChildren:(id:string)=>void;
 }) {
   const [limit, setLimit] = useState(40);
   const {rows} = group;
   const count = useMemo(() => rows.filter(r => selected.has(r.id)).length, [rows, selected]);
   const width = fields.reduce((sum,c) => sum + c.width, 0);
   const visible = rowSlots(view ? rows : rows.slice(0,limit), top, view);
+  function start(e:DragEvent, source:Drag) {
+    dragRef.current=source;
+    e.dataTransfer.effectAllowed="move";
+    e.dataTransfer.setData("application/x-castle-item",source.id);
+  }
+  function over(e:DragEvent,kind:Drag["kind"]) {
+    if(dragRef.current?.kind!==kind) return;
+    e.preventDefault();e.stopPropagation();
+    e.currentTarget.setAttribute("data-drop","true");
+  }
+  function leave(e:DragEvent) {
+    e.currentTarget.removeAttribute("data-drop");
+  }
+  function drop(e:DragEvent,kind:Drag["kind"],beforeId?:string) {
+    leave(e);
+    const source = dragRef.current;
+    if(!source || source.kind!==kind) return;
+    e.preventDefault();e.stopPropagation();dragRef.current=null;
+    if(source.id===beforeId) return;
+    if(kind==="row" && canDrag) {
+      const to = rows.findIndex(row=>row.id===beforeId);
+      const from = rows.findIndex(row=>row.id===source.id);
+      if(from>=0 && to>from) beforeId=rows.slice(to+1).find(row=>!row.parentId)?.id;
+      change({kind:"moveItems",rowIds:[source.id],groupId:group.id||undefined,beforeId});
+    } else if (kind==="group" && onStructure) {
+      change({kind:"moveGroup",groupId:source.id,beforeId});
+    } else if (kind==="column" && onStructure) {
+      change({kind:"moveColumn",columnId:source.id,beforeId});
+    }
+  }
+  function resize(e:PointerEvent<HTMLSpanElement>,column:BoardColumn) {
+    if(e.button!==0)return;
+    e.preventDefault();e.stopPropagation();
+    const handle=e.currentTarget;
+    const origin=e.clientX;
+    let width=column.width;
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove=event=>{
+      width=Math.max(column.id==="name"?150:70,Math.min(1600,Math.round(column.width+event.clientX-origin)));
+      handle.style.transform="translateX("+(width-column.width)+"px)";
+      handle.dataset.size=width+" px";
+    };
+    function clean() {
+      handle.style.transform="";
+      delete handle.dataset.size;
+      handle.onpointermove=handle.onpointerup=handle.onpointercancel=null;
+    }
+    handle.onpointercancel=clean;
+    handle.onpointerup=()=>{
+      clean();
+      if (width!==column.width) change({kind:"updateColumn",column:{...column,width}});
+    };
+  }
+  const manageGroup = !!(onStructure && onAdd && group.id);
   return <section data-group={group.id} className={"bd-group " + styles.group}
+    onDragOver={e=>over(e,"row")} onDragLeave={leave} onDrop={e=>drop(e,"row")}
     style={{"--group":group.color, "--fields":width + "px", top:view ? top : undefined} as CSSProperties}>
-    <div className="bd-grouphead">
+    <div className="bd-grouphead" draggable={manageGroup} onDragStart={e=>start(e,{kind:"group",id:group.id})}
+      onDragOver={e=>manageGroup && over(e,"group")} onDragLeave={leave}
+      onDrop={e=>manageGroup && drop(e,"group",group.id)}>
       <button aria-expanded={!collapsed} onClick={() => toggle(group.id)} title={group.name}>
         {collapsed ? <ChevronRight size={16}/> : <ChevronDown size={16}/>}<span>{group.name}</span>
       </button>
       <small>{rows.length} {rows.length === 1 ? "item" : "items"}</small>
+      {manageGroup && <button className="bd-tool" title="Group Settings" aria-label={"Settings for group "+group.name}
+        onClick={()=>onStructure?.({kind:"group",id:group.id})}><Ellipsis size={17}/></button>}
     </div>
     {!collapsed && <table aria-label={group.name} aria-rowcount={rows.length + 1 + Number(!!onAdd) + Number(!!fields.length)}>
       <colgroup><col className={styles.mark}/><col className={styles.name}/>
         {fields.map(c => <col key={c.id} style={{width:c.width}}/>)}
       </colgroup>
       <thead><tr>
-        <th className="bd-marker"><input type="checkbox" aria-label={"Select " + group.name}
-          checked={count === rows.length} ref={el => {if (el) el.indeterminate = count > 0 && count < rows.length;}}
+        <th className="bd-marker"><input type="checkbox" aria-label={"Select " + group.name} disabled={!rows.length}
+          checked={!!rows.length && count === rows.length} ref={el => {if (el) el.indeterminate = count > 0 && count < rows.length;}}
           onChange={e => check(rows, e.target.checked)}/></th>
         {[{item:columns[0],index:-1}, ...slots].map(slot => {
           if ("gap" in slot) return <th aria-hidden key={"gap-"+slot.index} colSpan={slot.gap}/>;
           const c = slot.item;
           const active = sort?.column === c.id;
-          return <th data-field={c.id} key={c.id} scope="col" aria-sort={active ? sort.desc ? "descending" : "ascending" : "none"}>
-            <button title={"Sort by " + c.name} onClick={() => onSort(active && sort.desc ? undefined : {column:c.id, desc:active})}>
-              {c.name}{active && (sort.desc ? <ArrowDown size={13}/> : <ArrowUp size={13}/>)}
-            </button>
+          const draggable=!!onStructure && c.id!=="name";
+          return <th data-field={c.id} key={c.id} scope="col" aria-sort={active ? sort.desc ? "descending" : "ascending" : "none"}
+            draggable={draggable} onDragStart={e=>start(e,{kind:"column",id:c.id})}
+            onDragOver={e=>draggable && over(e,"column")} onDragLeave={leave}
+            onDrop={e=>draggable && drop(e,"column",c.id)}>
+            <div className={styles.columnHead}>
+              <button title={"Sort by " + c.name} onClick={() => onSort(active && sort.desc ? undefined : {column:c.id, desc:active})}>
+                {c.name}{active && (sort.desc ? <ArrowDown size={13}/> : <ArrowUp size={13}/>)}
+              </button>
+              {onStructure && <>
+                <button aria-label={"Settings for column "+c.name} title="Column Settings" className={styles.configure}
+                  onClick={()=>onStructure({kind:"column",id:c.id})}><Ellipsis size={15}/></button>
+                <span className={styles.resize} title={"Resize "+c.name} onPointerDown={e=>resize(e,c)}/>
+              </>}
+            </div>
           </th>;
         })}
       </tr></thead>
@@ -336,14 +539,34 @@ function TableGroup({group, columns, sort, onSort, selected, check, onRename, on
             <td colSpan={columns.length+1} className={styles.spacer} style={{height:slot.gap * rowHeight}}/>
           </tr>;
           const row = slot.item;
-          return <tr data-item={row.id} aria-rowindex={slot.index+2} key={row.id} className={selected.has(row.id) ? "bd-selected" : undefined}>
+          const rowActions=(op:BatchKind)=>onItem({kind:"batch",operation:op,ids:[row.id]});
+          const nested = counts.get(row.id);
+          return <tr data-item={row.id}
+            onDragOver={e=>!row.parentId && over(e,"row")} onDragLeave={leave}
+            onDrop={e=>!row.parentId && drop(e,"row",row.id)} aria-rowindex={slot.index+2} key={row.id} className={selected.has(row.id) ? "bd-selected" : undefined}>
             <td className="bd-marker"><input type="checkbox" aria-label={"Select " + row.name} checked={selected.has(row.id)}
               onChange={e => check([row], e.target.checked)}/></td>
             <td><div className="bd-namecell">
-              <button className="bd-item-name" title={row.name} onClick={() => onRename(row)}>{row.name}</button>
-              <button className="bd-updates" aria-label={"Updates for " + row.name} onClick={() => onUpdates(row)}>
+              {row.parentId ? <CornerDownRight size={14} className={styles.indent}/> :
+                canDrag && <span draggable className={styles.drag} title="Drag to move item" onDragStart={e=>start(e,{kind:"row",id:row.id})}><GripVertical size={15}/></span>}
+              {!!nested && <button className={styles.nested} aria-label={"Subitems for "+row.name}
+                aria-expanded={!folded.has(row.id)} onClick={()=>toggleChildren(row.id)}>
+                {folded.has(row.id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}{nested}
+              </button>}
+              <button className="bd-item-name" title={row.name} onClick={() => onItem({kind:"item",rowId:row.id})}>{row.name}</button>
+              <button className="bd-updates" aria-label={"Updates for " + row.name} onClick={() => onUpdates(row.id)}>
                 <MessageCircle size={16}/>{!!row.updates?.length && <span>{row.updates.length}</span>}
               </button>
+              <Menu compact icon={faEllipsis} label={"Actions for "+row.name}>{dismiss=>
+                <div onClick={dismiss}>
+                  <button onClick={()=>onItem({kind:"item",rowId:row.id})}><Pencil size={15}/>Edit Item</button>
+                  {!row.parentId && <button onClick={()=>onItem({kind:"item",parentId:row.id,groupId:row.groupId})}><CornerDownRight size={15}/>Add Subitem</button>}
+                  <button onClick={()=>rowActions("moveItems")}><MoveRight size={15}/>Move Item</button>
+                  <button onClick={()=>rowActions("duplicateItems")}><Copy size={15}/>Duplicate Item</button>
+                  <button onClick={()=>rowActions("archiveItems")}><Archive size={15}/>Archive Item</button>
+                  <button className="bd-delete" onClick={()=>rowActions("deleteItems")}><Trash2 size={15}/>Delete Item</button>
+                </div>}
+              </Menu>
             </div></td>
             <ItemCells row={row} slots={slots} renderCell={renderCell}/>
           </tr>;
@@ -357,7 +580,7 @@ function TableGroup({group, columns, sort, onSort, selected, check, onRename, on
         </tr>}
         {onAdd && <tr className="bd-addrow">
           <td className="bd-marker"/><td colSpan={columns.length}>
-            <button className="bd-quickbtn" onClick={() => onAdd(group.id)}>＋ Add item</button>
+            <button className="bd-quickbtn" onClick={() => onAdd(group.id)}>＋ Add Item</button>
           </td>
         </tr>}
       </tbody>

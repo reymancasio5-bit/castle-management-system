@@ -6,7 +6,7 @@ import { useCastle } from "../castle-context";
 import { useUpdateFiles } from "@/lib/update-files";
 import type { Employee } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
-import type { Feed } from "./update-data";
+import { updateTarget, type Feed } from "./update-data";
 import s from "./updates.module.css";
 
 const emoji = ["👍","❤️","🙌","👏","🎉","😊","😂","😮","💡","🚀","✅","👀","🙏","🔥","✨","💪"];
@@ -18,9 +18,10 @@ const snippets = [
 type Picker = "people" | "emoji" | "templates";
 export type ComposerHandle = { focus: (prefix?: string) => void };
 
-export function Initials({ person }: { person?: Employee }) {
-  const hue = (person?.name ?? "").split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
-  return <span className={s.initials} aria-hidden="true" style={{backgroundColor:"hsl(" + hue + " 48% 34%)"}}>{person?.initials ?? "?"}</span>;
+export function Initials({ person, fallback }: { person?: Employee; fallback?: string }) {
+  const hue = (person?.name ?? fallback ?? "").split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
+  const initials = person?.initials ?? (fallback ? Array.from(fallback)[0].toUpperCase() : "?");
+  return <span className={s.initials} aria-hidden="true" style={{backgroundColor:"hsl(" + hue + " 48% 34%)"}}>{initials}</span>;
 }
 
 export function UpdateComposer({feed, parentId, ref, onPosted}: {
@@ -91,7 +92,7 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
     setBusy(true);
     setError("");
     try {
-      await post({ type:"postUpdate", board:feed.board, rowId:feed.rowId, parentId,
+      await post({ type:"postUpdate", ...updateTarget(feed), parentId,
         body:text.trim() || (files.length === 1 ? "Shared a file." : "Shared " + files.length + " files.") }, files);
       clear();
       onPosted?.();

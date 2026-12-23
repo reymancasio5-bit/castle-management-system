@@ -16,7 +16,11 @@ test("project bubbles open the update feed, with persistent conversations and fi
   page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/#castle/projects");
   const bubble = page.getByRole("button",{name:"Updates for Data Operations",exact:true});
+  await expect(bubble).toBeVisible();
+  await expect(page.getByRole("navigation",{name:"Castle workspace"}).getByRole("button",{name:"Discussions"})).toHaveCount(0);
   await bubble.click();
+  await expect(page).toHaveURL(/#castle\/projects\/updates\/p1$/);
+  const projectLink=page.url();
   const panel = page.getByRole("dialog",{name:"Data Operations"});
   const composer = panel.getByRole("textbox",{name:"Write An Update"});
   await expect(panel.getByText("No Updates Yet")).toBeVisible();
@@ -29,6 +33,8 @@ test("project bubbles open the update feed, with persistent conversations and fi
   await panel.getByRole("button",{name:"Update",exact:true}).click();
   const card = panel.getByRole("article");
   await expect(card.getByText("@Reyman Casio",{exact:true})).toBeVisible();
+  const updateId=await card.getAttribute("data-update");
+  expect(updateId).toBeTruthy();
   await expect(panel.getByText("Updates / 1")).toBeVisible();
   await panel.getByRole("button",{name:"Close updates"}).click();
   await expect(bubble).toHaveText("1");
@@ -78,13 +84,19 @@ test("project bubbles open the update feed, with persistent conversations and fi
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await page.goto("/#castle/discussions");
-  await expect(page.getByRole("article").getByText("I have attached the review.")).toBeVisible();
+  await expect(page).toHaveURL(/#castle\/projects$/);
+  await expect(bubble).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.goto("/#castle/discussions/p1?update="+encodeURIComponent(updateId!));
+  await expect(page).toHaveURL(projectLink+"/"+encodeURIComponent(updateId!));
+  await expect(card).toHaveAttribute("data-highlight","true");
+  await expect(card.getByText("I have attached the review.")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button",{name:"Like 1"})).toBeVisible();
-  await page.getByLabel("Filter Updates").selectOption("Mentions");
-  await expect(page.getByText("No Matching Updates")).toBeVisible();
-  await page.getByText("Show All Updates").click();
-  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(card.getByRole("button",{name:"Like 1"})).toBeVisible();
+  await panel.getByLabel("Filter Updates").selectOption("Mentions");
+  await expect(panel.getByText("No Matching Updates")).toBeVisible();
+  await panel.getByText("Show All Updates").click();
+  await expect(card).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 

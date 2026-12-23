@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpenText, ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessageCircle, MessagesSquare, PanelLeftClose, PanelLeftOpen, Sparkles, TableProperties, UserPlus, Users } from "lucide-react";
+import { BookOpenText, ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles, TableProperties, UserPlus, Users } from "lucide-react";
 import { pageRole } from "@/lib/page-access";
 import { useMessenger } from "./messenger/context";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
@@ -11,7 +11,7 @@ import { WorkspaceHeader } from "./workspace-header";
 
 const workGroups = [
   [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen},{id:"board",label:"Board",Icon:TableProperties},{id:"onboarding",label:"Onboarding Team",Icon:HousePlus}],
-  [{id:"team",label:"Team",Icon:Users},{id:"messages",label:"Messages",Icon:MessageCircle},{id:"discussions",label:"Discussions",Icon:MessagesSquare},{id:"sop",label:"SOP",Icon:BookOpenText}],
+  [{id:"team",label:"Team",Icon:Users},{id:"messages",label:"Messages",Icon:MessageCircle},{id:"sop",label:"SOP",Icon:BookOpenText}],
   [{id:"access",label:"User Access",Icon:UserPlus},{id:"assistant",label:"AI Assistant",Icon:Sparkles},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
 ] as const;
 

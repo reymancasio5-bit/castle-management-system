@@ -8,6 +8,7 @@ import { checkListingCount, hasWorkAction } from "../member-access";
 import { countOpenListings, transferListings } from "./access-listings";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { downloadFile, removeUnlinkedFiles, uploadFiles, validateFileCommand } from "./files";
+import { deletesItems } from "../file-links";
 
 export function sessionCookie(request: NextRequest) {
   const secure = request.nextUrl.protocol === "https:";
@@ -63,8 +64,7 @@ export async function postgresWorkspace(request: NextRequest) {
         state.employees.find(p => p.id === command.employeeId)?.pageAccess?.messages !== false) {
         await endMessaging(db, command.employeeId);
       }
-      if (command.type === "setBoardCell" || command.type === "setBoardColumns" ||
-          command.type === "deleteTasks" || command.type === "deleteProjects") {
+      if (command.type === "setBoardCell" || command.type === "setBoardColumns" || deletesItems(command)) {
         await removeUnlinkedFiles(db, state, saved);
       }
       if (command.type === "revokeInvitation") {

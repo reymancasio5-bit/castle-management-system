@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AtSign, Bell, Check, CheckCheck, ClipboardCheck, Clock3, ListChecks, LoaderCircle, Mail, MailOpen, MessageCircle, Settings, X } from "lucide-react";
 import { useMessenger } from "../messenger/context";
 import type { Notification } from "@/lib/domain";
+import { updatesHash } from "../work/update-data";
 import { useCastle } from "../castle-context";
 import { plural, visibleNotifications } from "../operations/metrics";
 import { useNotificationSync } from "./use-notification-sync";
@@ -35,7 +36,7 @@ function NotificationRow({ item, now, pending, onToggle, onOpen }: {
   const date = new Date(item.createdAt);
   const action = item.read ? "Mark as unread" : "Mark as read";
   const text = item.title + " — " + item.body;
-  const linked = item.taskId || item.projectId;
+  const linked = item.taskId || item.projectId || (item.boardId && item.rowId);
   const content = <>
     <span className={styles.icon} data-kind={item.kind}><Icon size={18} aria-hidden/></span>
     <span className={styles.copy}>
@@ -46,7 +47,7 @@ function NotificationRow({ item, now, pending, onToggle, onOpen }: {
   </>;
   return <li className={styles.row} data-unread={!item.read}>
     {linked ? <button className={styles.content} onClick={onOpen}
-      aria-label={(item.taskId ? "Open task " : "Open project ") + text}>{content}</button>
+      aria-label={(item.boardId ? "Open board item " : item.taskId ? "Open task " : "Open project ") + text}>{content}</button>
       : <div className={styles.content}>{content}</div>}
     <button className={styles.toggle} title={action} aria-label={action + " — " + text}
       aria-disabled={!!pending} aria-busy={saving}
@@ -92,6 +93,7 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
     close();
     if (item.taskId) openTask(item.taskId);
     else if (item.projectId) openProject(item.projectId);
+    else if (item.boardId && item.rowId) window.location.assign(updatesHash("standalone",item.rowId,item.updateId,item.boardId));
     if (!item.read) void mark(item);
   }
 

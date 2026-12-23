@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  BadgeCheck, BellRing, Building2, Cable, ChevronRight, Menu, MessagesSquare,
+  BadgeCheck, BellRing, Building2, Cable, ChevronRight, Menu,
   Settings, UserPlus, UserRound, Users,
 } from "lucide-react";
 import { roles } from "@/lib/domain";
@@ -93,7 +93,6 @@ function ProfileMenu() {
           <h2>Workspace</h2>
           {hasPage(employee, "team") && <button onClick={() => go("team")}><Users/>Team</button>}
           {role === "Administrator" && <button onClick={() => go("access")}><UserPlus/>User Access</button>}
-          {hasPage(employee, "discussions") && <button onClick={() => go("discussions")}><MessagesSquare/>Discussions</button>}
           <button onClick={() => openSettings("integrations")}><Cable/>Integrations</button>
         </div>
       </div>

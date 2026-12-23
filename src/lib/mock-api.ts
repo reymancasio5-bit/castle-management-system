@@ -2,7 +2,7 @@ import { CastleError, commandSchema, workspaceSchema, type CastleApi, type Comma
 import { acceptVerifiedInvitation, applyChange, setViewer } from "./workspace-commands";
 import { visibleStandaloneBoards } from "./board-import";
 import { browserFiles } from "./browser-files";
-import { unlinkedFiles } from "./file-links";
+import { deletesItems, unlinkedFiles } from "./file-links";
 import { checkListingCount, hasWorkAction } from "./member-access";
 import { isActiveMember } from "./teams";
 import { scopedWorkspace } from "./workspace";
@@ -83,7 +83,7 @@ export class MockCastleApi implements CastleApi {
       this.actorId = next.viewerId;
       // Remove orphaned bytes only after the browser has saved the deletion.
       // Storage cleanup is best-effort and cannot undo an already saved edit.
-      if ((command.type === "deleteTasks" || command.type === "deleteProjects") && typeof indexedDB !== "undefined") {
+      if (deletesItems(command) && typeof indexedDB !== "undefined") {
         const removed = unlinkedFiles(previous, next);
         if (removed.length) {
           await browserFiles("readwrite", store => removed.map(key => store.delete(key))[0]).catch(() => {});

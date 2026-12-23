@@ -13,7 +13,7 @@ import { columnTypes } from "@/lib/column-kinds";
 import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
-import { canDiscuss, noProjectLabel } from "../work/work-logic";
+import { noProjectLabel, projectAccess } from "../work/work-logic";
 import { Menu,NamePrompt } from "./ui";
 import { QuickAdd } from "./quick-add";
 import { defaultProjectId, noProjectFilter } from "./task-project";
@@ -248,7 +248,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
             </tr></thead>
             <tbody>{items.map(row=>{
               const count=row.task?.subtasks.length??related.filter(t=>t.values.project===row.id).length;
-              const showUpdates = !!row.task || !!row.project && canDiscuss(row.project, employee);
+              const showUpdates = !!row.task || !!row.project && projectAccess(row.project, employee);
               const updates = row.task ? row.task.comments.filter(comment => !comment.parentId).length : projectCounts.get(row.id) ?? 0;
               return <Fragment key={row.id}>
                 <tr data-row={row.id} className={selectedIds.has(row.id)?"bd-selected":""} onDragOver={e=>e.preventDefault()} onDrop={e=>onDrop(e,key,row.id)}>

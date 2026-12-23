@@ -56,18 +56,26 @@ function readUpdate(data: FormData): Update {
   return command;
 }
 
+function postedUpdate(next: Workspace, command: Update) {
+  if (command.board === "standalone") {
+    const board = next.boards.standalone?.find(item => item.id === command.boardId);
+    return board?.rows.find(row => row.id === command.rowId)?.updates?.at(-1);
+  }
+  if (command.board === "tasks") return next.tasks.find(task => task.id === command.rowId)?.comments.at(-1);
+  return command.parentId
+    ? next.threads.find(thread => thread.id === command.parentId)?.comments.at(-1)
+    : next.threads[0];
+}
+
 function attachToUpdate(state: Workspace, viewer: string, command: Update, uploads: Upload[]) {
   validateFileCommand(state, command);
   const next = applyWorkspaceCommand(state, viewer, command);
-  const post = command.board === "tasks"
-    ? next.tasks.find(task => task.id === command.rowId)?.comments.at(-1)
-    : command.parentId
-      ? next.threads.find(thread => thread.id === command.parentId)?.comments.at(-1)
-      : next.threads[0];
-  if (!post || post.authorId !== viewer) throw new CastleError("The update could not be saved.", "INVALID_UPDATE", 409);
+  const post = postedUpdate(next, command);
+  if (!post?.createdAt || post.authorId !== viewer) throw new CastleError("The update could not be saved.", "INVALID_UPDATE", 409);
+  const { createdAt } = post;
   post.attachments = uploads.map(({ key, name, file }) => ({
     id: key, name, size: file.size.toLocaleString("en-US") + (file.size === 1 ? " byte" : " bytes"),
-    createdAt: post.createdAt, downloadable: true,
+    createdAt, downloadable: true,
   }));
   return next;
 }
@@ -125,7 +133,7 @@ export async function downloadFile(request: NextRequest, cookie: string) {
     const viewer = await sessionViewer(db, cookie);
     const visible = scopedWorkspace(await loadWorkspace(db), viewer);
     const missing = new CastleError("This file is unavailable.", "NOT_FOUND", 404);
-    if (!links(visible).has(key)) throw missing;
+    if (!links(visible, { activeOnly: true }).has(key)) throw missing;
     const result = await db.query("SELECT filename, contents FROM board_files WHERE id = $1", [key]);
     const file = result.rows[0];
     if (!file) throw missing;

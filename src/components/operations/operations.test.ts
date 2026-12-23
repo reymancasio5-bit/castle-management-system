@@ -42,10 +42,10 @@ test("dashboard and assistant show only the employee’s own assignments", () =>
   assert.ok((overdueReply.taskIds ?? []).every(id => employeeWork.tasks.some(task => task.id === id)));
 });
 
-test("task and project grants control each board independently and respect disabled Discussions", () => {
+test("task and project grants control each board independently", () => {
   const workspace = createSeed();
   const member = workspace.employees.find(p => p.name === "Joey")!;
-  member.pageAccess = { work:true, projects:false, discussions:false };
+  member.pageAccess = { work:true, projects:false };
   const scope = visibleWork(workspace, member, member.role);
   assert.equal(scope.tasks.length,workspace.tasks.length);
   assert.equal(scope.projects.length,0);
@@ -57,7 +57,7 @@ test("task and project grants control each board independently and respect disab
   assert.ok(updateFeed(workspace, member, "tasks", "t2"));
   assert.equal(updateFeed(workspace, member, "projects", "p1"),undefined);
 
-  member.pageAccess = { work:false, projects:true, discussions:false, dashboard:true };
+  member.pageAccess = { work:false, projects:true, dashboard:true };
   assert.equal(visibleWork(workspace, member, member.role).tasks.length,0);
   assert.equal(visibleNotifications(workspace,member).length,0);
   assert.equal(boardRows(workspace,member).projects.filter(p=>p.editable).length,workspace.projects.length);
@@ -66,14 +66,14 @@ test("task and project grants control each board independently and respect disab
   assert.equal(member.role,"Employee");
 });
 
-test("a standalone Discussions grant supports links without project-board access", () => {
+test("project updates follow current project access", () => {
   const workspace = createSeed();
   const member = workspace.employees.find(p => p.name === "Joey")!;
   assert.equal(updateFeed(workspace,member,"projects","p2"),undefined);
-  member.pageAccess = { projects:false, discussions:true };
-  const feed = updateFeed(workspace,member,"projects","p2");
-  assert.equal(feed?.title,workspace.projects[1].name);
-  assert.equal(feed?.discussionLink,true);
+  member.pageAccess = { projects:true };
+  assert.equal(updateFeed(workspace,member,"projects","p2")?.title,workspace.projects[1].name);
+  member.pageAccess = { projects:false };
+  assert.equal(updateFeed(workspace,member,"projects","p2"),undefined);
 });
 
 test("management assignment previews preserve workspace state until the proposal is applied", () => {

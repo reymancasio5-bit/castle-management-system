@@ -16,10 +16,10 @@ import { Sidebar } from "./sidebar";
 import { MessengerProvider } from "./messenger/context";
 import { MessengerDock, MessagesScreen } from "./messenger/screen";
 import { AssistantScreen, DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
-import { DiscussionsScreen, TeamScreen, WorkScreen } from "./work";
-import { canDiscuss, memberTasks, projectAccess } from "./work/work-logic";
-import { UpdatesDrawer } from "./work/updates";
-import { linkedUpdates, updatesHash } from "./work/update-data";
+import { TeamScreen, WorkScreen } from "./work";
+import { memberTasks, projectAccess } from "./work/work-logic";
+import { TaskUpdatesPanel, ProjectUpdatesPanel } from "./work/updates";
+import { linkedBoardUpdates, linkedUpdates, updatesHash } from "./work/update-data";
 
 const OnboardingScreen = dynamic(() => import("./onboarding/screen"), {
   loading: () => <p role="status">Loading Onboarding Team…</p>,
@@ -61,12 +61,26 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,discussions:DiscussionsScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
+const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
+
+// Keep bookmarked project conversations reachable after removing the old page.
+function projectBookmark(hash:string) {
+  const match=/^castle\/discussions(?:\/([^/?]+))?\/?(?:\?(.*))?$/.exec(hash);
+  if(!match) return;
+  if(match[1]) {
+    try {
+      const id=decodeURIComponent(match[1]);
+      return updatesHash("projects",id,new URLSearchParams(match[2]).get("update") || undefined);
+    } catch { /* A malformed link still leads to the project list. */ }
+  }
+  return "#castle/projects";
+}
 
 function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
   const [area,slug,section]=hash.split("/");
-  const requested=(area==="castle" && screens.includes(slug)?slug:"dashboard") as Screen;
+  const bookmark=projectBookmark(hash);
+  const requested=(bookmark ? "projects" : area==="castle" && screens.includes(slug)?slug:"dashboard") as Screen;
   useEffect(()=>{
     if (area==="portfolio") window.location.replace("#castle/dashboard");
   },[area]);
@@ -112,7 +126,7 @@ function WorkspaceApp() {
       }
     },
     onError:(error:Error, command)=>{
-      if((command.type==="deleteProjects" || "employeeId" in command) && error instanceof CastleError && [403,404,409].includes(error.status)){
+      if((command.type==="deleteProjects" || "employeeId" in command || "boardId" in command) && error instanceof CastleError && [403,404,409].includes(error.status)){
         void client.invalidateQueries({queryKey:["workspace"]});
       }
       notify(error.message);
@@ -137,14 +151,14 @@ function WorkspaceApp() {
   const allowed = (page: Screen) => !!employee && canOpenScreen(page, employee, localAuth, mode);
   const screen = allowed(requested) ? requested : pageIds.find(allowed) ?? "settings";
   const linked = linkedUpdates(hash);
-  const redirect = requested !== screen || (linked?.board === "projects" && !allowed("discussions"));
+  const redirect = requested !== screen || !!bookmark;
   useLayoutEffect(() => {
     // Drop inaccessible deep links so a later permission or account change
     // cannot unexpectedly reopen a stale drawer.
     if (!employee || !redirect || area !== "castle" || getHash() !== hash) return;
-    window.history.replaceState(null, "", "#castle/" + screen);
+    window.history.replaceState(null, "", bookmark && screen==="projects" ? bookmark : "#castle/" + screen);
     window.dispatchEvent(new Event("hashchange"));
-  }, [area, hash, employee, redirect, screen]);
+  }, [area, hash, employee, redirect, screen, bookmark]);
   if(authError==="SETUP_REQUIRED")return <AuthScreen type="setup"/>;
   if(area==="join" && slug && (authError==="SIGN_IN_REQUIRED" || (workspace && localAuth))){
     return <AuthScreen key={hash} type="join" token={slug} currentUser={authError ? undefined : workspace?.settings.displayName}/>;
@@ -156,8 +170,7 @@ function WorkspaceApp() {
   const activeSection = redirect ? undefined : section;
   const messaging = allowed("messages");
   const candidate = linked ?? selection;
-  const panel = candidate && (candidate.board === "tasks" ? allowed("work") :
-    allowed("projects") && allowed("discussions")) ? candidate : undefined;
+  const panel = candidate && allowed(candidate.board === "tasks" ? "work" : "projects") ? candidate : undefined;
   const openItem=(board:BoardName,rowId:string)=>{
     // Keep the current non-board view in place behind the panel.
     if (screen===(board==="tasks" ? "work" : "projects")) setHash(updatesHash(board,rowId));
@@ -193,12 +206,8 @@ function WorkspaceApp() {
     },
     openProject:id=>{
       const project=workspace.projects.find(p=>p.id===id);
-      if (project && projectAccess(project, employee, "projects")) {
-        if (canDiscuss(project, employee)) openItem("projects",id);
-        else navigate("projects");
-      } else if (project && canDiscuss(project, employee)) {
-        setHash("#castle/discussions/"+encodeURIComponent(id));
-      } else notify("This project is outside your current workspace view.");
+      if (project && projectAccess(project,employee)) openItem("projects",id);
+      else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
   }}><MessengerProvider viewerId={messaging ? employee.id : undefined} full={screen==="messages"} selected={activeSection}>
@@ -211,11 +220,15 @@ function WorkspaceApp() {
     <a className="skip-link" href="#main-content" onClick={e=>{e.preventDefault();document.getElementById("main-content")?.focus();}}>Skip To Content</a>
     <Sidebar page={screen}/>
     <main className="main-content" id="main-content" data-page={screen} tabIndex={-1} key={screen}>
-      <Display key={employee.id + ":" + (employee.accessRevision ?? 0)} section={activeSection}/>
+      <Display key={employee.id + ":" + (employee.accessRevision ?? 0)} section={activeSection}
+        {...(screen==="board" && !redirect ? {boardUpdates:linkedBoardUpdates(hash)} : {})}/>
     </main>
     {allowed("assistant") && !["assistant","board","work","projects","onboarding","messages","access","sop","dashboard"].includes(screen) && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {messaging && screen!=="messages" && <MessengerDock/>}
-    {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
+    {panel?.board==="tasks" && <TaskUpdatesPanel key={employee.id+":"+hash+":"+panel.rowId}
+      rowId={panel.rowId} updateId={linked?.updateId} onClose={closeUpdates}/>}
+    {panel?.board==="projects" && <ProjectUpdatesPanel key={employee.id+":"+hash+":"+panel.rowId}
+      rowId={panel.rowId} updateId={linked?.updateId} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>
   </div>}</MessengerProvider></CastleContext.Provider>;
 }

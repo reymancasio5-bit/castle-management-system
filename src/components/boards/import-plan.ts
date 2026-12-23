@@ -77,10 +77,11 @@ function suggestedMapping(sheet: StructuredSheet, order: DateOrder) {
     const fills = sheet.labelColors.get(i);
     const colored = sheet.source === "Monday" && fills && fills.size <= 100 &&
       values.every(v => v.length <= 80 && fills.has(v)) && !idField.test(header);
-    // Monday exports names without account IDs. Keep them as editable text with initials.
-    if (sheet.source === "Monday" && !colored &&
-        /^(?:people|persons?|assignees?|assigned to|owners?|sales|managers?|contacts?|负责人|負責人|人员|人員|销售|銷售|.*专员|.*專員)$/i.test(header) &&
-        values.every(v => v.length <= 180 && !v.includes("\n"))) return "new:person-name";
+    // A repeated assignee is still a name, even when the export lacks account IDs.
+    const people = /^(?:people|persons?|assignees?|assigned[ _-]to|owners?|负责人|負責人|人员|人員|.*专员|.*專員)$/i.test(header) ||
+      (sheet.source === "Monday" && /^(?:sales|managers?|contacts?|销售|銷售)$/i.test(header));
+    if (people && !colored && values.every(v => v.length <= 180 && !v.includes("\n") &&
+        !/^https?:\/\//i.test(v) && !email.safeParse(v).success)) return "new:person-name";
     return "new:" + (colored ? "label" : inferType(header, values, order));
   });
 }
@@ -105,7 +106,7 @@ function newColumn(sheet: StructuredSheet, index: number, id: string, type: stri
   for (let suffix = 2; names.has(name.toLowerCase()); suffix++) name = base.slice(0, 170) + " (" + suffix + ")";
   names.add(name.toLowerCase());
   const width = type === "person-name" ? 90 : type === "long-text" ? 320 : type === "text" ? 120 : type === "date" ? 135 : type === "email" ? 215 : 105;
-  const column: BoardColumn = {id, name, type, width: Math.max(width, fit(name))};
+  const column: BoardColumn = {id, name, type, width: Math.max(width, fit(name)+16)};
   if (id === "name") column.width = 300;
   else if (type === "text" || type === "tags") {
     const widths = sheet.rows.map(row => row[index]).filter(Boolean).map(fit).sort((a,b) => a-b);
@@ -160,7 +161,7 @@ export function planImport(sheet: StructuredSheet, options: ImportOptions) {
   const groups: BoardImportCommand["groups"] = [];
   const groupIds = new Map<string,string>();
   const normalized = sheet.rows.slice(0, 5).map(row => [...row]);
-  const rows = sheet.rows.map((row, i) => {
+  const rows: BoardImportCommand["rows"] = sheet.rows.map((row, i) => {
     const number = sheet.rowNumbers[i];
     if (!row[title]?.trim()) throw new Error("Row " + number + " · An item name is required.");
     const group = row[groupAt];
@@ -178,6 +179,11 @@ export function planImport(sheet: StructuredSheet, options: ImportOptions) {
     const updates = options.includeUpdates && sheet.updates[i]?.length ? sheet.updates[i] : undefined;
     return {id: options.id + "-r" + i, cells, groupId: group ? groupIds.get(group) : undefined, updates};
   });
+  // Resolve after every row has an ID. Plaky can export children before their
+  // parents, and the chosen grouping column may differ from the original.
+  for (const [child, parent] of sheet.parents) {
+    if (rows[child].groupId === rows[parent].groupId) rows[child].parentId = rows[parent].id;
+  }
   const command: BoardImportCommand = {
     type: "importBoard", id: options.id, name: options.name.trim(), shared: options.shared,
     columns: fields.map(f => f.column), groups, rows,

@@ -1,4 +1,4 @@
-import { CastleError, type Command, type Employee, type Project, type Task } from "./domain";
+import { CastleError, type Command, type Employee, type Project, type StandaloneBoard, type StandaloneRow, type Task } from "./domain";
 import { hasPage, pageRole, type PageId } from "./page-access";
 import { taskAccess } from "./task-access";
 
@@ -11,16 +11,21 @@ export function projectAccess(actor: Pick<Employee, "id" | "role">, project: Pic
 }
 
 // Project membership is shared, but a grant for one page must never turn into a
-// grant on another. In particular, Discussion posts are also the project's updates.
-export function canUseProject(person: Viewer, page: "work" | "projects" | "discussions", project: ProjectLink) {
+// grant on another.
+export function canUseProject(person: Viewer, page: "work" | "projects", project: ProjectLink) {
   return hasPage(person, page) && projectAccess({ id:person.id, role:pageRole(person, page) }, project);
 }
 
-export function workScope(viewer: Viewer, projects: ProjectLink[], tasks: TaskLink[]) {
-  const projectIds = (page: "work" | "projects" | "discussions") =>
+type BoardLink = Pick<StandaloneBoard,"id"|"ownerId"|"shared"> & { rows: Pick<StandaloneRow,"id"|"archived">[] };
+
+export function canReadBoard(viewer: Viewer, board: Pick<BoardLink,"ownerId"|"shared">) {
+  return hasPage(viewer,"board") && (board.shared || viewer.role==="Administrator" || board.ownerId===viewer.id);
+}
+
+export function workScope(viewer: Viewer, projects: ProjectLink[], tasks: TaskLink[], boards: BoardLink[] = []) {
+  const projectIds = (page: "work" | "projects") =>
     new Set(projects.filter(p => !p.archived && canUseProject(viewer, page, p)).map(p => p.id));
   const projectRows = projectIds("projects");
-  const discussions = projectIds("discussions");
   const taskProjects = projectIds("work");
   const workRole = pageRole(viewer, "work");
   const work = hasPage(viewer, "work");
@@ -29,33 +34,40 @@ export function workScope(viewer: Viewer, projects: ProjectLink[], tasks: TaskLi
   const taskRows = new Set(tasks.filter(t => !t.archived && allowedTask(t)).map(t => t.id));
 
   // A task can move. Both the original project on the event and the current
-  // task must still be accessible. A project mention refers to a discussion.
-  function canRead(item: { projectId?: string | null; taskId?: string | null; kind?: string; text?: string; discussionId?: string }) {
-    if (item.taskId) return taskRows.has(item.taskId) && (!item.projectId || taskProjects.has(item.projectId));
-    if (item.projectId) {
-      // Old discussion activity predates discussionId and embeds a subject or
-      // excerpt in the text. Treat both existing templates as discussion data.
-      const legacy = item.text && /^(Started |Replied to )/.test(item.text);
-      const discussion = item.kind === "Mention" || item.discussionId || legacy;
-      return (discussion ? discussions : projectRows).has(item.projectId);
+  // task must still be accessible.
+  const visibleRows = new Map<string, Set<string>>();
+  function canRead(item: { projectId?: string | null; taskId?: string | null; kind?: string; text?: string; discussionId?: string;
+    boardId?: string | null; rowId?: string | null }) {
+    if (item.boardId) {
+      let rows = visibleRows.get(item.boardId);
+      if (!rows) {
+        const board = boards.find(b=>b.id===item.boardId);
+        if (!board || !canReadBoard(viewer,board)) return false;
+        rows = new Set(board.rows.filter(r=>!r.archived).map(r=>r.id));
+        visibleRows.set(board.id,rows);
+      }
+      return !!item.rowId && rows.has(item.rowId);
     }
+    if (item.taskId) return taskRows.has(item.taskId) && (!item.projectId || taskProjects.has(item.projectId));
+    if (item.projectId) return projectRows.has(item.projectId);
     return true;
   }
-  return { projectRows, taskProjects, discussions, allowedTask, taskRows, canRead };
+  return { projectRows, taskProjects, allowedTask, taskRows, canRead };
 }
 
 function commandPage(command: Command): PageId | undefined {
   if ("board" in command) {
+    if (command.board === "standalone") return "board";
     if (command.board === "tasks") return "work";
-    return command.type === "postUpdate" || command.type === "toggleUpdateLike" || command.type === "seeUpdates"
-      ? "discussions" : "projects";
+    return "projects";
   }
   if ("taskId" in command || command.type === "createTask" || command.type === "deleteTasks") return "work";
   switch (command.type) {
     case "createProject": case "updateProject": case "deleteProjects": return "projects";
-    case "createThread": case "replyThread": return "discussions";
+    case "createThread": case "replyThread": return "projects";
     case "createMistake": case "updateMistake": case "deleteMistake": return "dashboard";
-    case "importBoard": case "editBoardItem": case "addBoardItem": case "renameBoard": return "board";
+    case "createBoard": case "changeBoard": case "importBoard": case "editBoardItem":
+    case "addBoardItem": case "renameBoard": return "board";
     case "inviteUser": case "acceptInvitation": case "revokeInvitation": case "updateSettings":
     case "setMemberTeam": case "setMemberRole": case "grantAdministrator": case "revokeAdministrator":
     case "setPageAccess": case "deactivateMember":

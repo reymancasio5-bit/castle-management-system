@@ -6,7 +6,8 @@ function mondayBook() {
   const rows = [["房源进度"], ["筹备中"], ["Task","城市","签约","分组","Item ID (auto generated)"],
     ["海边小屋","青岛","已发送","A","102"], ["", "", "", "2026-06-01 to 2026-08-02"],
     ["已上线"], ["Task","分组","城市","签约","Item ID (auto generated)","来源"], ["花园","B","成都","完成","103","转介绍"]];
-  const updates = [["Item ID", "Update Content", "User", "Post ID"], ["102","你好 🌍","测试员","99"]];
+  const updates = [["Item ID", "Update Content", "User", "Post ID", "Parent Post ID"],
+    ["102","你好 🌍","测试员","99",""], ["102","原始回复","张三","100","99"]];
   const sheet = (data: string[][]) => strToU8("<worksheet><sheetData>" + data.map((row,i) =>
     '<row r="' + (i+1) + '">' + row.map((text,j) => '<c r="' + String.fromCharCode(65+j) + (i+1) +
       '" t="inlineStr"><is><t>' + text + "</t></is></c>").join("") + "</row>").join("") + "</sheetData></worksheet>");
@@ -45,7 +46,7 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await expect(dialog.getByLabel("Map Task")).toHaveValue("name");
   await expect(dialog.getByLabel("Map 分组")).toHaveValue("new:label");
   await expect(dialog.getByLabel("Map Board group")).toHaveValue("@group");
-  await expect(dialog.getByLabel(/Link 1 update by item ID/)).toBeChecked();
+  await expect(dialog.getByLabel(/Link 2 updates and replies by item ID/)).toBeChecked();
   await dialog.getByRole("button",{name:"Import Board"}).click();
   await expect(dialog).toHaveCount(0);
   await expectBoard(page,"房源进度");
@@ -56,7 +57,24 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await expect(live.getByLabel("分组",{exact:true})).toHaveValue("B");
   await expect(live.getByLabel("来源",{exact:true})).toHaveValue("转介绍");
   await pending.getByRole("button",{name:"Updates for 海边小屋"}).click();
-  await expect(page.getByRole("dialog",{name:"Item Updates"})).toContainText("你好 🌍");
+  const drawer=page.getByRole("dialog",{name:"海边小屋",exact:true});
+  const post=drawer.getByRole("article");
+  await expect(post).toHaveCount(1);
+  await expect(post).toContainText("你好 🌍");
+  await expect(post).toContainText("测试员");
+  await expect(post).toContainText("原始回复");
+  await post.getByRole("button",{name:"Like",exact:true}).click();
+  await expect(post.getByRole("button",{name:"Like 1"})).toHaveAttribute("aria-pressed","true");
+  await post.getByRole("button",{name:"Reply",exact:true}).click();
+  const reply=post.getByRole("textbox",{name:"Write a reply"});
+  await reply.fill("新的回复");
+  await reply.press("Control+Enter");
+  await expect(post.getByText("新的回复")).toBeVisible();
+  await page.reload();
+  await expect(post).toHaveCount(1);
+  await expect(post).toContainText("原始回复");
+  await expect(post.getByText("新的回复")).toBeVisible();
+  await expect(post.getByRole("button",{name:"Like 1"})).toBeVisible();
 });
 
 test("Plaky custom fields, dates and edits persist across reload, paging and search", async ({page}) => {

@@ -1,0 +1,111 @@
+.editor.editor {
+  width: min(520px, calc(100vw - 24px));
+  padding: clamp(16px, 4vw, 24px);
+  border-radius: 18px;
+  color: var(--bd-strong);
+}
+.editor > header h2, .editor button, .line, .palette, .editor footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.editor > header h2 { gap: 11px }
+.symbol, .picker, .palette button, .choice button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+}
+.symbol {
+  color: var(--bd-accent);
+  background: var(--bd-selected);
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+.symbol svg { width: 18px; height: 18px }
+.body, .field, .choices { display: grid; min-width: 0; gap: 16px }
+.editor fieldset { margin: 0; border: 0; padding: 0 }
+.body p { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
+.body p strong { color: var(--bd-strong) }
+.field { font-size: 13px; font-weight: 560; gap: 6px }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, 30%); gap: 12px }
+.editor :is(select, input:not([type="color"])) {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--bd-border);
+  color: var(--bd-text);
+  background: var(--bd-field);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 450;
+}
+.editor :is(input, select):focus-visible {
+  outline: 2px solid var(--bd-focus);
+  outline-offset: 1px;
+}
+.editor select:disabled { color: var(--bd-soft); cursor: default }
+.palette { flex-wrap: wrap; gap: 9px; padding: 4px }
+.palette button, .picker { border: 1px solid #0002; border-radius: 50% }
+.palette button[aria-pressed=true], .picker:focus-within { outline: 2px solid var(--bd-accent); outline-offset: 2px }
+.picker { position: relative; overflow: hidden; cursor: pointer }
+.picker input[type=color] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.line { justify-content: space-between; gap: 8px }
+.line strong { font-size: 14px; font-weight: 600 }
+.line small { margin-left: 6px; font-size: 12px; font-weight: 450 }
+.line button { color: var(--bd-accent); font-size: 13px; font-weight: 550; padding: 6px 8px; border-radius: 8px }
+.labels { display: grid; gap: 8px; min-width: 0 }
+.choices { gap: 6px; max-height: min(240px, 29dvh); overflow-y: auto; padding: 4px; margin: -4px; scrollbar-width: thin }
+.choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  gap: 4px;
+}
+.choice .picker { margin-right: 4px; border-radius: 8px }
+.editor .choice input:not([type=color]) { height: 35px; padding: 5px 9px }
+.choice button { color: var(--bd-soft) }
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  border-top: 1px solid var(--bd-edge);
+  padding-top: 12px;
+}
+.actions button {
+  font-weight: 500;
+  color: var(--bd-text);
+  font-size: 13px;
+  padding: 8px;
+  min-height: 36px;
+  text-align: left;
+  border-radius: 8px;
+}
+.actions svg { width: 15px; height: 15px }
+.actions p { grid-column: 1 / -1; padding: 3px 8px 0 }
+.editor :is(.actions, .choice, .line) button:enabled:hover { background: var(--bd-hover); color: var(--bd-accent) }
+.editor button.danger { color: var(--bd-danger) }
+.editor :is(.actions, .choice) button.danger:enabled:hover { color: var(--bd-danger); background: var(--bd-danger-bg) }
+.editor footer { justify-content: flex-end; border-top: 1px solid var(--bd-edge); padding-top: 16px }
+.editor footer button { min-height: 37px; font-size: 14px; border-radius: 9px; padding-inline: 14px }
+.editor footer .remove { background: #be2947; color: white }
+.editor footer .remove:enabled:hover { background: #a51c39 }
+.error { margin-top: 12px; background: var(--bd-danger-bg); border-radius: 9px; padding: 10px 13px; overflow-wrap: anywhere }
+@media (max-width: 420px) {
+  .choice { gap: 2px }
+  .choice button { width: 28px; height: 34px }
+  .actions button { padding-inline: 4px; font-size: 12px; gap: 5px }
+  .pair { gap: 8px }
+  .editor footer button { padding-inline: 11px }
+}

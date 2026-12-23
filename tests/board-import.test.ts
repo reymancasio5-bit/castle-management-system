@@ -116,6 +116,22 @@ test("bad references, invalid types and malformed values reject the entire batch
   assert.equal(seed.boards.standalone, undefined);
 });
 
+test("server accepts only same-group, one-level subitems on the incoming board", () => {
+  const command = batch();
+  const [first, second] = command.rows;
+  const child = {...second, groupId:first.groupId, parentId:first.id};
+  const seed = createSeed();
+  const ok = apply(seed,"e3",{...command,rows:[child,first]});
+  assert.equal(ok.boards.standalone![0].rows[0].parentId,first.id);
+  for (const rows of [
+    [child], [first,{...second,parentId:first.id}], [first,{...child,parentId:second.id}],
+    [child,{...first,parentId:second.id}], [first,child,{...child,id:"third",parentId:child.id}],
+  ]) {
+    assert.throws(() => apply(ok,"e3",{...command,id:crypto.randomUUID(),rows}),{code:"INVALID_PARENT"});
+  }
+  assert.equal(ok.boards.standalone!.length,1);
+});
+
 test("schema rejects unsafe keys, bad encodings, spoofed identity, duplicates and oversized imports", () => {
   const command = batch();
   const [first] = command.rows;

@@ -40,7 +40,7 @@ function cycleRisk({ column, rows, row }: BoardCell) {
 export function CellEditor(props: Props) {
   const { column, value, rows, related, columns, onChange, onClose, readOnly } = props;
   const { workspace, employee } = useCastle();
-  const sources = related.filter(item => !item.project || projectAccess(item.project, employee, "projects"));
+  const sources = related.filter(item => !item.project || projectAccess(item.project, employee));
   const { type, name } = column;
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(() => readList(value));

@@ -27,13 +27,18 @@ const invitationSchema = invitationInput.extend({
   id, createdAt: timestamp, status: z.enum(["Pending", "Accepted", "Revoked"]),
 });
 const pageAccess = z.partialRecord(z.enum(pageIds), z.boolean());
+// Ignore retired Discussions overrides in old workspaces without granting Project access.
+const storedPageAccess = z.preprocess(value=>{
+  if (!value || typeof value!=="object" || !Object.hasOwn(value,"discussions")) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key])=>key!=="discussions"));
+},pageAccess);
 export const employeeSchema = z.object({
   id, name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
   initials: z.string().min(1).max(6), color: z.string(),
   accessStatus: z.enum(["active", "deactivated", "removed"]).optional(),
   accessRevision: z.number().int().nonnegative().optional(),
   roleBeforeAdmin: z.enum(["Manager", "Employee"]).optional(),
-  pageAccess: pageAccess.optional(),
+  pageAccess: storedPageAccess.optional(),
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
 export const accessEvent = z.object({
@@ -99,6 +104,7 @@ const mistakeSchema = mistakeInputSchema.extend({ id, createdAt: timestamp, upda
 const notificationSchema = z.object({
   id, recipientId: id, kind: z.enum(["Assignment", "Mention", "Reminder", "Review request"]),
   title, body, read: z.boolean(), createdAt: timestamp, taskId: id.optional(), projectId: id.optional(),
+  boardId: z.uuid().optional(), rowId: id.optional(), updateId: id.optional(),
 });
 const threadSchema = z.object({
   id, projectId: id, title, authorId: id, body, createdAt: timestamp,
@@ -147,22 +153,42 @@ export type BoardRule = z.infer<typeof boardRuleSchema>;
 export const importColumnTypes = new Set([
   "text", "long-text", "person-name", "label", "numbers", "tags", "link", "checkbox", "email", "date",
 ]);
-const standaloneRow = z.strictObject({
-  id: boardKey, groupId: boardKey.optional(), cells: rowCells,
-  updates: z.array(z.strictObject({
-    body, parentIndex: z.number().int().nonnegative().optional(),
-  })).max(1000).refine(items => items.every(({parentIndex}, index) =>
-    parentIndex === undefined || (parentIndex >= 0 && parentIndex < index && items[parentIndex].parentIndex === undefined)
-  ), "Replies must refer to an earlier top-level update on the same row.").optional(),
+const importedUpdate = z.strictObject({ body, parentIndex: z.number().int().nonnegative().optional() });
+const validReplies = (items: {parentIndex?:number}[]) => items.every(({parentIndex}, index) =>
+  parentIndex === undefined || (Number.isInteger(parentIndex) && parentIndex >= 0 && parentIndex < index &&
+    items[parentIndex].parentIndex === undefined));
+const replyError = "Replies must refer to an earlier top-level update on the same row.";
+const importedRow = z.strictObject({
+  id: boardKey, groupId: boardKey.optional(), parentId: boardKey.optional(), cells: rowCells,
+  updates: z.array(importedUpdate).max(1000).refine(validReplies, replyError).optional(),
+});
+// Only a server-side edit can attribute an update or archive a row. Imported
+// comments keep their original text and have no Castle author or timestamp.
+const standaloneRow = importedRow.extend({
+  archived: z.boolean().optional(), archivedWithParent: z.boolean().optional(),
+  activity: z.array(activitySchema).optional(),
+  updates: z.array(importedUpdate.extend({
+    id: id.optional(), authorId: id.optional(), authorName: title.optional(), createdAt: timestamp.optional(),
+    attachments: z.array(attachmentSchema).max(20).optional(), ...updateFeedback,
+  })).max(1000).refine(validReplies, replyError).optional(),
 });
 const standaloneData = z.strictObject({
   id: z.uuid(), name: title, shared: z.boolean(), columns: columns.max(512),
   groups: groups.max(5000).refine(items => items.every(g => /^#[\da-f]{6}$/i.test(g.color)), "Use a hex group color."),
-  rows: z.array(standaloneRow).min(1).max(5000).refine(uniqueIds, "Duplicate row ID"),
+  rows: z.array(importedRow).min(1).max(5000).refine(uniqueIds, "Duplicate row ID"),
 });
-const standaloneBoard = standaloneData.extend({ ownerId: id });
+const standaloneBoard = standaloneData.extend({
+  ownerId: id, revision: z.number().int().nonnegative().optional(),
+  rows: z.array(standaloneRow).max(5000).refine(uniqueIds, "Duplicate row ID"),
+});
 export type StandaloneBoard = z.infer<typeof standaloneBoard>;
 export type StandaloneRow = z.infer<typeof standaloneRow>;
+
+// Imported updates are append-only and may predate Castle IDs. The generated
+// key stays stable when replies arrive or the display order changes.
+export function standaloneUpdateId(post:{id?:string}, index:number) {
+  return post.id ?? "import-" + index;
+}
 
 function defaultBoard(board: BoardName): BoardData {
   const tasks = board === "tasks";
@@ -188,6 +214,7 @@ export function defaultBoards() {
 }
 export const workspaceSchema = z.object({
   accessHistory: z.array(accessEvent).optional(),
+  boardMentionIds: z.array(id).optional(),
   invitations: z.array(invitationSchema).default([]),
   mistakes: z.array(mistakeSchema).default([]),
   boards: z.object({
@@ -228,7 +255,13 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 
 const demoIdentity = { demoActorId: id.optional() };
-const updateTarget = { board: boardName, rowId: boardKey, ...demoIdentity };
+const updateTarget = { board: boardName.or(z.literal("standalone")), boardId: z.uuid().optional(), rowId: boardKey, ...demoIdentity };
+function validateUpdateTarget(input:{board:string;boardId?:string},ctx:z.RefinementCtx) {
+  if ((input.board==="standalone") !== (input.boardId!==undefined)) {
+    ctx.addIssue({code:"custom",message:"Choose the board that contains this item."});
+  }
+  if (input.board==="standalone") checkBoardText(input,ctx);
+}
 
 // Match the gateway's request limit in preview and demo. PostgreSQL JSONB
 // rejects embedded NULs and invalid UTF-16 surrogate sequences.
@@ -247,10 +280,50 @@ function checkBoardText(input: unknown, ctx: z.RefinementCtx) {
 const importBoard = standaloneData.extend({ type: z.literal("importBoard") }).superRefine(checkBoardText);
 export type BoardImportCommand = z.infer<typeof importBoard>;
 
+const changeRows = rowIds.min(1).max(5000);
+const boardAction = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("addColumn"), column: boardColumnSchema }),
+  z.strictObject({
+    kind: z.literal("updateColumn"), column: boardColumnSchema,
+    labelMap: z.record(z.string().min(1).max(180), title).optional(),
+  }),
+  z.strictObject({ kind: z.literal("moveColumn"), columnId: boardKey, beforeId: boardKey.optional() }),
+  z.strictObject({ kind: z.literal("duplicateColumn"), columnId: boardKey }),
+  z.strictObject({ kind: z.literal("deleteColumn"), columnId: boardKey }),
+  z.strictObject({ kind: z.literal("addGroup"), group: boardGroupSchema }),
+  z.strictObject({ kind: z.literal("updateGroup"), group: boardGroupSchema }),
+  z.strictObject({ kind: z.literal("moveGroup"), groupId: boardKey, beforeId: boardKey.optional() }),
+  z.strictObject({ kind: z.literal("duplicateGroup"), groupId: boardKey }),
+  z.strictObject({ kind: z.literal("deleteGroup"), groupId: boardKey }),
+  z.strictObject({
+    kind: z.literal("saveItem"), rowId: boardKey.optional(), name: cellValue.trim().min(1),
+    groupId: boardKey.optional(), parentId: boardKey.optional(), cells: rowCells,
+  }),
+  z.strictObject({
+    kind: z.literal("moveItems"), rowIds: changeRows, groupId: boardKey.optional(), beforeId: boardKey.optional(),
+  }),
+  z.strictObject({ kind: z.literal("duplicateItems"), rowIds: changeRows }),
+  z.strictObject({ kind: z.literal("deleteItems"), rowIds: changeRows }),
+  z.strictObject({ kind: z.literal("archiveItems"), rowIds: changeRows }),
+  z.strictObject({ kind: z.literal("restoreItems"), rowIds: changeRows }),
+  z.strictObject({ kind: z.literal("setCells"), rowIds: changeRows, columnId: boardKey, value: cellValue }),
+  z.strictObject({ kind: z.literal("postUpdate"), rowId: boardKey, ...importedUpdate.shape }),
+  z.strictObject({ kind: z.literal("setSharing"), shared: z.boolean() }),
+  z.strictObject({ kind: z.literal("duplicateBoard"), id: z.uuid(), name: title }),
+  z.strictObject({ kind: z.literal("deleteBoard") }),
+]);
+export type BoardAction = z.infer<typeof boardAction>;
+
 export const commandSchema = z.discriminatedUnion("type", [
   importBoard,
+  z.strictObject({ type: z.literal("createBoard"), id: z.uuid(), name: title, shared: z.boolean() }).superRefine(checkBoardText),
+  z.strictObject({
+    type: z.literal("changeBoard"), boardId: z.uuid(), action: boardAction,
+    revision: z.number().int().nonnegative().optional(),
+  }).superRefine(checkBoardText),
   z.strictObject({
     type: z.literal("editBoardItem"), boardId: z.uuid(), rowId: boardKey, columnId: boardKey, value: cellValue,
+    expectedValue: cellValue.optional(),
   }).superRefine(checkBoardText),
   z.strictObject({
     type: z.literal("addBoardItem"), boardId: z.uuid(), groupId: boardKey.optional(), name: cellValue.trim().min(1),
@@ -287,9 +360,9 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("editSubtask"), taskId: id, subtaskId: id.optional(), title: title.optional(), ...demoIdentity }).strict()
     .refine(input => input.subtaskId || input.title, "Choose a subtask or provide a title."),
   z.object({ type: z.literal("commentTask"), taskId: id, body, ...demoIdentity }).strict(),
-  z.object({ type: z.literal("postUpdate"), ...updateTarget, body, parentId: id.optional(), demoFiles: z.array(attachmentSchema).max(20).optional() }).strict(),
-  z.object({ type: z.literal("toggleUpdateLike"), ...updateTarget, updateId: id }).strict(),
-  z.object({ type: z.literal("seeUpdates"), ...updateTarget, updateIds: z.array(id).min(1) }).strict(),
+  z.strictObject({ type: z.literal("postUpdate"), ...updateTarget, body, parentId: id.optional(), demoFiles: z.array(attachmentSchema).max(20).optional() }).superRefine(validateUpdateTarget),
+  z.strictObject({ type: z.literal("toggleUpdateLike"), ...updateTarget, updateId: id }).superRefine(validateUpdateTarget),
+  z.strictObject({ type: z.literal("seeUpdates"), ...updateTarget, updateIds: z.array(id).min(1) }).superRefine(validateUpdateTarget),
   z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...demoIdentity }).strict(),
   z.object({ type: z.literal("reviewTask"), taskId: id, decision: z.enum(["approve", "changes"]), feedback: z.string().trim().max(8000), ...demoIdentity }).strict(),
   z.object({ type: z.literal("createMistake"), input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),

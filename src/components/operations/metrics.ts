@@ -56,7 +56,7 @@ export function progressByProject(tasks: Task[]) {
 }
 
 export function visibleNotifications(workspace: Workspace, employee: Employee) {
-  const { canRead } = workScope(employee, workspace.projects, workspace.tasks);
+  const { canRead } = workScope(employee, workspace.projects, workspace.tasks, workspace.boards.standalone);
   return workspace.notifications.filter(item => item.recipientId === employee.id && canRead(item));
 }
 

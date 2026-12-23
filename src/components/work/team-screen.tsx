@@ -22,7 +22,7 @@ export function PersonPanel({ person, onClose }: { person: Employee; onClose: ()
   const open = tasks.filter(t => t.status !== "Done");
   const [creating, setCreating] = useState(false);
   const completed = tasks.filter(t => t.status === "Done").sort((a,b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
-  const projects = workspace.projects.filter(p => projectAccess(p, employee, "projects"));
+  const projects = workspace.projects.filter(p => projectAccess(p, employee));
   const memberships = projects.filter(p => p.ownerId === person.id || p.memberIds.includes(person.id));
   return <Drawer compact title={person.name} label="Employee Profile" onClose={onClose}>
     <div className="cw-profile-intro"><Avatar person={person}/><div>

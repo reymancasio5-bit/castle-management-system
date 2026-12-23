@@ -29,16 +29,15 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | View | What you can do |
 | --- | --- |
 | Dashboard | Switch demo roles to see the relevant projects, deadlines, review queue, effort chart and activity. Follow the summary links to the underlying tasks. |
-| My Work | Manage assignments, update stages, expand task checklists, or open the editor and review submissions. |
-| Projects | Create projects, assign owners, edit members and dates, and expand a row to work with its tasks. |
-| Board | Import and edit independent spreadsheets. Choose a board in the side panel and search, filter, sort or group its items. |
+| Tasks | Manage assignments, update stages, expand checklists, review submissions and follow each task’s conversation. |
+| Projects | Create projects, assign owners, edit members and dates, follow project updates and expand a row to work with its tasks. |
+| Board | Import and edit independent spreadsheets. Choose a board in the side panel, search, filter, sort or group its items and open individual item conversations. |
 | Onboarding Team | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Find active teammates and open a profile to inspect assigned work, estimated effort and overdue tasks. |
 | User access | Administrators can invite people, manage page access, roles and teams, transfer open work and review access history. |
 | Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
-| Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
-| Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
+| Notifications | Use the bell beside your initials to open a linked task, project or board mention, mark a notification read or unread, or mark all as read. |
 | Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
 | Settings | Choose Light or Dark, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
@@ -61,7 +60,7 @@ Castle checks the new permissions on the next request and refreshes the member�
 
 Choose **Page Access** beside an active member to review workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save Changes** to apply the selection. Changes appear in **Access History**. Use the reset arrow beside a page or **Reset To Defaults** to return to role and team rules.
 
-Full access to Tasks, Projects or Discussions covers that page across the workspace. Review this before granting access. Project updates use Discussions permissions. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
+Full access to **Tasks** or **Projects** covers that page across the workspace, including its conversations. Review this before granting access. The former Discussions setting has no effect. Use **Projects** to control access to project conversations. **Board** access respects each board’s sharing settings. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
 
 - **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose someone who has access to **Onboarding Team**.
 - **Deactivate** to end current sessions and block sign-in. You can transfer open work now or later. Under **Deactivated users**, choose **Reactivate** to let the member sign in again.
@@ -135,13 +134,19 @@ All administrators and onboarding team members can access these attachments. Use
 
 Run `npm run db:migrate` against the intended PostgreSQL database before deploying this feature. Production starts with an empty pipeline.
 
-## Updates and discussions
+## Updates on Board, Tasks and Projects
 
-Click a project or task name or its speech bubble to open the **Updates** sidebar. The **Discussions** page shows the same project conversations. Type `@` to mention a teammate, use the paperclip to attach files and press Ctrl+Enter or ⌘+Enter to post. Replies stay with their update. The eye count shows distinct readers, and the thumbs-up button toggles your like.
+Open the speech bubble beside a board item, task or project. Each has its own **Updates** panel with its own conversation, files and activity. On **Board**, clicking the item name still opens the editor. On **Tasks** and **Projects**, clicking the name opens the corresponding Updates panel.
+
+Existing project conversations are available in **Projects**. Older Discussions links redirect there and still require access to the project.
+
+Type `@` to mention a teammate and press Ctrl+Enter or ⌘+Enter to post. Replies stay with their update. The eye count shows distinct readers, and the thumbs-up button toggles your like. A board mention appears in the recipient’s bell only if they can access that board and item. The link opens the relevant conversation. Imported updates and replies stay with their item and do not send new mentions during import.
+
+In PostgreSQL or demo mode, use the paperclip to attach up to 20 files totaling 10 MiB per post or reply. The **Files** tab collects the attachments for that item. Archiving a board item keeps its files for restoration. Deleting the item removes files that have no remaining references.
 
 Use the **…** menu beside the task title for **Task details**, **Submissions**, **Edit task** and available workflow actions. The task board shows status and progress.
 
-The **All** dropdown stays in place and remembers each tab’s selection until you close the sidebar. Filter **Updates** by author, mentions or attachments, **Files** by source (updates and replies or board attachments), and **Activity Log** by who made the change. The menu beside **Updates** changes the sort order. Copied links open the relevant sidebar for a viewer who has access. **Share via email** starts a draft in your mail app with the link. Castle does not receive updates by email.
+The **All** dropdown remembers each tab’s selection until you close the sidebar. Filter **Updates** by author, mentions or attachments and **Activity Log** by who made the change. On task and project panels, filter **Files** by source to distinguish update attachments from board files. The menu beside **Updates** changes the sort order. Copied links open the relevant sidebar for a viewer who has access. **Share via email** starts a draft in your mail app with the link. Castle does not receive updates by email.
 
 ## Tasks and Projects boards
 
@@ -170,16 +175,25 @@ Task submission references and older discussion file names remain text only. New
 
 ## Board
 
-By default, all active members can open **Board** from the main navigation. This page keeps spreadsheets separate from assigned work, projects, notifications and workload reports. A board is private to its creator and administrators by default. If the creator checks **Share with workspace** during import, members with Board access can read and edit its items. The owner, administrators and anyone with full Board access can rename shared boards. Private boards stay restricted to their owners and administrators.
+Open **Board** to work with imported spreadsheets or choose **New Board** to start from scratch. Boards stay separate from assigned tasks, projects, notifications and workload reports. People columns store display names. They do not assign tasks to accounts.
+
+Boards start private to the creator and administrators. **Share With Workspace** allows active members with Board access to work on the items, including deleting them. The owner and administrators can manage the board, its structure and sharing. Full Board access also grants these controls on shared boards. **Board Options** lets you rename a board, change sharing, create a private copy or delete the board.
 
 1. Open **Board → Import**. Select a monday.com Excel workbook (.xlsx), a Plaky CSV or another delimited table. The browser reads the file locally. Choose one worksheet per import.
 2. Review the worksheet, header row and date order. Plaky uses day/month/year. If a Chinese CSV looks wrong, try GB18030 or Big5 under **Text encoding**. Excel dates come from the workbook.
 3. Review **Match columns**. Choose one required item name and an optional board group. Adjust the suggested types or skip unwanted columns. Monday group headings stay separate from fields such as 分组. Repeated headers and group totals are excluded. A companion updates sheet can attach discussions by unique item ID. Parent IDs, links and asset references remain available as data.
-4. Check the preview, **Board name** and sharing choice. Click **Import board** to create a new board. Each import creates its own board, even if the name matches an existing one.
+4. Check the preview, **Board Name** and sharing choice. Click **Import Board** to create an editable board. Each import creates a separate copy. Changes in Castle do not sync back to the source.
 
-Select a board in **Content** or use **Find a board**. The board list and main navigation collapse independently. The main navigation starts in icon mode on Board and remembers your preference across pages. On small screens use **Show boards** by the title. Click an item name to rename it or the speech bubble to see imported updates. **Export CSV** includes visible columns and matching rows, limited to the selection if you checked any matching items.
+New imports can nest one level of subitems from monday.com sections or matching Plaky parent IDs. Ambiguous links or conflicting groups leave the rows separate. Existing boards are editable without reimporting. Importing again to detect parent links creates a second board.
 
-Files are limited to 10 MB, 512 source columns and 5,000 items per board. The mapped data must fit the 2 MiB request limit. Split larger files into smaller boards. PostgreSQL saves each import in one transaction. Demo changes stay in this browser.
+Select a board in **Content** or use **Find a Board**. The board list and main navigation collapse independently. On small screens use **Show Boards** by the title.
+
+- Click a cell to edit it or an item name to edit all fields. Use the speech bubble for updates and replies. Open an item's menu to add a subitem. Select several rows to edit, move, duplicate, archive or delete them together. Moving a parent moves its subitems too. Deleting a parent also deletes archived subitems. Use **Archived Items** to restore archived work.
+- In **Main Table**, drag items, groups and columns to reorder them. Drag a column edge to resize it. Use group and column menus to change names, types, labels and colors. Deleting a group keeps its rows as ungrouped items.
+- In **Kanban**, drag a card between lanes to change its value. In **Calendar**, move an item to change its date. Both views edit the same board as the table.
+- **Saved Views** keeps personal searches, filters, sorts, grouping and hidden columns in the current browser. **Export CSV** includes visible columns and matching active rows, limited to the selection if you checked any matching items.
+
+Files are limited to 10 MB, 512 source columns and 5,000 items per board, including subitems and archived rows. The mapped data must fit the 2 MiB request limit. Split larger files into smaller boards. PostgreSQL saves each import in one transaction. Demo changes stay in this browser.
 
 For a sample from your own exports, run `npm run build` and then `npm run demo:imports -- "path/to/board.xlsx" "path/to/tracker.csv"`. Open [Board in the local demo](http://127.0.0.1:3218/#castle/board). The script uses up to eight items per group plus an example discussion if available. It keeps samples in memory, listens on loopback only and forces demo mode. Use a fresh browser session if this origin has an older saved demo.
 

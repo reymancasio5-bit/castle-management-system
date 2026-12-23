@@ -5,6 +5,7 @@ import {
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeStandaloneBoard } from "./board-import";
+import { changeBoardDiscussion } from "./board-updates";
 import { changeColumnType } from "./change-column-type";
 import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
 import { defaultMemberTeam, isActiveMember } from "./teams";
@@ -136,7 +137,7 @@ export function applyChange(
       if (!isActiveMember(employee)) continue;
       const role = pageRole(employee, "work");
       if (task && role === "Employee" && task.assigneeId !== employee.id) continue;
-      const canRead = project ? canUseProject(employee, task ? "work" : "discussions", project)
+      const canRead = project ? canUseProject(employee, task ? "work" : "projects", project)
         : task && hasPage(employee, "work") && standaloneTaskAccess(task, role, employee.id);
       if (employee.id !== actor.id && canRead && hasMention(body, employee)) {
         notify(employee.id, "Mention", `${shortened(actor.name, 165)} mentioned you`, subject, project?.id, task?.id);
@@ -161,7 +162,7 @@ export function applyChange(
       log(`Replied to “${thread.title}”.`, project.id, undefined, thread.id);
       mentions(body, thread.title, project);
     } else {
-      // A subject keeps inline posts usable in the existing project discussions view.
+      // Preserve the subject format for historical project threads and mentions.
       const subject = title ?? shortened(Array.from(body.replace(/\s+/g, " ")).slice(0, 100).join(""), 180).trimEnd();
       state.threads.unshift({
         ...post, projectId: project.id, title: subject, comments: [], seenBy: [actor.id], ...(!title ? { inlineUpdate: true } : {}),
@@ -189,8 +190,9 @@ export function applyChange(
       isTask ? row.projectId : row.id, isTask ? row : undefined);
   };
 
-  if (command.type === "importBoard" || "boardId" in command) {
-    changeStandaloneBoard(state, actor, command);
+  if (command.type === "importBoard" || command.type === "createBoard" || command.type === "changeBoard" ||
+      command.type === "editBoardItem" || command.type === "addBoardItem" || command.type === "renameBoard") {
+    changeStandaloneBoard(state, actor, command, now);
   } else if ("employeeId" in command) {
     updateMember(state, actor, command, now);
   } else if (command.type === "inviteUser") {
@@ -236,29 +238,33 @@ export function applyChange(
     if (statusChanged) runRules(project);
     if (project.ownerId !== previousOwner) notify(project.ownerId, "Assignment", "You own a project", project.name, project.id);
   } else if (command.type === "postUpdate" || command.type === "toggleUpdateLike" || command.type === "seeUpdates") {
-    const { task, project } = authorizeRow(command.board, command.rowId);
-    if (command.type === "postUpdate") {
-      if (task) {
-        postTaskComment(task, project, command.body, command.parentId, command.demoFiles);
-      } else {
-        const thread = command.parentId
-          ? required(state.threads.find(t => t.projectId === project.id && t.id === command.parentId), "Update")
-          : undefined;
-        postProjectComment(project, command.body, command.demoFiles, thread);
-      }
+    if (command.board === "standalone") {
+      changeBoardDiscussion(state,actor,command,now);
     } else {
-      const roots: (Comment | DiscussionThread)[] = task
-        ? task.comments.filter(c => !c.parentId) : state.threads.filter(t => t.projectId === project.id);
-      const updates = new Map(roots.map(root => [root.id, root]));
-      if (command.type === "toggleUpdateLike") {
-        const update = required(updates.get(command.updateId), "Update");
-        const likes = update.likedBy ?? [];
-        update.likedBy = likes.includes(actor.id) ? likes.filter(id => id !== actor.id) : [...likes, actor.id];
+      const { task, project } = authorizeRow(command.board, command.rowId);
+      if (command.type === "postUpdate") {
+        if (task) {
+          postTaskComment(task, project, command.body, command.parentId, command.demoFiles);
+        } else {
+          const thread = command.parentId
+            ? required(state.threads.find(t => t.projectId === project.id && t.id === command.parentId), "Update")
+            : undefined;
+          postProjectComment(project, command.body, command.demoFiles, thread);
+        }
       } else {
-        for (const id of new Set(command.updateIds)) {
-          const update = required(updates.get(id), "Update");
-          const readers = update.seenBy ??= [];
-          if (!readers.includes(actor.id)) readers.push(actor.id);
+        const roots: (Comment | DiscussionThread)[] = task
+          ? task.comments.filter(c => !c.parentId) : state.threads.filter(t => t.projectId === project.id);
+        const updates = new Map(roots.map(root => [root.id, root]));
+        if (command.type === "toggleUpdateLike") {
+          const update = required(updates.get(command.updateId), "Update");
+          const likes = update.likedBy ?? [];
+          update.likedBy = likes.includes(actor.id) ? likes.filter(id => id !== actor.id) : [...likes, actor.id];
+        } else {
+          for (const id of new Set(command.updateIds)) {
+            const update = required(updates.get(id), "Update");
+            const readers = update.seenBy ??= [];
+            if (!readers.includes(actor.id)) readers.push(actor.id);
+          }
         }
       }
     }
@@ -502,10 +508,10 @@ export function applyChange(
     }
   } else if (command.type === "readNotification" || command.type === "unreadNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");
-    permit(item.recipientId === actor.id && workScope(viewer, state.projects, state.tasks).canRead(item));
+    permit(item.recipientId === actor.id && workScope(viewer, state.projects, state.tasks, state.boards.standalone).canRead(item));
     item.read = command.type === "readNotification";
   } else if (command.type === "readAll") {
-    const { canRead } = workScope(viewer, state.projects, state.tasks);
+    const { canRead } = workScope(viewer, state.projects, state.tasks, state.boards.standalone);
     state.notifications.filter(n => n.recipientId === actor.id && canRead(n)).forEach(n => { n.read = true; });
   } else if (command.type === "updateSettings") {
     const input = command.input;
@@ -523,7 +529,7 @@ export function applyChange(
     permit(projectAccess(actor, project));
     postProjectComment(project, command.body, command.attachment ? [file(command.attachment)] : [], undefined, command.title);
   } else if (command.type === "replyThread") {
-    const thread = required(state.threads.find((t) => t.id === command.threadId), "Discussion");
+    const thread = required(state.threads.find((t) => t.id === command.threadId), "Project update");
     const project = projectFor(thread.projectId);
     permit(projectAccess(actor, project));
     postProjectComment(project, command.body, command.attachment ? [file(command.attachment)] : [], thread);

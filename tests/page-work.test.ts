@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { workspaceSchema, type BoardImportCommand, type Command, type Workspace } from "../src/lib/domain";
+import { commandSchema, workspaceSchema, type BoardImportCommand, type Command, type Workspace } from "../src/lib/domain";
 import { createSeed } from "../src/lib/seed";
 import { applyCommand } from "../src/lib/mock-api";
 import { applyWorkspaceCommand as apply, scopedWorkspace } from "../src/lib/workspace";
@@ -24,10 +24,10 @@ function board(name:string, shared:boolean):BoardImportCommand {
   };
 }
 
-test("task grants cover all tasks, but cannot grant administrative rights, private projects or discussion access", () => {
+test("task grants cover all tasks, but cannot grant administrative rights, private projects or project updates", () => {
   let state = apply(createSeed(), "e1", { type:"updateTask", taskId:"t2", input:{projectId:"p2", assigneeId:"e6"} });
   state = apply(state, "e1", {type:"createThread", projectId:"p2", title:"Staff", body:"Internal"});
-  state = access(state, "e3", {work:true, projects:false, discussions:false});
+  state = access(state, "e3", {work:true, projects:false});
   const snapshot = scopedWorkspace(state, "e3");
   assert.equal(snapshot.tasks.length, 3);
   assert.equal(snapshot.employees.length, state.employees.length);
@@ -53,12 +53,12 @@ test("revoked page data and commands, including indirect operations, stay inacce
   state = apply(state, "e1", {type:"createThread", projectId:"p1", title:"Internal", body:"Staff"});
   state.boards.tasks.columns.push({id:"notes", name:"Internal", width:150, type:"text"});
   state.boards.tasks.cells.t1 = {notes:"Only in Tasks"};
-  state = access(state, "e3", {work:false, dashboard:false, board:false, discussions:false, projects:true});
+  state = access(state, "e3", {work:false, dashboard:false, board:false, projects:true});
   state = apply(state, "e1", {type:"setMemberRole", employeeId:"e3", role:"Manager", revision:member(state, "e3").accessRevision!});
   const snapshot = scopedWorkspace(state, "e3");
   assert.deepEqual(snapshot.tasks, []);
-  assert.deepEqual(snapshot.notifications, []);
-  assert.deepEqual(snapshot.threads, []);
+  assert(!snapshot.notifications.some(n=>n.taskId));
+  assert.equal(snapshot.threads[0].body,"Staff");
   assert.deepEqual(snapshot.boards.tasks, createSeed().boards.tasks);
   assert.equal(snapshot.boards.standalone, undefined);
   assert(!snapshot.activity.some(a => a.taskId));
@@ -80,24 +80,26 @@ test("revoked page data and commands, including indirect operations, stay inacce
   assert(workspaceSchema.safeParse(snapshot).success);
 });
 
-test("projects, discussions and work each use independent scopes for the same project", () => {
-  let state = access(createSeed(), "e3", {discussions:true, projects:false, work:false});
-  state = apply(state, "e3", {type:"postUpdate", board:"projects", rowId:"p2", body:"发布"});
-  const discussions = scopedWorkspace(state, "e3");
-  assert.equal(discussions.threads[0].body, "发布");
-  assert.equal(discussions.activity[0].discussionId, discussions.threads[0].id);
-  state.activity.push({...state.activity[0], id:"older", discussionId:undefined, text:"Replied to “Private subject”."});
-  assert.throws(() => apply(state, "e3", {type:"updateProject", projectId:"p2", input:{name:"New name"}}), denied);
-  state = access(state, "e3", {projects:true, discussions:false});
-  state = apply(state, "e3", {type:"updateProject", projectId:"p2", input:{name:"New name"}});
-  const projects = scopedWorkspace(state, "e3");
-  assert.equal(projects.projects[1].name, "New name");
-  assert.deepEqual(projects.threads, []);
-  assert(!projects.activity.some(a => a.text.includes("Private subject") || a.text.includes("发布")));
-  assert.deepEqual(projects.tasks.map(t => t.id), ["t1"]);
-  assert.throws(() => apply(state, "e3", {type:"postUpdate", board:"projects", rowId:"p2", body:"Post"}), denied);
-  state = apply(state, "e3", {type:"deleteProjects", ids:["p2"], taskIds:[]});
-  assert.equal(state.projects.length, 1);
+test("historical project updates follow Projects access and retired grants never grant it", () => {
+  const seed=apply(createSeed(),"e1",{type:"createThread",projectId:"p2",title:"Legacy topic",body:"发布"});
+  const person=member(seed,"e3");
+  Object.assign(person,{pageAccess:{discussions:true,projects:false,work:false}});
+  let state=workspaceSchema.parse(seed);
+  assert.deepEqual(member(state,"e3").pageAccess,{projects:false,work:false});
+  assert.deepEqual(scopedWorkspace(state,"e3").threads,[]);
+  const post={type:"postUpdate",board:"projects",rowId:"p2",body:"New comment"} as const;
+  assert.throws(()=>apply(state,"e3",post),denied);
+  assert(!commandSchema.safeParse({type:"setPageAccess",employeeId:"e3",revision:0,pageAccess:{discussions:true}}).success);
+  state=access(state,"e3",{projects:true,work:false});
+  const visible=scopedWorkspace(state,"e3");
+  assert.equal(visible.threads[0].body,"发布");
+  assert.equal(visible.activity[0].discussionId,visible.threads[0].id);
+  assert.deepEqual(visible.tasks,[]);
+  state=apply(state,"e3",post);
+  assert.equal(scopedWorkspace(state,"e3").threads[0].body,post.body);
+  state=access(state,"e3",{projects:false,work:true});
+  assert.deepEqual(scopedWorkspace(state,"e3").threads,[]);
+  assert(!scopedWorkspace(state,"e3").activity.some(entry=>entry.discussionId));
 });
 
 test("full board access covers shared board editing and never reveals a private board", () => {

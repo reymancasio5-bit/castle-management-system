@@ -6,7 +6,7 @@ import {
   faArrowUpRightFromSquare, faChevronDown, faCirclePlay, faCircleStop, faFileLines, faLink,
   faPlus, faRotateLeft, faStar, faThumbsUp, faUser, faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { canDiscuss, projectAccess } from "../work/work-logic";
+import { projectAccess } from "../work/work-logic";
 import { useCastle } from "../castle-context";
 import { labelColor, labelStyle } from "./types";
 import { type BoardCell, displayCustom, linkedRows, packList, readList, readTimer, safeLink, showClock } from "./column-values";
@@ -117,7 +117,7 @@ export function CustomCell(props: Props) {
   if (type === "progress") return <div className="bc-cell bc-progress">
     <progress max={100} value={Number.parseInt(display, 10) || 0} aria-label={name}/>{display || "0%"}
   </div>;
-  if (type === "button" && row.project && !canDiscuss(row.project,employee)) return null;
+  if (type === "button" && row.project && !projectAccess(row.project,employee)) return null;
   if (type === "button") return <div className="bc-cell"><button type="button" className="bc-detail"
     onClick={() => row.task ? openTask(row.id) : openProject(row.id)}>Open Item</button></div>;
   if (type === "files") return <FileCell {...props} label={name}/>;
@@ -161,7 +161,7 @@ export function CustomCell(props: Props) {
             : <span>{display}</span>)}
         </button>
         {url && <a title={"Open " + display} href={url} target="_blank" rel="noreferrer"><Icon icon={faArrowUpRightFromSquare}/></a>}
-        {linked.length === 1 && (!linked[0].project || (projectAccess(linked[0].project, employee, "projects") && canDiscuss(linked[0].project, employee))) && <button type="button" className="bc-source" title={"Open " + linked[0].name}
+        {linked.length === 1 && (!linked[0].project || projectAccess(linked[0].project, employee)) && <button type="button" className="bc-source" title={"Open " + linked[0].name}
           onClick={() => linked[0].task ? openTask(linked[0].id) : openProject(linked[0].id)}>
           <Icon icon={faArrowUpRightFromSquare}/>
         </button>}

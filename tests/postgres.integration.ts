@@ -1,8 +1,9 @@
 // Run only against a fresh disposable server. Setup creates accounts and keeps the test records.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
+import { errorEnvelope, workspaceEnvelope, type BoardAction, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
 import { packList, readAttachments } from "../src/lib/workspace-lists";
+import { unlinkedFiles } from "../src/lib/file-links";
 import { verifyOnboarding } from "./postgres-onboarding";
 import { verifySop } from "./sop-postgres";
 import { verifyMessenger } from "./messenger.integration";
@@ -322,13 +323,16 @@ async function verify() {
   assert(discussion.notifications.some(item => item.kind === "Mention" && item.projectId === projectId && item.recipientId === ownerId));
   console.log("Project discussion, reply attribution and mention notification passed.");
 
-  async function uploadUpdate(cookie: string, command: Extract<Command, { type: "postUpdate" }>) {
+  function sendUpdateFile(cookie: string, command: Extract<Command, { type: "postUpdate" }>) {
     const body = new FormData();
     body.set("command", JSON.stringify(command));
     body.append("files", new File([bytes], "Update evidence.bin"));
-    const response = await fetch(url.origin + "/api/update-files", {
+    return fetch(url.origin + "/api/update-files", {
       method: "POST", body, redirect: "error", headers: { origin: url.origin, cookie, "X-Castle-Request": "workspace" },
     });
+  }
+  async function uploadUpdate(cookie: string, command: Extract<Command, { type: "postUpdate" }>) {
+    const response = await sendUpdateFile(cookie, command);
     assert(response.ok, "Update upload failed with HTTP " + response.status);
     return workspaceEnvelope.parse(await response.json()).workspace;
   }
@@ -606,6 +610,102 @@ async function verify() {
     assert.equal(reloaded[1].rows[2].groupId, groupId);
     assert.deepEqual((await workspace(managerSession)).boards.standalone, [reloaded[1]]);
     console.log("Independent board imports, Unicode, rollback and scoped edits passed.");
+
+    const change = (action: BoardAction, revision?: number): Command => ({type:"changeBoard",boardId,action,revision});
+    const readShared = async (cookie = member) => (await workspace(cookie)).boards.standalone!.find(item => item.id === boardId)!;
+    const column = {id:"status",name:"状态",type:"label",width:145,options:["进行中","已完成"],colors:["#0785bc","#067536"]};
+    const add = change({kind:"addColumn",column}, reloaded[1].revision);
+    await rejected(await post("commands", add, managerSession),403);
+    await rejected(await post("commands", {...add,boardId:batch.id},managerSession),404);
+    await workspace(member,add);
+    await rejected(await post("commands",change({kind:"deleteItems",rowIds:[row.id]},reloaded[1].revision),member),409,"STALE_BOARD");
+    await workspace(managerSession, change({kind:"setCells",rowIds:[row.id,second.id],columnId:"status",value:"进行中"}));
+    await workspace(member, change({kind:"updateColumn",column:{...column,options:["待审核","已完成"]},labelMap:{"进行中":"待审核"}}));
+    const grouped = randomUUID();
+    await workspace(admin, change({kind:"addGroup",group:{id:grouped,name:"新分组",color:"#cc21ad"}}));
+    await workspace(managerSession, change({kind:"saveItem",name:"检查资料",cells:{status:"已完成"},parentId:row.id}));
+    await workspace(managerSession, change({kind:"moveItems",rowIds:[row.id],groupId:grouped}));
+    // Independent replies must survive concurrent saves and retain the imported thread.
+    await Promise.all([member,managerSession].map((cookie,i) =>
+      workspace(cookie,change({kind:"postUpdate",rowId:row.id,body:"Reply " + i,parentIndex:0}))));
+    await workspace(managerSession, change({kind:"archiveItems",rowIds:[row.id]}));
+    const persisted = await readShared();
+    const parent = persisted.rows.find(item => item.id === row.id)!;
+    const child = persisted.rows.find(item => item.parentId === row.id)!;
+    assert(parent.archived && child.archived && child.archivedWithParent);
+    assert.equal(parent.cells.status,"待审核");
+    assert.equal(child.groupId,grouped);
+    assert.equal(child.cells.status,"已完成");
+    assert.deepEqual(parent.updates!.slice(0,2),row.updates);
+    const replies = parent.updates!.slice(2);
+    assert.deepEqual(replies.map(reply => reply.body).sort(),["Reply 0","Reply 1"]);
+    assert(replies.every(reply => reply.parentIndex === 0 && reply.authorName && reply.createdAt));
+    await rejected(await post("commands",change({kind:"restoreItems",rowIds:[child.id]}),member),409,"ARCHIVED");
+    await workspace(member,change({kind:"restoreItems",rowIds:[row.id]}));
+    assert((await readShared()).rows.every(item => !item.archived));
+
+    const feed = { board: "standalone", boardId, rowId: row.id } as const;
+    const recipient = (await workspace(managerSession)).employees.find(p=>p.id===managerId)!;
+    const postFile = { type: "postUpdate", ...feed, body: "@"+recipient.name+" 入住资料" } as const;
+    const updates = async () => (await readShared(admin)).rows.find(item => item.id === row.id)!.updates!;
+    await rejected(await sendUpdateFile(managerSession, { ...postFile, boardId: batch.id }), 404);
+    await uploadUpdate(member, postFile);
+    const mentioned = await workspace(managerSession);
+    const notice = mentioned.notifications.find(n=>n.boardId===boardId && n.rowId===row.id);
+    assert(notice?.updateId);
+    await checkNotificationStatus(managerSession,mentioned);
+    await workspace(managerSession,{type:"readNotification",notificationId:notice.id});
+    const root = (await updates()).at(-1);
+    const file = root?.attachments?.[0];
+    assert(root?.id && root.authorId === initial.viewerId && file?.downloadable);
+    const contents = await download(managerSession, file.id);
+    assert.equal(contents.status, 200);
+    assert.deepEqual(new Uint8Array(await contents.arrayBuffer()), bytes);
+    await rejected(await post("commands", { ...postFile, demoFiles: [file] }, member), 400);
+    await rejected(await sendUpdateFile(member, { ...postFile, demoFiles: [file] }), 400);
+    await workspace(managerSession, { type: "seeUpdates", ...feed, updateIds: [root.id] });
+    await workspace(managerSession, { type: "toggleUpdateLike", ...feed, updateId: root.id });
+    await uploadUpdate(managerSession, { ...postFile, parentId: root.id, body: "已收到" });
+    const thread = await updates();
+    const reacted = thread.at(-2)!;
+    const reply = thread.at(-1)!;
+    assert.equal(reacted.id, root.id);
+    assert(reacted.seenBy?.includes(managerId));
+    assert.deepEqual(reacted.likedBy, [managerId]);
+    assert.equal(reply.parentIndex, thread.length - 2);
+    assert.equal(reply.authorId, managerId);
+    const responseFile = reply.attachments?.[0];
+    assert(responseFile?.downloadable && responseFile.id !== file.id);
+    assert.equal((await download(member, responseFile.id)).status, 200);
+    await workspace(member, change({ kind: "archiveItems", rowIds: [row.id] }));
+    const hidden = await workspace(managerSession);
+    assert(!hidden.notifications.some(n=>n.id===notice.id));
+    await checkNotificationStatus(managerSession,hidden);
+    assert.equal((await download(member, file.id)).status, 404);
+    await workspace(member, change({ kind: "restoreItems", rowIds: [row.id] }));
+    const restored = await workspace(managerSession);
+    assert(restored.notifications.find(n=>n.id===notice.id)?.read);
+    await checkNotificationStatus(managerSession,restored);
+    assert.equal((await download(member, file.id)).status, 200);
+
+    // A private copy keeps the bytes but does not extend the shared board's permissions.
+    const copyId = randomUUID();
+    const withCopy = await workspace(member, change({ kind: "duplicateBoard", id: copyId, name: "Private Copy" }));
+    const onlyCopy = await workspace(member, change({ kind: "deleteItems", rowIds: [row.id] }));
+    assert.deepEqual(unlinkedFiles(withCopy, onlyCopy), []);
+    assert.equal((await download(member, file.id)).status, 200);
+    assert.equal((await download(managerSession, file.id)).status, 404);
+    assert.equal((await download(managerSession, responseFile.id)).status, 404);
+    const removed = await workspace(member, { type: "changeBoard", boardId: copyId, action: { kind: "deleteBoard" } });
+    assert.deepEqual(new Set(unlinkedFiles(onlyCopy, removed)), new Set([file.id, responseFile.id]));
+    assert.equal((await download(member, file.id)).status, 404);
+    console.log("Board updates, likes, reads, replies, file permissions and shared attachment retention passed.");
+    const emptyId = randomUUID();
+    await workspace(member,{type:"createBoard",id:emptyId,name:"Empty",shared:false});
+    assert.deepEqual((await workspace(admin)).boards.standalone!.find(item => item.id === emptyId)?.rows,[]);
+    await workspace(member,{type:"changeBoard",boardId:emptyId,action:{kind:"deleteBoard"}});
+    assert(!(await workspace(member)).boards.standalone!.some(item => item.id === emptyId));
+    console.log("Live board columns, groups, subitems, bulk edits, revision conflicts and concurrent replies passed.");
   };
   await checkBoardImport();
 

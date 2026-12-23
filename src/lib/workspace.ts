@@ -19,21 +19,21 @@ function member(state: Workspace, viewerId: string) {
 }
 
 function visibility(state: Workspace, viewer: Employee) {
-  const access = workScope(viewer, state.projects, state.tasks);
+  const access = workScope(viewer, state.projects, state.tasks, state.boards.standalone);
   const enabled = { tasks: hasPage(viewer, "work"), projects: hasPage(viewer, "projects") };
   const management = {
     tasks: enabled.tasks && pageRole(viewer, "work") !== "Employee",
     projects: enabled.projects && pageRole(viewer, "projects") !== "Employee",
   };
   const projects = state.projects.filter(p => canUseProject(viewer, "projects", p) && (management.projects || !p.archived));
-  // A task or discussion can belong to a project outside this member's Projects
+  // A task can belong to a project outside this member's Projects
   // page. Return the reference needed by the picker, never its board or history.
   const projectList = state.projects.flatMap(project => {
     const { id, name, ownerId, memberIds, targetDate, color } = project;
     if (access.projectRows.has(id) || (project.archived && management.projects && canUseProject(viewer, "projects", project))) {
       return [project];
     }
-    if (!access.taskProjects.has(id) && !access.discussions.has(id)) return [];
+    if (!access.taskProjects.has(id)) return [];
     return [{ id, name, description:"", ownerId, memberIds, targetDate, color }];
   });
   const tasks = state.tasks.filter(access.allowedTask);
@@ -48,7 +48,7 @@ function visibility(state: Workspace, viewer: Employee) {
     }
   }
   const active = { tasks: access.taskRows, projects: access.projectRows, teammates };
-  return { projects, projectList, tasks, active, enabled, management, canRead:access.canRead, discussions:access.discussions };
+  return { projects, projectList, tasks, active, enabled, management, canRead:access.canRead, projectRows:access.projectRows };
 }
 
 type Scope = ReturnType<typeof visibility>;
@@ -97,7 +97,7 @@ function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData
 export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
   const viewer = member(state, viewerId);
   const scope = visibility(state, viewer);
-  const standalone = visibleStandaloneBoards(state, viewer);
+  const boards = visibleStandaloneBoards(state, viewer);
   const employees = state.employees.filter(p => scope.active.teammates.has(p.id)).map(person => {
     if (person.id === viewerId) return person;
     const profile = { ...person };
@@ -117,14 +117,18 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
     if (post.seenBy) visible.seenBy = post.seenBy.filter(id => scope.active.teammates.has(id));
     return visible;
   };
+  const standalone = boards?.map(board=>({...board, rows: board.rows.map(row=>
+    row.updates?.length ? {...row, updates:row.updates.map(visibleFeedback)} : row)}));
   const result: Workspace = {
     viewerId, employees, settings: { ...state.settings },
+    ...(standalone?.some(b=>b.shared) ? {boardMentionIds: state.employees.filter(p=>
+      scope.active.teammates.has(p.id) && hasPage(p,"board")).map(p=>p.id)} : {}),
     invitations: viewer.role === "Administrator" ? state.invitations : [],
     projects: scope.projectList,
     tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),
     mistakes: hasPage(viewer, "dashboard") ? state.mistakes.filter(m =>
       scope.canRead(m) && (pageRole(viewer, "dashboard") !== "Employee" || m.memberId === viewerId)) : [],
-    threads: state.threads.filter(t => scope.discussions.has(t.projectId)).map(visibleFeedback),
+    threads: state.threads.filter(t => scope.projectRows.has(t.projectId)).map(visibleFeedback),
     notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),
     // Workspace-wide deletion totals have no surviving project to scope them to.
     activity: state.activity.filter(entry => entry.projectId || entry.taskId

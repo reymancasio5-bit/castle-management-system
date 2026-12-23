@@ -14,14 +14,19 @@ import { applyCommand } from "../src/lib/mock-api";
 function sampleRows(rows: BoardImportCommand["rows"]) {
   const counts = new Map<string,number>();
   const discussions = new Set<string>();
-  return rows.filter(row => {
+  const included = new Set<string>();
+  for (const row of rows) {
     const key = row.groupId ?? "";
     const count = counts.get(key) ?? 0;
     counts.set(key, count+1);
     const discussion = !!row.updates?.length && !discussions.has(key);
     if (discussion) discussions.add(key);
-    return count < 8 || discussion;
-  });
+    if (count < 8 || discussion) {
+      included.add(row.id);
+      if (row.parentId) included.add(row.parentId);
+    }
+  }
+  return rows.filter(row => included.has(row.id));
 }
 
 async function main() {

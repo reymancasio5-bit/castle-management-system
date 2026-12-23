@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChartNoAxesColumnIncreasing, CircleAlert, Download, FolderOpen } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { canDiscuss } from "../work/work-logic";
+import { projectAccess } from "../work/work-logic";
 import { useCastle } from "@/components/castle-context";
 import { projectLabels } from "../work/work-logic";
 import { csvFromRows, dateKey, insideDateRange, isOverdue, plural, prettyDate, progressByProject, visibleWork } from "./metrics";
@@ -64,7 +64,7 @@ export function ReportsScreen() {
       {scoped.projects.map(project => {
         const stats = progress.get(project.id);
         if (!stats) return null;
-        return <button className="ops-progress-row" key={project.id} disabled={!canDiscuss(project,employee)} onClick={() => openProject(project.id)}>
+        return <button className="ops-progress-row" key={project.id} disabled={!projectAccess(project,employee)} onClick={() => openProject(project.id)}>
           <span><strong>{project.name}</strong><small>{stats.done} / {stats.count} complete</small></span>
           <progress value={stats.done} max={stats.count} aria-label={`${project.name} completion`}/>
         </button>;

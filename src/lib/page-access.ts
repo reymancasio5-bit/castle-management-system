@@ -5,14 +5,14 @@ import { canAccessOnboarding, isActiveMember } from "./teams";
 // an actual administrator, so neither is a page a member can be delegated.
 export const pageIds = [
   "dashboard", "work", "projects", "board", "onboarding", "team",
-  "messages", "discussions", "sop", "assistant", "reports",
+  "messages", "sop", "assistant", "reports",
 ] as const;
 export type PageId = typeof pageIds[number];
 export type PageAccess = Partial<Record<PageId, boolean>>;
 export const pageLabels: Record<PageId, string> = {
   dashboard: "Overview", work: "Tasks", projects: "Projects", board: "Board",
   onboarding: "Onboarding Team", team: "Team", messages: "Messages",
-  discussions: "Discussions", sop: "SOP", assistant: "Assistant", reports: "Reports",
+  sop: "SOP", assistant: "Assistant", reports: "Reports",
 };
 
 type Subject = Pick<Employee, "role" | "team" | "pageAccess" | "accessStatus">;
