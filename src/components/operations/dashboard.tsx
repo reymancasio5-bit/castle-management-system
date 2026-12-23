@@ -5,6 +5,7 @@ import { OperationsRegister } from "./operations-register";
 import { Activity, ArrowDown, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCheck, Clock3, Layers3, Sparkles, UserPlus, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCastle } from "@/components/castle-context";
+import { isActiveMember } from "@/lib/teams";
 import { dateKey, dayOffset, isOverdue, plural, prettyDate, progressByProject, visibleWork } from "./metrics";
 import { Empty, PageHeading, SectionTitle, StandaloneProgress, TaskLink } from "./presentation";
 
@@ -25,7 +26,8 @@ export function DashboardScreen() {
   });
   const upcoming = active.filter(task => task.dueDate >= today && task.dueDate <= endWeek).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const completed = tasks.filter(task => task.completedAt && task.completedAt.slice(0, 10) >= dayOffset(-6) && task.status === "Done");
-  const workload = role !== "Administrator" ? [] : workspace.employees.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
+  const people = workspace.employees.filter(isActiveMember);
+  const workload = role !== "Administrator" ? [] : people.map(person => ({ name: person.name, shortName: person.name.split(" ")[0], hours: active.filter(task => task.assigneeId === person.id).reduce((total, task) => total + task.effort, 0) }))
     .filter(person => person.hours > 0).sort((a, b) => b.hours - a.hours);
   const taskIds = new Set(tasks.map(task => task.id));
   const projectIds = new Set(projects.map(project => project.id));
@@ -49,7 +51,7 @@ export function DashboardScreen() {
         panel?.focus({ preventScroll: true });
         panel?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       }}><ArrowDown size={16} aria-hidden/>View operations</button>}
-      {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => navigate("access")}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
+      {role === "Administrator" && <button className="ops-btn ops-primary" onClick={() => { window.location.hash = "castle/access/invite"; }}><UserPlus size={17} aria-hidden="true"/>Invite a user</button>}
       </div>}>
       {gettingStarted ? "Choose Add task in the Task Register to assign work. You can add a project later." : role === "Administrator" ? "Progress, workload and decisions across your workspace." : role === "Manager" ? "Follow your team’s delivery and review the work that needs you." : "Your assignments, upcoming deadlines and recent updates."}
     </PageHeading>
@@ -85,7 +87,7 @@ export function DashboardScreen() {
         {!projects.length && !standalone && <Empty>No projects assigned yet.</Empty>}
       </section>
       {role === "Administrator" && <section className="ops-card"><SectionTitle icon={CheckCheck} title="Employee performance" detail="Open assignments, overdue work and tasks completed in the last seven days."/>
-        <div className="performance-scroll"><table><thead><tr><th>Employee</th><th>Open</th><th>Overdue</th><th>Completed</th></tr></thead><tbody>{workspace.employees.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{active.filter(t => t.assigneeId === person.id).length}</td><td>{overdue.filter(t => t.assigneeId === person.id).length}</td><td>{completed.filter(t => t.assigneeId === person.id).length}</td></tr>)}</tbody></table></div>
+        <div className="performance-scroll"><table><thead><tr><th>Employee</th><th>Open</th><th>Overdue</th><th>Completed</th></tr></thead><tbody>{people.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{active.filter(t => t.assigneeId === person.id).length}</td><td>{overdue.filter(t => t.assigneeId === person.id).length}</td><td>{completed.filter(t => t.assigneeId === person.id).length}</td></tr>)}</tbody></table></div>
       </section>}
       <section className="ops-card"><SectionTitle icon={Activity} title="Recent activity" />{activity.length ? <ul className="ops-feed">{activity.map(item => <li key={item.id}><span className="ops-feed-dot" /><div><span>{workspace.employees.find(person => person.id === item.actorId)?.name} · {item.text}</span><small>{prettyDate(item.createdAt)}</small>{item.taskId && <button className="ops-inline" onClick={() => openTask(item.taskId!)}>Open task <ArrowUpRight size={13} /></button>}</div></li>)}</ul> : <Empty>No activity yet.</Empty>}</section>
     </div>

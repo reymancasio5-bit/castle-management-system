@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { CastleError } from "../domain";
 import { pageSize, type ChatCommand, type ChatMessage, type ChatPage, type ChatSync } from "../messenger";
 import { incomingCall } from "./calls";
+import { activeEmployeeSql } from "./auth";
 
 export const missingChat = () => new CastleError("This conversation is unavailable.", "NOT_FOUND", 404);
 
@@ -67,17 +68,20 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
         CASE WHEN e.id = $1 THEN now() ELSE p.seen_at END AS "lastActive"
       FROM accounts a JOIN employees e ON e.id = a.employee_id
       LEFT JOIN chat_presence p ON p.employee_id = e.id
+      WHERE ${activeEmployeeSql}
     ), chats AS (
       SELECT c.id, c.name, me.pinned, me.muted, c.id::text || ':' || c.version::text AS version,
-        roster.*, last_message.latest,
+        roster."memberIds", roster."readThrough", roster.typing, last_message.latest,
+        CASE WHEN c.kind = 'direct' THEN roster.unavailable_name END AS "unavailableName",
         (SELECT count(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
           AND m.sender_id <> $1 AND m.deleted_at IS NULL) AS unread
       FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
       CROSS JOIN LATERAL (
-        SELECT array_agg(employee_id ORDER BY employee_id) AS "memberIds",
-          json_object_agg(employee_id, read_through::text) AS "readThrough",
-          COALESCE(array_agg(employee_id) FILTER (WHERE typing_until > now() AND employee_id <> $1), '{}') AS typing
-        FROM chat_members WHERE conversation_id = c.id
+        SELECT array_agg(e.id ORDER BY e.id) FILTER (WHERE ${activeEmployeeSql}) AS "memberIds",
+          json_object_agg(e.id, m.read_through::text) FILTER (WHERE ${activeEmployeeSql}) AS "readThrough",
+          COALESCE(array_agg(e.id) FILTER (WHERE ${activeEmployeeSql} AND m.typing_until > now() AND e.id <> $1), '{}') AS typing,
+          max(e.data->>'name') FILTER (WHERE NOT (${activeEmployeeSql})) AS unavailable_name
+        FROM chat_members m JOIN employees e ON e.id = m.employee_id WHERE m.conversation_id = c.id
       ) roster
       LEFT JOIN LATERAL (
         SELECT m.created_at, json_build_object('id', m.id::text, 'senderId', m.sender_id,

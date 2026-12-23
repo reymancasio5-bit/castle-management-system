@@ -2,6 +2,8 @@ import { CastleError, commandSchema, workspaceSchema, type CastleApi, type Comma
 import { acceptVerifiedInvitation, applyChange, setViewer } from "./workspace-commands";
 import { browserFiles } from "./browser-files";
 import { unlinkedFiles } from "./file-links";
+import { checkListingCount, hasWorkAction } from "./member-access";
+import { isActiveMember } from "./teams";
 
 export function applyCommand(previous: Workspace, value: Command, actorId = previous.viewerId): Workspace {
   const command = commandSchema.parse(value);
@@ -35,6 +37,7 @@ export class MockCastleApi implements CastleApi {
     const next = this.readLatest();
     const viewer = next.employees.find(p => p.id === this.actorId);
     if (!viewer) throw new CastleError("Demo viewer could not be found.", "NOT_FOUND", 404);
+    if (!isActiveMember(viewer)) throw new CastleError("This account is inactive. Contact your administrator.", "FORBIDDEN", 403);
     setViewer(next, viewer);
     return next;
   }
@@ -42,7 +45,26 @@ export class MockCastleApi implements CastleApi {
     const update = async () => {
       const previous = this.readLatest();
       const next = applyCommand(previous, command, this.actorId);
-      this.storage?.setItem(storageKey, JSON.stringify(next));
+      const save = () => this.storage?.setItem(storageKey, JSON.stringify(next));
+      if (hasWorkAction(command)) {
+        const crm = await import("./onboarding-demo");
+        const handoff = () => {
+          const count = crm.demoListingCount(previous, command.employeeId);
+          checkListingCount(command, count);
+          save();
+          if (count && command.toId) {
+            const person = (id: string) => previous.employees.find(p => p.id === id)!;
+            try {
+              crm.demoTransferListings(previous, person(command.employeeId), person(command.toId), person(this.actorId));
+            } catch (error) {
+              this.storage?.setItem(storageKey, JSON.stringify(previous));
+              throw error;
+            }
+          }
+        };
+        if (typeof window !== "undefined" && navigator.locks) await navigator.locks.request(crm.storageKey, handoff);
+        else handoff();
+      } else save();
       this.state = next;
       this.actorId = next.viewerId;
       // Remove orphaned bytes only after the browser has saved the deletion.

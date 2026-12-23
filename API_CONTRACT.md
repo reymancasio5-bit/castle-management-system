@@ -22,9 +22,24 @@ For a Files column, `POST /api/board-files` takes multipart form fields `board`,
 
 Each database holds one workspace. A row lock serializes changes. Each collection has a table with one JSONB record per domain object and generated relational keys. Account credentials, sessions and file contents stay outside the snapshot. The full snapshot is loaded on the server, so capacity planning should account for workspace size and concurrent writers.
 
+### Administrator access management
+
+Apply `008_access_history.sql` before deploying. It imports each existing invitation as an `Invited` event with the original creation date, `Unknown` actor and last known status in `detail`. It does not infer acceptance or revocation dates.
+
+Send same-origin JSON to `POST /api/access` with the session cookie and `X-Castle-Request: workspace`. Both reads require an active administrator. Other data modes return HTTP 404. Use `POST /api/commands` for changes.
+
+| type | Fields | Result |
+| --- | --- | --- |
+| preview | employeeId | Returns `{ listings: number }` for the member’s open listings. |
+| history | before? | Returns `{ events: AccessEvent[], next?: string }`, newest first, up to 30 events per page. Pass `next` as `before` for older events. |
+
+Send the employee’s `accessRevision` as `revision`, defaulting to zero. Every handoff requires a different active recipient (`toId`) and the reviewed counts (`expected`). Count unfinished, unarchived tasks outside archived projects, including standalone tasks the member oversees. Count each task once. Include unfinished, unarchived projects they own and unarchived listings assigned to them before **Live**. Open listings require a recipient with onboarding access. If an Employee receives standalone work, the acting administrator takes over managerial oversight. Reload and review the counts again after HTTP 409 `STALE_ACCESS`.
+
+Only active accounts can sign in or receive new assignments. Deactivation and removal revoke sessions and reserve the member’s email address. Retain historical references and existing group conversations. Administrator roles and account statuses are protected. Administrators can receive work, but a handoff must originate from an Employee or Manager.
+
 ### Notification status
 
-The header bell checks `GET /api/notifications/status` every 30 seconds in active PostgreSQL tabs and when the panel opens. The endpoint requires a valid session and returns a private, uncached `{ viewerId, unread, total, latestId }` response without loading the full workspace. Other data modes return HTTP 404.
+The header bell checks `GET /api/notifications/status` every 30 seconds in active PostgreSQL tabs and when the panel opens. The endpoint requires a valid session and returns a private, uncached `{ viewerId, unread, total, latestId, accessRevision?: number }` response without loading the full workspace. A changed access revision prompts a workspace refresh for role and team changes, even when notification counts stay the same. Other data modes return HTTP 404.
 
 Both counts include only the viewer’s visible notifications. `latestId` is the newest visible notification ID or `null` if none are visible. Ties on `createdAt` use the greater ID in JavaScript string order. The panel gets notification details from the workspace snapshot and sends read status changes through `POST /api/commands`.
 
@@ -36,7 +51,7 @@ Send one JSON command with a `type` to `POST /api/messenger`. See [Messenger typ
 
 | type | Fields | Result |
 | --- | --- | --- |
-| start | memberIds, name? | Returns `{ conversationId }`. Select 1–49 distinct registered teammates, excluding yourself. For a direct chat, select one person and omit `name` to open or create the pair's chat. For a group, supply a name of up to 80 characters. |
+| start | memberIds, name? | Returns `{ conversationId }`. Select 1–49 distinct active, registered teammates, excluding yourself. For a direct chat, select one person and omit `name` to open or create the pair's chat. For a group, supply a name of up to 80 characters. |
 | sync | conversationId?, version?, readThrough? | Updates presence and returns `{ viewerId, contacts, conversations, incoming, page? }`. Pass the selected chat's last version to omit its page when unchanged. A receipt advances only to a message in that chat. |
 | history | conversationId, before?, search? | Returns `{ messages, hasMore }` with up to 40 messages in chronological order. Pass the oldest ID as the exclusive cursor for earlier results. Search matches text and filenames case-insensitively. |
 | send | conversationId, body, nonce, replyTo? | Returns `{ message }`. Reuse the same UUID nonce on retries. Text is limited to 6,000 characters and may be empty with files. Replies must target an existing, undeleted message in the chat. |
@@ -92,7 +107,9 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | Type | Fields |
 | --- | --- |
 | Workspace | viewerId, employees, projects, tasks, mistakes, boards, notifications, threads, activity, settings, invitations |
-| Employee | id, name, role, title, team, email, initials, color, optional emailNotifications and desktopNotifications |
+| Employee | id, name, role, title, team, email, initials, color, optional emailNotifications, desktopNotifications, accessStatus (active by default, deactivated or removed) and accessRevision (zero by default) |
+| AccessEvent | id, createdAt, actor, actorId?, target, targetId?, email, action, detail |
+| TransferCounts | tasks, projects, listings (nonnegative integers) |
 | ProjectInput | name, description, ownerId, memberIds, targetDate, color, optional status and priority |
 | Project | All ProjectInput fields plus id and optional archived, createdAt, updatedAt |
 | TaskInput | title, description, projectId (ID or explicit null), assigneeId, priority, dueDate, effort in hours, status |
@@ -120,7 +137,12 @@ Send the discriminator in a string field named `type`. The body also contains th
 
 | type | Command fields | Expected action |
 | --- | --- | --- |
-| setMemberTeam | employeeId, team | Administrators can assign an existing member to a team or choose Unassigned. Preserve their role and project memberships. |
+| setMemberTeam | employeeId, team, revision? | Administrators can assign an active member to a team or choose Unassigned. Preserve their role and project memberships. |
+| setMemberRole | employeeId, revision, role | Administrator only. Switch an active member between Employee and Manager. |
+| reassignWork | employeeId, revision, toId, expected: TransferCounts | Administrator only. Transfer all open work from an active or deactivated member without changing account status. |
+| deactivateMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Block access with an optional handoff. |
+| reactivateMember | employeeId, revision | Administrator only. Restore access for a deactivated member. |
+| removeMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Permanently close the account. Require a handoff for any remaining open work or return HTTP 409 `TRANSFER_REQUIRED`. |
 | createProject | input: ProjectInput, groupId?, cells? | Validate membership and create the project, owner notification and activity entry. |
 | updateProject | projectId, input: Partial<ProjectInput> | Apply only supplied fields. Retain membership for owners and anyone assigned to a task. |
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |

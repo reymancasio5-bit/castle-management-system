@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
+import { isActiveMember } from "@/lib/teams";
 import { ColumnDialog } from "./column-dialog";
 import { type BoardCell, readList, packList, safeLink } from "./column-values";
 
@@ -48,7 +49,9 @@ export function CellEditor(props: Props) {
   const useMulti = multiple.includes(type);
   const connections = columns.filter(c => c.type === "connect");
   const blocked = type === "dependencies" ? cycleRisk(props) : new Set<string>();
-  const choices = type === "people" ? workspace.employees :
+  const choices = type === "people" ? workspace.employees
+    .filter(p => isActiveMember(p) || selected.includes(p.id))
+    .map(p => ({ id: p.id, name: isActiveMember(p) ? p.name : p.name + " (inactive)" })) :
     type === "dropdown" ? (column.options ?? []).map(name => ({ id: name, name })) :
     type === "dependencies" ? rows : related;
   const filtered = choices.filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()));

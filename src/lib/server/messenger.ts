@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { CastleError } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { chatCommand, type ChatCommand } from "../messenger";
-import { sessionViewer } from "./auth";
+import { activeEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { messengerSession, parseMessageUpload, storeMessageFiles } from "./messenger-files";
 import { messagePage, missingChat, syncChats } from "./messenger-read";
@@ -20,9 +20,10 @@ async function startChat(db: PoolClient, viewer: string, command: Start) {
   if (new Set(members).size !== members.length || (!command.name && members.length !== 2)) {
     throw new CastleError("Select other team members and name your group.", "INVALID_MEMBERS");
   }
-  const registered = await db.query("SELECT employee_id FROM accounts WHERE employee_id = ANY($1::text[])", [members]);
+  const registered = await db.query(`SELECT e.id FROM accounts a JOIN employees e ON e.id = a.employee_id
+    WHERE e.id = ANY($1::text[]) AND ${activeEmployeeSql} ORDER BY e.seq FOR SHARE OF e`, [members]);
   if (registered.rowCount !== members.length) {
-    throw new CastleError("Choose registered team members.", "INVALID_MEMBERS");
+    throw new CastleError("Choose active, registered team members.", "INVALID_MEMBERS");
   }
   // Simultaneous starts from either end return the same direct conversation.
   const { rows: [chat] } = await db.query<{id: string}>(`
@@ -91,21 +92,29 @@ async function dispatch(db: PoolClient, viewer: string, command: ChatCommand, fi
   if (command.type === "sync") return syncChats(db, viewer, command);
   if (command.type === "start") return startChat(db, viewer, command);
   const id = command.conversationId;
-  if (command.type === "preferences" || command.type === "typing") {
-    const saved = command.type === "typing"
-      ? await db.query(`UPDATE chat_members SET typing_until = now() + interval '5 seconds'
-          WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer])
-      : await db.query(`UPDATE chat_members SET pinned = COALESCE($3, pinned), muted = COALESCE($4, muted)
-          WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer, command.pinned, command.muted]);
+  if (command.type === "preferences") {
+    const saved = await db.query(`UPDATE chat_members SET pinned = COALESCE($3, pinned), muted = COALESCE($4, muted)
+      WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer, command.pinned, command.muted]);
     if (!saved.rowCount) throw missingChat();
     return { ok: true };
   }
   // Serialize message writes per chat before allocating a cursor. No later message
   // can become visible first and move a read receipt past an uncommitted send.
-  const member = await db.query(`SELECT 1 FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id
-    WHERE c.id = $1 AND m.employee_id = $2` + (command.type === "history" ? "" : " FOR UPDATE OF c"), [id, viewer]);
-  if (!member.rowCount) throw missingChat();
+  const lock = command.type !== "history" && command.type !== "typing";
+  const { rows: [chat] } = await db.query(`SELECT c.kind FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id
+    WHERE c.id = $1 AND m.employee_id = $2` + (lock ? " FOR UPDATE OF c" : ""), [id, viewer]);
+  if (!chat) throw missingChat();
   if (command.type === "history") return messagePage(db, id, command);
+  if (chat.kind === "direct") {
+    const peer = await db.query(`SELECT e.id FROM chat_members m JOIN employees e ON e.id = m.employee_id
+      WHERE m.conversation_id = $1 AND m.employee_id <> $2 AND ${activeEmployeeSql} FOR SHARE OF e`, [id, viewer]);
+    if (peer.rowCount !== 1) throw new CastleError("This member is unavailable. The conversation is read-only.", "MEMBER_UNAVAILABLE", 403);
+  }
+  if (command.type === "typing") {
+    await db.query(`UPDATE chat_members SET typing_until = now() + interval '5 seconds'
+      WHERE conversation_id = $1 AND employee_id = $2`, [id, viewer]);
+    return { ok: true };
+  }
   if (command.type === "send") return sendMessage(db, viewer, command, files);
   return changeMessage(db, viewer, command);
 }

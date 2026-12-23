@@ -5,11 +5,13 @@ import {
 import { applyChange, projectAccess, setViewer } from "./workspace-commands";
 import { packList, readList } from "./workspace-lists";
 import { taskAccess } from "./task-access";
+import { isActiveMember } from "./teams";
 
 export { acceptVerifiedInvitation } from "./workspace-commands";
 
 function member(state: Workspace, viewerId: string) {
   const viewer = state.employees.find(person => person.id === viewerId);
+  if (viewer && !isActiveMember(viewer)) throw new CastleError("Sign in to open Castle.", "SIGN_IN_REQUIRED", 401);
   if (!viewer) throw new CastleError("Sign in to open this workspace.", "UNAUTHENTICATED", 401);
   return viewer;
 }

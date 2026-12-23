@@ -116,6 +116,48 @@ async function verify() {
     await fresh.getByRole("button", { name: project, exact: true }).click();
     await fresh.getByRole("dialog", { name: project }).waitFor();
     console.log("Sign-out, fresh sign-in and saved project details passed.");
+
+    step = "joining a disposable member for the access management screen";
+    const guest = await openPage();
+    const guestEmail = "guest@castle.example";
+    const post = async (client: typeof fresh, endpoint: string, data: unknown) => {
+      const result = await client.request.post(url.origin + "/api/" + endpoint, {
+        headers: { origin: url.origin, "X-Castle-Request": "workspace" }, data, maxRedirects: 0,
+      });
+      assert.equal(result.status(), 200);
+      return result.json();
+    };
+    const invite = await post(fresh, "commands", { type: "inviteUser", input: {
+      name: "Temporary Member", email: guestEmail, role: "Employee",
+    } });
+    const invitationId = invite.workspace.invitations[0].id;
+    const { token } = await post(fresh, "auth", { type: "invitationLink", invitationId });
+    await post(guest, "auth", { type: "join", token, email: guestEmail, password: randomBytes(24).toString("hex") });
+    await guest.reload();
+    await guest.getByRole("heading", {name: "My overview"}).waitFor();
+    await fresh.goto(url.origin + "/#castle/access");
+    await fresh.reload();
+    step = "deactivating a signed-in member and checking that their browser returns to sign-in";
+    await fresh.getByRole("button", {name:"Manage Temporary Member"}).click();
+    const dialog = fresh.getByRole("dialog");
+    await dialog.getByRole("button", {name:/^Deactivate user/}).click();
+    await dialog.getByRole("button", {name:"Deactivate user",exact:true}).click();
+    await dialog.waitFor({state:"hidden"});
+    await guest.reload();
+    await guest.getByRole("heading", {name:"Sign in to Castle"}).waitFor();
+    step = "checking server history after removal from the deactivated users tab";
+    await fresh.getByRole("link", {name:"Deactivated users"}).click();
+    await fresh.getByRole("button", {name:"Manage Temporary Member"}).click();
+    await dialog.getByRole("button", {name:/^Remove user/}).click();
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", {name:"Remove user", exact:true}).click();
+    await dialog.waitFor({state:"hidden"});
+    await fresh.getByRole("link", {name:"Access history"}).click();
+    await fresh.reload();
+    for (const action of ["Invited", "Accepted", "Deactivated", "Removed"]) {
+      await fresh.getByRole("region", {name:"Access changes"}).getByText(action, {exact:true}).waitFor();
+    }
+    console.log("Accepted user management, signed-out browser and persisted access history passed.");
   } finally {
     await browser.close();
   }

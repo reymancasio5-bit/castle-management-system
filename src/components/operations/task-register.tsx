@@ -7,6 +7,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Task } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { readList, safeLink } from "../boards/column-values";
 import { Avatar, Status } from "../work/elements";
@@ -50,6 +51,7 @@ function Throughput({ tasks, filtered, member, onMember }: Pick<RegisterProps, "
     const { total, done } = stats.get(person.id)!;
     return { ...person, total, done, percent: Math.round(done / total * 100), color: palette[i % palette.length] };
   });
+  const activeMembers = members.filter(isActiveMember);
   const range = prettyDate(days[0].date) + " – " + prettyDate(days[6].date) + ", " + days[6].date.slice(0, 4);
   const tick = { fill: "var(--op-muted)", fontSize: 12 };
   const maxDaily = Math.max(...days.map(day => day.total));
@@ -84,9 +86,9 @@ function Throughput({ tasks, filtered, member, onMember }: Pick<RegisterProps, "
     </div>
     <div className={styles.workloads}>
       <h3>{role === "Employee" ? "My workload" : "Team workload"}</h3>
-      <small>{role === "Employee" ? "All assigned tasks" : "Select a member to filter tasks"}</small>
+      <small>{!activeMembers.length ? "No tasks assigned to active members." : role === "Employee" ? "All assigned tasks" : "Select a member to filter tasks"}</small>
       <div className={styles.memberList}>
-        {members.map(p => {
+        {activeMembers.map(p => {
           const summary = <>
             <span><i style={{ background: p.color }}/><strong>{p.name}</strong><b>{p.total}</b></span>
             <span className={styles.track}><span style={{ background: p.color, width: p.percent + "%" }}/></span>

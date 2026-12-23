@@ -4,12 +4,13 @@ import type { PoolClient } from "pg";
 import { CastleError, type Employee } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { fileReference, type FileMutation } from "../listing-files";
+import { checkRestoredListing } from "../member-transfer";
 import {
   changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, missingListing,
   pageSize, teamMemberSchema, type Listing, type ListingQuery, type ListingRequest,
 } from "../onboarding";
 import { canAccessOnboarding } from "../teams";
-import { sessionViewer } from "./auth";
+import { activeEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { parseListingUpload, readListingFile, removeListingFile, storeListingFiles } from "./listing-files";
 import { databaseFailure, sessionCookie } from "./routes";
@@ -69,14 +70,17 @@ async function detail(db: PoolClient, listing: Listing, before?: string) {
 
 type RequestCommand = ListingRequest | FileMutation | {type:"download"; id:string; fileId:string};
 
-async function execute(db: PoolClient, viewerId: string, command: RequestCommand, uploads: File[] = []) {
+async function execute(db: PoolClient, cookie: string, command: RequestCommand, uploads: File[] = []) {
   const writing = command.type !== "detail" && command.type !== "list" && command.type !== "download";
+  // Match lockWorkspace's lock order before sessionViewer locks the employee.
+  // Access changes exclude all CRM writes, including creates and restores.
+  if (writing) await db.query("SELECT singleton FROM workspace FOR SHARE");
+  const viewerId = await sessionViewer(db, cookie);
+  const directory = command.type === "list" || (command.type === "archive" && !command.archived);
   const ids = [viewerId, ...("input" in command && command.input.assigneeId ? [command.input.assigneeId] : [])];
-  // Lock membership during writes so reassignment and revocation cannot race
-  // the authorization check. Never return unrelated employees or their email.
-  const { rows } = await db.query<{data: Employee}>(`SELECT data FROM employees
-    ${command.type === "list" ? "" : "WHERE id = ANY($1::text[])"}
-    ORDER BY seq ${writing ? "FOR SHARE" : ""}`, command.type === "list" ? [] : [ids]);
+  const { rows } = await db.query<{data: Employee}>(`SELECT e.data FROM employees e
+    WHERE ${activeEmployeeSql} ${directory ? "" : "AND e.id = ANY($1::text[])"}
+    ORDER BY e.seq`, directory ? [] : [ids]);
   const people = rows.filter(row => canAccessOnboarding(row.data)).map(row => teamMemberSchema.parse(row.data));
   const actor = people.find(person => person.id === viewerId);
   if (!actor) throw new CastleError("Only the listing onboarding team and administrators have access.", "FORBIDDEN", 403);
@@ -103,6 +107,7 @@ async function execute(db: PoolClient, viewerId: string, command: RequestCommand
     }
   }
   const { listing, event } = changeListing(command, previous, actor, people);
+  if (command.type === "archive" && !command.archived) checkRestoredListing(listing, event, people);
   try {
     if (previous) await db.query("UPDATE onboarding_listings SET data = $1 WHERE id = $2", [listing, listing.id]);
     else await db.query("INSERT INTO onboarding_listings (data) VALUES ($1)", [listing]);
@@ -125,7 +130,7 @@ export async function onboarding(request: NextRequest) {
     if (process.env.CASTLE_DATA_MODE !== "postgres") throw new CastleError("Listing onboarding is unavailable.", "NOT_FOUND", 404);
     const cookie = sessionCookie(request);
     const command = listingRequest.parse(await mutationBody(request));
-    const result = await transaction(async db => execute(db, await sessionViewer(db, cookie.value), command));
+    const result = await transaction(db => execute(db, cookie.value, command));
     return NextResponse.json(result, { headers });
   } catch (error) { return databaseFailure(error); }
 }
@@ -143,7 +148,7 @@ export async function onboardingFiles(request: NextRequest) {
     } else {
       command = { type: "download", ...fileReference.parse(Object.fromEntries(request.nextUrl.searchParams)) };
     }
-    const result = await transaction(async db => execute(db, await sessionViewer(db, cookie.value), command, files));
+    const result = await transaction(db => execute(db, cookie.value, command, files));
     return result instanceof Response ? result : NextResponse.json(result, { headers });
   } catch (error) { return databaseFailure(error); }
 }

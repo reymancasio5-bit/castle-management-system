@@ -5,6 +5,7 @@ import { errorEnvelope, workspaceEnvelope, type Command, type TaskInput, type Wo
 import { packList, readAttachments } from "../src/lib/workspace-lists";
 import { verifyOnboarding } from "./postgres-onboarding";
 import { verifyMessenger } from "./messenger.integration";
+import { verifyMemberAccess } from "./postgres-access";
 
 async function verify() {
   const address = process.env.CASTLE_TEST_URL;
@@ -55,7 +56,8 @@ async function verify() {
     assert(payload.success && payload.data.mode === "api" && payload.data.localAuth, "Expected a database workspace");
     return payload.data.workspace;
   }
-  async function checkNotificationStatus(cookie: string, { viewerId, notifications }: Workspace) {
+  async function checkNotificationStatus(cookie: string, { viewerId, notifications, employees }: Workspace) {
+    const viewer = employees.find(person => person.id === viewerId)!;
     const response = await get(cookie, "notifications/status");
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
@@ -65,6 +67,7 @@ async function verify() {
     assert.deepEqual(await response.json(), {
       viewerId, unread: notifications.filter(item => !item.read).length,
       total: notifications.length, latestId: latest?.id ?? null,
+      ...(viewer.accessRevision !== undefined ? { accessRevision: viewer.accessRevision } : {}),
     });
   }
 
@@ -551,6 +554,9 @@ async function verify() {
   assert.deepEqual(new Uint8Array(await (await download(member, personalFile.key)).arrayBuffer()), bytes);
   await workspace(managerSession, remove(delegated.id));
   assert.equal((await download(admin, attachment.id)).status, 404);
+
+  await verifyMemberAccess({ origin: url.origin, admin, ownerId, member, memberId: visible.viewerId,
+    manager: managerSession, workspace, session, invitationLink, rejected });
 
   assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
   console.log("Atomic task deletion, project access, shared files and update cleanup passed.");

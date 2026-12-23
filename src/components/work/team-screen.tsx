@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowUpRight, Mail, MessageCircle, Pencil, Search } from "lucide-react";
 import { useMessenger } from "../messenger/context";
 import type { Employee } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "@/components/castle-context";
 import { MemberTeamEditor } from "../operations/access";
 import { TaskForm } from "./task-form";
@@ -59,10 +60,12 @@ export function TeamScreen() {
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
   const [selectedId, setSelected] = useState("");
-  const selected = workspace.employees.find(person => person.id === selectedId);
-  const teams = [...new Set(workspace.employees.map(person => person.team))].sort();
-  const filtered = workspace.employees.filter(person => (!team || person.team === team) && (person.name + " " + person.title).toLowerCase().includes(search.trim().toLowerCase()));
-  return <section className="cw-ui cw-screen"><PageHeading label="People" title="Team directory" description="Find teammates and see the work on their desks."/><div className="cw-surface"><div className="cw-bar"><h2>People <span className="cw-count">{workspace.employees.length}</span></h2></div><div className="cw-search-line"><label className="cw-search"><Search size={17}/><input aria-label="Search employees" placeholder="Search by name or title…" value={search} onChange={e => setSearch(e.target.value)}/></label><FilterSelect label="Team" all="All teams" value={team} onChange={setTeam} options={teams}/></div>
+  const people = workspace.employees.filter(isActiveMember);
+  const selected = people.find(person => person.id === selectedId);
+  const teams = [...new Set(people.map(person => person.team))].sort();
+  const selectedTeam = teams.includes(team) ? team : "";
+  const filtered = people.filter(person => (!selectedTeam || person.team === selectedTeam) && (person.name + " " + person.title).toLowerCase().includes(search.trim().toLowerCase()));
+  return <section className="cw-ui cw-screen"><PageHeading label="People" title="Team directory" description="Find teammates and see the work on their desks."/><div className="cw-surface"><div className="cw-bar"><h2>People <span className="cw-count">{people.length}</span></h2></div><div className="cw-search-line"><label className="cw-search"><Search size={17}/><input aria-label="Search employees" placeholder="Search by name or title…" value={search} onChange={e => setSearch(e.target.value)}/></label><FilterSelect label="Team" all="All teams" value={selectedTeam} onChange={setTeam} options={teams}/></div>
     {filtered.length ? <div className="cw-people-grid">{filtered.map(person => { const tasks = assigned.filter(t => t.assigneeId === person.id && t.status !== "Done"); return <button key={person.id} className="cw-person-card" onClick={() => setSelected(person.id)}><span className="cw-between"><Avatar person={person}/><ArrowUpRight size={16}/></span><strong>{person.name}</strong><span>{person.title}</span><small>{person.team}</small><span className="cw-person-stats">{tasks.length} visible open · {tasks.reduce((sum,t) => sum + t.effort, 0)}h estimated</span></button>; })}</div> : <Empty title="No matching teammates" message="Try another name, title, or team."/>}
   </div>{selected && <PersonPanel person={selected} onClose={() => setSelected("")}/>}</section>;
 }

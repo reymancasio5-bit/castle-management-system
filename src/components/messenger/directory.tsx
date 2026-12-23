@@ -1,17 +1,18 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { BellOff, Check, MessageCirclePlus, MessagesSquare, Pin, Search, SquarePen, Users, X } from "lucide-react";
+import { BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Pin, Search, SquarePen, UserRoundMinus, Users, X } from "lucide-react";
 import { chatGroupLimit, type ChatContact, type Conversation } from "@/lib/messenger";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useChat } from "./context";
 import { chatName, isOnline, peer, shortTime, typingText } from "./client";
 import s from "./messenger.module.css";
 
-export function Avatar({ contact, large = false }: { contact?: ChatContact; large?: boolean }) {
+export function Avatar({ contact, large = false, unavailable = false }: { contact?: ChatContact; large?: boolean; unavailable?: boolean }) {
+  const Fallback = unavailable ? UserRoundMinus : Users;
   return <span aria-hidden className={s.avatar} data-large={large}
     style={contact ? { backgroundColor: contact.color } : undefined}>
-    {contact ? contact.initials.slice(0, 2) : <Users size={large ? 30 : 20}/>}
+    {contact ? contact.initials.slice(0, 2) : <Fallback size={large ? 30 : 20}/>}
     {isOnline(contact) && <i/>}
   </span>;
 }
@@ -40,6 +41,7 @@ export function NewConversation({ children, className, label = "New message" }: 
   const [error, setError] = useState("");
   const people = contacts.filter(p => p.id !== viewerId);
   const results = people.filter(person => matches(person, search));
+  const missing = selected.some(id => !people.some(person => person.id === id));
   const group = selected.length > 1;
   function toggle(id: string) {
     setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
@@ -76,8 +78,12 @@ export function NewConversation({ children, className, label = "New message" }: 
           {!results.length && <p className={s.note}>{people.length ? "No matching teammates." : "Teammates appear here after they register."}</p>}
         </div>
         {error && <p className={s.error} role="alert">{error}</p>}
+        {missing && <p className={s.note} role="alert">A selected teammate is unavailable.{" "}
+          <button type="button" onClick={() => setSelected(selected.filter(id => people.some(p => p.id === id)))}>
+            Remove unavailable members
+          </button></p>}
         <div className={s.submit}><span>{selected.length ? selected.length + " selected" : "Only registered members"}</span>
-          <button className={s.primary} disabled={!selected.length || (group && !name.trim()) || loading} onClick={() => void submit()}>
+          <button className={s.primary} disabled={missing || !selected.length || (group && !name.trim()) || loading} onClick={() => void submit()}>
             {loading ? "Opening…" : group ? "Create group" : "Start chat"}
           </button>
         </div>
@@ -96,14 +102,16 @@ function ChatRow({ chat }: {chat: Conversation}) {
   const typing = typingText(chat, contacts);
   return <button className={s.item} data-unread={!!chat.unread} aria-current={activeId === chat.id ? "true" : undefined}
     onClick={() => open(chat.id)} aria-label={"Open chat with " + name}>
-    <Avatar contact={other}/>
+    <Avatar contact={other} unavailable={!!chat.unavailableName}/>
     <span className={s.label}>
       <span className={s.line}><strong>{name}</strong>
+        {chat.unavailableName && <LockKeyhole size={13} aria-label="Read-only"/>}
         {chat.muted && <BellOff size={13} aria-label="Muted"/>}
         {latest && <time dateTime={latest.createdAt}>{shortTime(latest.createdAt)}</time>}
       </span>
       <span className={s.line}>
-        <small data-typing={!!typing}>{typing || (latest ? (author ? author + ": " : "") + latest.body : "Start the conversation")}</small>
+        <small data-typing={!!typing}>{typing || (latest ? (author ? author + ": " : "") + latest.body :
+          chat.unavailableName ? "Conversation history" : "Start the conversation")}</small>
         {!!chat.unread && <span className="chat-counter" data-muted={chat.muted}>{chat.unread > 99 ? "99+" : chat.unread}</span>}
       </span>
     </span>

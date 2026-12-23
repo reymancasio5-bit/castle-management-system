@@ -2,8 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { mistakeInputSchema, type Mistake } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { Drawer } from "../work/elements";
+import { MemberOptions } from "../work/member-options";
 import { accessibleProjects, localDay } from "../work/work-logic";
 
 export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: () => void }) {
@@ -14,8 +16,9 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const project = projects.find(p => p.id === projectId);
+  const currentId = projectId === mistake?.projectId ? mistake.memberId : undefined;
   const members = role === "Employee" ? [employee] : workspace.employees.filter(person =>
-    project?.ownerId === person.id || project?.memberIds.includes(person.id));
+    person.id === currentId || (isActiveMember(person) && (project?.ownerId === person.id || project?.memberIds.includes(person.id))));
   const selectedMember = members.some(person => person.id === memberId) ? memberId : "";
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +76,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
         <label className="cw-field"><span>Responsible member</span>
           <select required value={selectedMember} onChange={e => setMemberId(e.target.value)}>
             {!selectedMember && <option value="">Choose a member</option>}
-            {members.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+            <MemberOptions people={members} currentId={currentId}/>
           </select>
         </label>
       </div>

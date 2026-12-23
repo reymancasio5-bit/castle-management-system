@@ -152,6 +152,7 @@ export function NotificationBell() {
   const count = unread.length;
   const syncError = useNotificationSync(localAuth, open, {
     viewerId: employee.id, unread: count, total: messages.length, latestId: messages[0]?.id ?? null,
+    accessRevision: employee.accessRevision,
   });
 
   function close() {

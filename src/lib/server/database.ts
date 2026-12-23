@@ -83,6 +83,12 @@ export async function loadWorkspace(db: PoolClient): Promise<Workspace> {
 
 export async function saveWorkspace(db: PoolClient, previous: Workspace | null, next: Workspace, command?: Command) {
   const state = workspaceSchema.parse(next);
+  // loadWorkspace never hydrates the audit log. Only append events created by this command.
+  if (state.accessHistory?.length) {
+    await db.query("INSERT INTO access_events (data) SELECT value FROM jsonb_array_elements($1::jsonb)",
+      [JSON.stringify(state.accessHistory.reverse())]);
+    delete state.accessHistory;
+  }
   const projects = new Set(command?.type === "deleteProjects" ? command.ids : []);
   const tasks = new Set(command?.type === "deleteTasks" ? command.ids
     : projects.size && previous ? projectTaskIds(previous.tasks, projects) : []);

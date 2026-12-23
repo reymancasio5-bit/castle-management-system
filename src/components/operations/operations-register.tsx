@@ -12,6 +12,7 @@ import { Avatar } from "../work/elements";
 import { TaskForm } from "../work/task-form";
 import { projectLabels } from "../work/work-logic";
 import { statuses, type Mistake, type Project, type Task } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { plural, prettyDate } from "./metrics";
 import { Empty } from "./presentation";
 import { MistakeForm } from "./mistake-form";
@@ -33,10 +34,11 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
   const mistakes = visibleMistakes(workspace.mistakes, projects, employee);
 
   const ids = new Set(quality ? mistakes.map(item => item.memberId) : tasks.map(task => task.assigneeId));
-  const members = workspace.employees.filter(p => ids.has(p.id));
+  const members = workspace.employees.filter(p => ids.has(p.id) && isActiveMember(p));
+  const selectedMember = members.some(p => p.id === filters.member) ? filters.member : "";
   const query = filters.search.trim().toLowerCase();
   function matches(memberId: string, status: string, fields: (string | undefined)[]) {
-    return (!filters.member || filters.member === memberId) && (!filters.status || filters.status === status) &&
+    return (!selectedMember || selectedMember === memberId) && (!filters.status || filters.status === status) &&
       (!query || [people.get(memberId)?.name, status, ...fields].join(" ").toLowerCase().includes(query));
   }
   const taskRows = quality ? [] : tasks.filter(task => matches(task.assigneeId, task.status, [
@@ -49,7 +51,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
   const pages = Math.max(1, Math.ceil(count / pageSize));
   const current = Math.min(page, pages);
   const start = (current - 1) * pageSize;
-  const filtering = Boolean(filters.search || filters.member || filters.status);
+  const filtering = Boolean(filters.search || selectedMember || filters.status);
   const editedTask = tasks.find(task => task.id === editing?.id);
   const editedMistake = mistakes.find(item => item.id === editing?.id);
 
@@ -87,7 +89,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
         <input type="search" aria-label={quality ? "Search mistakes" : "Search task register"} value={filters.search}
           placeholder={quality ? "Search by cause, name or ID" : "Search by task, name or ID"} onChange={e => filter({ search: e.target.value })}/>
       </label>
-      {role !== "Employee" && <select aria-label="Filter by member" value={filters.member} onChange={e => filter({ member: e.target.value })}>
+      {role !== "Employee" && <select aria-label="Filter by member" value={selectedMember} onChange={e => filter({ member: e.target.value })}>
         <option value="">All members</option>
         {members.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
@@ -108,7 +110,7 @@ export function OperationsRegister({ tasks, projects }: { tasks: Task[]; project
         <MistakeRow key={item.id} item={item} project={names.get(item.projectId)} onEdit={() => setEditing({ id: item.id })}/>)}
     </section> :
       <TaskRegister tasks={tasks} filtered={taskRows} rows={taskRows.slice(start, start + pageSize)}
-        projects={names} pager={pager} member={filters.member} onMember={member => filter({ member })}
+        projects={names} pager={pager} member={selectedMember} onMember={member => filter({ member })}
         onEdit={id => setEditing({ id })} filtering={filtering}/>}
     {editing && quality && (!editing.id || editedMistake) && <MistakeForm mistake={editedMistake} onClose={() => setEditing(undefined)}/>}
     {editing && !quality && (!editing.id || editedTask) && <TaskForm task={editedTask} onClose={() => setEditing(undefined)}/>}

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { callRequest, type CallInfo, type CallRequest, type CallSetup, type CallSync } from "../calls";
 import { CastleError } from "../domain";
 import { headers, mutationBody } from "../gateway";
-import { sessionViewer } from "./auth";
+import { activeEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { messengerSession } from "./messenger-files";
 import { databaseFailure } from "./routes";
@@ -61,6 +61,7 @@ export async function incomingCall(db: PoolClient, viewerId: string): Promise<Ca
     FROM chat_calls c JOIN chat_conversations d ON d.id = c.conversation_id AND d.kind = 'direct'
       JOIN employees e ON e.id = c.caller_id
     WHERE c.callee_id = $1 AND c.state = 'ringing' AND c.offer IS NOT NULL AND c.expires_at > now()
+      AND ${activeEmployeeSql}
     LIMIT 1`, [viewerId]);
   return row ?? null;
 }
@@ -72,9 +73,9 @@ async function start(db: PoolClient, viewerId: string, input: Extract<CallReques
     SELECT e.id, e.data->>'name' AS name, e.data->>'initials' AS initials, e.data->>'color' AS color
     FROM chat_conversations d JOIN chat_members m ON m.conversation_id = d.id
       JOIN accounts a ON a.employee_id = m.employee_id JOIN employees e ON e.id = a.employee_id
-    WHERE d.id = $1 AND d.kind = 'direct'
+    WHERE d.id = $1 AND d.kind = 'direct' AND ${activeEmployeeSql}
       AND EXISTS (SELECT 1 FROM chat_members WHERE conversation_id = d.id AND employee_id = $2)
-    ORDER BY a.employee_id FOR UPDATE OF a`, [input.conversationId, viewerId]);
+    ORDER BY a.employee_id FOR SHARE OF e FOR UPDATE OF a`, [input.conversationId, viewerId]);
   const peer = rows.find(member => member.id !== viewerId);
   if (rows.length !== 2 || !peer) throw new CastleError("Choose a direct conversation to call.", "NOT_FOUND", 404);
   await db.query("DELETE FROM chat_calls WHERE expires_at <= now()");
@@ -103,8 +104,9 @@ async function execute(db: PoolClient, viewerId: string, input: CallRequest): Pr
     json_build_object('id', e.id, 'name', e.data->>'name', 'initials', e.data->>'initials',
       'color', e.data->>'color') AS peer
     FROM chat_calls c JOIN chat_conversations d ON d.id = c.conversation_id AND d.kind = 'direct'
-      JOIN employees e ON e.id = c.caller_id
+      JOIN employees e ON e.id = CASE WHEN c.caller_id = $2 THEN c.callee_id ELSE c.caller_id END
     WHERE c.id = $1 AND $2 IN (c.caller_id, c.callee_id) AND c.expires_at > now()
+      AND (c.state = 'ended' OR ${activeEmployeeSql})
     FOR UPDATE OF c`, [input.id, viewerId, needDescription, received]);
   if (!row) throw new CastleError("This call has expired.", "CALL_EXPIRED", 404);
   const caller = row.caller_id === viewerId;

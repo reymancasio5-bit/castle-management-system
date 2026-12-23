@@ -5,6 +5,8 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faCheck, faPen, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
+import { MemberOptions } from "../work/member-options";
+import { isActiveMember } from "@/lib/teams";
 import { noProjectLabel,taskPriorities,taskStatuses } from "../work/work-logic";
 import { useWorkMutation } from "../work/mutations";
 import { CustomCell } from "./custom-cell";
@@ -33,7 +35,7 @@ export function Cell({row,column,edit,rows,related,columns,editProject}:CellProp
       const person=workspace.employees.find(p=>p.id===value);
       return <div className="bd-cover"><Avatar person={person}/><span>{person?.name}</span>
         <select aria-label={label} disabled={!row.editable||role==="Employee"} value={value} onChange={e=>change(e.target.value)}>
-          {workspace.employees.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}
+          <MemberOptions people={workspace.employees} currentId={value}/>
         </select>
       </div>;
     }
@@ -45,7 +47,7 @@ export function Cell({row,column,edit,rows,related,columns,editProject}:CellProp
       </select>;
     }
     case "members":{
-      const people=workspace.employees.filter(p=>row.project?.memberIds.includes(p.id));
+      const people=workspace.employees.filter(p=>isActiveMember(p) && row.project?.memberIds.includes(p.id));
       return <button className="bd-stack" title={people.map(p=>p.name).join(", ")} aria-label={label} onClick={editProject} disabled={!row.editable}>
         {people.slice(0,4).map(p=><Avatar key={p.id} person={p}/>)}{people.length>4 && <span>+{people.length-4}</span>}
       </button>;

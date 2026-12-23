@@ -8,8 +8,12 @@ export function canonicalTeam(value: string) {
   return /^(?:listing\s+)?onboarding(?:\s+team)?$/i.test(team) ? ONBOARDING_TEAM : team;
 }
 
-export function canAccessOnboarding(person: Pick<Employee, "role" | "team">): boolean {
-  return person.role === "Administrator" || canonicalTeam(person.team) === ONBOARDING_TEAM;
+export function isActiveMember(person: Pick<Employee, "accessStatus">) {
+  return !person.accessStatus || person.accessStatus === "active";
+}
+
+export function canAccessOnboarding(person: Pick<Employee, "role" | "team" | "accessStatus">): boolean {
+  return isActiveMember(person) && (person.role === "Administrator" || canonicalTeam(person.team) === ONBOARDING_TEAM);
 }
 
 // The organization label on its own must never grant an old invitation CRM access.

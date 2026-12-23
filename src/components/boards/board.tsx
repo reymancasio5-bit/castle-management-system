@@ -5,6 +5,7 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faAngleDown, faArrowRight, faBoxArchive, faCirclePlus, faClone, faEllipsis, faFileArrowDown, faFileArrowUp, faLink, faMagnifyingGlass, faPlus, faRobot, faTableColumns, faTrash, faUserPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { BoardColumn, Status, Priority, TaskInput, ProjectInput, Project } from "@/lib/domain";
 import { projectTaskIds } from "@/lib/delete-rows";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { csvFromRows } from "../operations/metrics";
 import { useWorkMutation } from "../work/mutations";
@@ -75,8 +76,13 @@ export function Board({kind}:{kind:BoardKind}) {
     rules:storedSettings.rules.map(rule=>({...rule,key:activeId(rule.key)})),
     sort:storedSettings.sort.map(rule=>({...rule,key:activeId(rule.key)})),
   } : storedSettings;
-  const settings = tasks && mappedSettings.project && mappedSettings.project!==noProjectFilter &&
-    !related.some(p=>p.id===mappedSettings.project) ? {...mappedSettings,project:""} : mappedSettings;
+  const activePeople = workspace.employees.filter(isActiveMember);
+  const settings = {
+    ...mappedSettings,
+    person: activePeople.some(p=>p.id===mappedSettings.person) ? mappedSettings.person : "",
+    project: tasks && mappedSettings.project!==noProjectFilter && !related.some(p=>p.id===mappedSettings.project)
+      ? "" : mappedSettings.project,
+  };
   const current=prefs.views[viewIndex];
   const view=current?.mode??alternate;
   const close=()=>setPanel(undefined);
@@ -271,7 +277,7 @@ export function Board({kind}:{kind:BoardKind}) {
         <Menu icon={faTableColumns} label="Change" disabled={pending}>{dismiss=><div className="bd-bulk-fields">
           {["person","status","priority"].map(field=>{
             if(field==="person"&&role==="Employee")return null;
-            const choices=field==="person"?workspace.employees:(field==="status"?taskStatuses:taskPriorities).map(v=>({id:v,name:v}));
+            const choices=field==="person"?activePeople:(field==="status"?taskStatuses:taskPriorities).map(v=>({id:v,name:v}));
             return <label key={field}>{(columns.find(c=>c.id===field) ?? originalFields.get(field))?.name}
               <select value="choose" onChange={async e=>{
                 const value=e.target.value;

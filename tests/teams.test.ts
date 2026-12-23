@@ -39,7 +39,7 @@ test("only administrators can grant or remove team membership without changing r
     const person = state.employees.find(p => p.id === id)!;
     const granted = apply(state, "e1", assign(id, "onboarding"));
     const member = scopedWorkspace(granted, id).employees.find(p => p.id === id)!;
-    assert.deepEqual(member, { ...person, team: ONBOARDING_TEAM });
+    assert.deepEqual(member, { ...person, team: ONBOARDING_TEAM, accessRevision: 1 });
     assert.deepEqual(granted.projects, state.projects);
     assert.ok(canAccessOnboarding(member));
     const revoked = apply(granted, "e1", assign(id, UNASSIGNED_TEAM));

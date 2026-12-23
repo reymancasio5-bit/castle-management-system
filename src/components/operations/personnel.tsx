@@ -6,6 +6,7 @@ import { useCastle } from "../castle-context";
 import { Avatar, Status, TaskRows } from "../work/elements";
 import { PersonPanel } from "../work/team-screen";
 import type { Task } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 
 const stages = ["To Do", "In Progress", "In Review", "Done", "Blocked"] as const;
 
@@ -13,7 +14,7 @@ export function Personnel({ tasks }: { tasks: Task[] }) {
   const { workspace, employee, role } = useCastle();
   const [selected, select] = useState("");
   const [stage, filter] = useState<Task["status"]>();
-  const people = role === "Employee" ? [employee] : workspace.employees;
+  const people = role === "Employee" ? [employee] : workspace.employees.filter(isActiveMember);
   const person = people.find(p => p.id === selected);
   const teams = [...new Set(people.map(p => p.team))];
 

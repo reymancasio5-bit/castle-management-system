@@ -6,6 +6,7 @@ import {
   Settings, UserPlus, UserRound, Users,
 } from "lucide-react";
 import { roles } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { ThemePicker } from "./appearance";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { NotificationBell } from "./notifications/notification-bell";
@@ -15,7 +16,7 @@ import { PersonPanel } from "./work/team-screen";
 import "./workspace-header.css";
 
 function ProfileMenu() {
-  const { employee, role, demoRoleSwitch, setRole, localAuth, navigate } = useCastle();
+  const { workspace, employee, role, demoRoleSwitch, setRole, localAuth, navigate } = useCastle();
   const [panel, setPanel] = useState<"menu" | "profile" | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -99,7 +100,8 @@ function ProfileMenu() {
         <div><span>Theme</span><ThemePicker/></div>
         {demoRoleSwitch && <label className="role-switch">Demo role
           <select value={role} onChange={event => {closeMenu(); setRole(event.target.value as typeof role);}}>
-            {roles.map(item => <option key={item}>{item}</option>)}
+            {roles.filter(item => workspace.employees.some(p => p.role === item && isActiveMember(p)))
+              .map(item => <option key={item}>{item}</option>)}
           </select>
         </label>}
       </div>

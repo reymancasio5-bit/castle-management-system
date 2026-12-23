@@ -5,6 +5,7 @@ import { AtSign, Paperclip, PencilLine, Smile, X } from "lucide-react";
 import { useCastle } from "../castle-context";
 import { useUpdateFiles } from "@/lib/update-files";
 import type { Employee } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import type { Feed } from "./update-data";
 import s from "./updates.module.css";
 
@@ -38,7 +39,7 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const people = feed.members.filter(p => p.name.toLowerCase().includes(query.toLowerCase()));
+  const people = feed.members.filter(p => isActiveMember(p) && p.name.toLowerCase().includes(query.toLowerCase()));
   const label = parentId ? "Write a reply" : "Write an update";
 
   function focus(prefix?: string) {

@@ -35,7 +35,7 @@ export function peer(chat: Conversation, contacts: ChatContact[], viewerId: stri
 }
 
 export function chatName(chat: Conversation, contacts: ChatContact[], viewerId: string) {
-  return chat.name || peer(chat, contacts, viewerId)?.name || "Castle member";
+  return chat.name || chat.unavailableName || peer(chat, contacts, viewerId)?.name || "Castle member";
 }
 
 export function isOnline(person?: ChatContact) {

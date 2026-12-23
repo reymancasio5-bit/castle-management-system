@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { CastleError } from "./domain";
+import { CastleError, type Employee, type Workspace } from "./domain";
 import { castleApi } from "./api";
 import { browserFiles } from "./browser-files";
+import { checkRestoredListing, listingTransferText } from "./member-transfer";
 import {
   attachRequest, fileEvent, fileReference, listingFile, listingFileSchema, validateListingFiles,
   type FileMutation, type ListingFile,
@@ -12,6 +13,7 @@ import {
   type Listing, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
 import { canAccessOnboarding } from "./teams";
+import { localDay } from "./local-day";
 
 type Storage = { listings: Listing[]; history: Record<string, ListingEvent[]>; files: Record<string, ListingFile[]> };
 export const storageKey = "castle.demo-listings.v1";
@@ -19,6 +21,11 @@ let fallback: Storage | undefined;
 
 function sample(people: TeamMember[]): Storage {
   const now = Date.now();
+  const day = (offset: number) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() + offset);
+    return localDay(date);
+  };
   const when = (days: number) => new Date(now + days * 86400000).toISOString();
   const history: Storage["history"] = {};
   const listings = [
@@ -41,8 +48,8 @@ function sample(people: TeamMember[]): Storage {
       contactEmail: contactName.toLowerCase().replace(" ", ".") + "@example.com", bedrooms: 2, guests: 4, bathrooms: 1,
       propertyType: index === 0 ? "House" : index === 2 ? "Cabin" : "Apartment",
       checklist: checklist.slice(0, [0, 2, 4, 6, 7][stage]).map(item => item.id),
-      targetDate: when(stage === 4 ? -2 : 14 - stage * 3 + index).slice(0,10),
-      followUp: stage === 4 ? "" : when([0,2,-1,1,0,3,4][index]).slice(0,10),
+      targetDate: day(stage === 4 ? -2 : 14 - stage * 3 + index),
+      followUp: stage === 4 ? "" : day([0,2,-1,1,0,3,4][index]),
       blocker: index === 2 ? "Waiting on owner approval for peak season rates" : "",
       channels: index % 2 ? ["Airbnb"] : ["Airbnb","Vrbo"], version: 1, archived: false, createdAt, updatedAt: when(-index),
     };
@@ -91,10 +98,40 @@ export function demoResults(listings: Listing[], people: TeamMember[], query: Li
 
 function addressKey(address: string) { return address.trim().toLowerCase().replace(/\s+/g, " "); }
 
+function eligiblePeople(workspace: Workspace) {
+  return workspace.employees.filter(canAccessOnboarding).map(p => teamMemberSchema.parse(p));
+}
+
+function openFor(listing: Listing, employeeId: string) {
+  return listing.assigneeId === employeeId && !listing.archived && listing.stage !== "Live";
+}
+
+export function demoListingCount(workspace: Workspace, employeeId: string): number {
+  return read(eligiblePeople(workspace)).listings.filter(item => openFor(item, employeeId)).length;
+}
+
+export function demoTransferListings(workspace: Workspace, from: Employee, to: Employee, actor: Employee): number {
+  const state = read(eligiblePeople(workspace));
+  const listings = state.listings.filter(item => openFor(item, from.id));
+  if (!listings.length) return 0;
+  const text = listingTransferText(from, to, actor);
+  const createdAt = new Date().toISOString();
+  for (const item of listings) {
+    item.assigneeId = to.id;
+    item.updatedAt = createdAt;
+    item.version++;
+    (state.history[item.id] ??= []).unshift({
+      id: crypto.randomUUID(), actorId: actor.id, actorName: actor.name, kind: "Activity", text, createdAt,
+    });
+  }
+  publish(state, false);
+  return listings.length;
+}
+
 async function withListings<T>(operation: (state: Storage, actor: TeamMember, people: TeamMember[]) => Promise<T>) {
   const run = async () => {
     const workspace = await castleApi.getWorkspace();
-    const people = workspace.employees.filter(canAccessOnboarding).map(p => teamMemberSchema.parse(p));
+    const people = eligiblePeople(workspace);
     const actor = people.find(person => person.id === workspace.viewerId);
     if (!actor) throw new CastleError("Onboarding access required.", "FORBIDDEN", 403);
     return operation(read(people), actor, people);
@@ -119,6 +156,19 @@ export async function demoListingDownload(id: string, fileId: string): Promise<B
   });
 }
 
+function publish(state: Storage, filesChanged: boolean) {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(storageKey, JSON.stringify(state));
+    else if (filesChanged) throw new Error();
+  } catch (error) {
+    // Only edits without file changes can fall back to the in-memory preview.
+    if (filesChanged || !(error instanceof DOMException && error.name === "SecurityError")) {
+      throw new CastleError("Could not save this demo listing. Check browser storage.", "DEMO_STORAGE_ERROR");
+    }
+  }
+  fallback = state;
+}
+
 async function save(state: Storage, id: string, files: File[], added: ListingFile[], removed?: ListingFile) {
   const discard = (items: ListingFile[]) => browserFiles("readwrite", store =>
     items.map(item => store.delete(fileKey(id, item.id)))[0]).catch(() => {});
@@ -129,15 +179,11 @@ async function save(state: Storage, id: string, files: File[], added: ListingFil
         added.map((item, index) => store.add(files[index], fileKey(id, item.id)))[0]);
     } catch { throw new CastleError("Could not save these files. Check browser storage.", "DEMO_STORAGE_ERROR"); }
   }
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); }
+  try { publish(state, !!added.length || !!removed); }
   catch (error) {
     if (added.length) await discard(added);
-    // Only edits without file changes can fall back to the in-memory preview.
-    if (added.length || removed || !(error instanceof DOMException && error.name === "SecurityError")) {
-      throw new CastleError("Could not save this demo listing. Check browser storage.", "DEMO_STORAGE_ERROR");
-    }
+    throw error;
   }
-  fallback = state;
   // An unsuccessful edit must leave the old file intact.
   if (removed) await discard([removed]);
 }
@@ -170,6 +216,7 @@ export async function demoRequest(value: ListingRequest | FileMutation, files: F
     } else {
       const change = changeListing(command, previous, actor, people);
       listing = change.listing;
+      if (command.type === "archive" && !command.archived) checkRestoredListing(listing, change.event, people);
       changes.push(change.event);
     }
     if (!listing.archived && state.listings.some(item => item.id !== listing.id && !item.archived &&

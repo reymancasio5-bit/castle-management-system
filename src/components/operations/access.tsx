@@ -1,15 +1,17 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Check, Copy, Mail, Search, Send, UsersRound } from "lucide-react";
+import { Check, Copy, Mail, Search, Send, UserPlus, ShieldCheck, History, UsersRound, UserRoundMinus } from "lucide-react";
 import { invitationLink } from "@/lib/api";
 import type { Employee, Workspace } from "@/lib/domain";
-import { canAccessOnboarding, canonicalTeam, defaultMemberTeam, ONBOARDING_TEAM, UNASSIGNED_TEAM } from "@/lib/teams";
+import { isActiveMember, canAccessOnboarding, canonicalTeam, defaultMemberTeam, ONBOARDING_TEAM, UNASSIGNED_TEAM } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
 import { Empty, PageHeading, SectionTitle } from "./presentation";
 import { prettyDate } from "./metrics";
+import { MemberDialog } from "./access-dialog";
+import { AccessHistory } from "./access-history";
 import styles from "./access.module.css";
 
 const accessSummary = {
@@ -18,7 +20,7 @@ const accessSummary = {
 };
 
 function teamChoices(workspace: Workspace) {
-  const teams = new Set(workspace.employees.map(person => canonicalTeam(person.team)));
+  const teams = new Set(workspace.employees.filter(isActiveMember).map(person => canonicalTeam(person.team)));
   teams.add(canonicalTeam(workspace.settings.teamName));
   teams.delete(ONBOARDING_TEAM);
   teams.delete(UNASSIGNED_TEAM);
@@ -31,7 +33,7 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
   const [team, setTeam] = useState(current);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  if (role !== "Administrator") return null;
+  if (role !== "Administrator" || !isActiveMember(person)) return null;
   const granted = canAccessOnboarding({ role: person.role, team });
   const changesAccess = granted !== canAccessOnboarding(person);
 
@@ -41,7 +43,7 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
     setError("");
     setSaving(true);
     try {
-      await mutate({ type: "setMemberTeam", employeeId: person.id, team }, `Team updated for ${person.name}.`);
+      await mutate({ type: "setMemberTeam", employeeId: person.id, revision: person.accessRevision ?? 0, team }, `Team updated for ${person.name}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update this team.");
     } finally { setSaving(false); }
@@ -65,48 +67,97 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
   </form>;
 }
 
-function TeamAssignments({ teams }: { teams: string[] }) {
-  const { workspace } = useCastle();
+function Members({ people, inactive }: { people: Employee[]; inactive: boolean }) {
+  const { workspace, employee } = useCastle();
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
+  const [selected, setSelected] = useState<string>();
+  const selectedPerson = people.find(p => p.id === selected);
+  const teams = teamChoices(workspace);
   const query = search.trim().toLowerCase();
-  const members = workspace.employees.filter(person =>
+  const members = people.filter(person =>
     (!team || canonicalTeam(person.team) === team) &&
     [person.name, person.email, person.role, person.team].some(value => value.toLowerCase().includes(query))
   );
-  return <>
-    <SectionTitle icon={UsersRound} title="Team assignments"
-      detail="The Listing Onboarding Team and all administrators can open Listing onboarding. Choose Unassigned to remove someone from their team. Roles and project access stay the same." />
+  return <section className={styles.assignments} aria-label={inactive ? "Deactivated accounts" : "Team assignments"}>
     <div className={styles.filters}>
       <label className={styles.search}>
         <Search size={16} aria-hidden />
-        <input type="search" aria-label="Search members" placeholder="Search by name, email, role or team" value={search} onChange={event => setSearch(event.target.value)} />
+        <input type="search" aria-label="Search members" placeholder="Search by name, email or role" value={search} onChange={event => setSearch(event.target.value)} />
       </label>
       <select aria-label="Filter by team" value={team} onChange={event => setTeam(event.target.value)}>
         <option value="">All teams</option>
         {teams.map(name => <option key={name}>{name}</option>)}
       </select>
-      <small role="status">{members.length} of {workspace.employees.length} members</small>
+      <small role="status">{members.length} of {people.length} {people.length === 1 ? "user" : "users"}</small>
     </div>
-    {members.length ? <ul className={styles.members}>
-      {members.map(person => <li key={person.id}>
-        <div className={styles.identity}>
-          <Avatar person={person} />
-          <div>
-            <strong>{person.name}</strong> <small>· {person.role}</small>
-            <small>{person.email}</small>
-          </div>
+    <div className={styles.directory}>
+      {members.length ? <>
+        <div className={styles.columns} aria-hidden>
+          <span>User</span><span>Role</span><span>Team</span><span>Access</span>
         </div>
-        {canAccessOnboarding(person) && <span className={styles.badge}><Check size={14} aria-hidden />Listing onboarding</span>}
-        <MemberTeamEditor key={person.team} person={person} teams={teams} />
-      </li>)}
-    </ul> : <Empty>No members match these filters.</Empty>}
-  </>;
+        <ul className={styles.members}>
+          {members.map(person => <li key={person.id}>
+            <div className={styles.identity}>
+              <Avatar person={person} />
+              <div>
+                <strong>{person.name}</strong>{person.id === employee.id && <small> · You</small>}
+                <small>{person.email}</small>
+              </div>
+            </div>
+            <div className={styles.role}>
+              <span>{person.role}</span>
+              {canAccessOnboarding(person) && <small className={styles.badge}><Check size={13} aria-hidden />Listing onboarding</small>}
+            </div>
+            {inactive ? <span className={styles.oldTeam}>{person.team}</span> :
+              <MemberTeamEditor key={person.team} person={person} teams={teams} />}
+            {person.role === "Administrator" ? <small className={styles.protected} title="Administrator access is protected">
+              <ShieldCheck size={16} aria-hidden />Protected</small> :
+              <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected(person.id)}>Manage</button>}
+          </li>)}
+        </ul>
+      </> : <Empty>{!people.length && inactive ? "No deactivated users. Accounts you pause will appear here." : "No users match these filters."}</Empty>}
+    </div>
+    {selectedPerson && <MemberDialog key={selectedPerson.id + ":" + selectedPerson.accessRevision}
+      person={selectedPerson} onClose={() => setSelected(undefined)} />}
+  </section>;
 }
 
-export function AccessScreen() {
+export function AccessScreen({ section }: { section?: string }) {
+  const { workspace } = useCastle();
+  const active = workspace.employees.filter(isActiveMember);
+  const inactive = workspace.employees.filter(p => p.accessStatus === "deactivated");
+  const tabs = [
+    { key: "", label: "Active users", icon: UsersRound, count: active.length },
+    { key: "invite", label: "Pending invitations", icon: Mail, count: workspace.invitations.filter(i => i.status === "Pending").length },
+    { key: "deactivated", label: "Deactivated users", icon: UserRoundMinus, count: inactive.length },
+    { key: "history", label: "Access history", icon: History },
+  ];
+  const current = tabs.find(t => t.key === section)?.key ?? "";
+  function invite() {
+    window.location.hash = "castle/access/invite";
+    window.requestAnimationFrame(() => document.getElementById("invite-name")?.focus());
+  }
+  return <div className={"ops-page " + styles.page}>
+    <PageHeading label="Administration" title="User access" action={
+      <button className="ops-btn ops-primary" onClick={invite}><UserPlus size={17} aria-hidden />Invite a user</button>
+    }>Manage roles, teams and access to {workspace.settings.organization}.</PageHeading>
+    <div className={styles.tabs} role="group" aria-label="User access sections">
+      {tabs.map(({ key, label, icon: Icon, count }) => <a key={key} href={"#castle/access" + (key ? "/" + key : "")}
+        aria-current={current === key ? "page" : undefined}>
+        <Icon size={16} aria-hidden />{label}{count !== undefined && <span aria-hidden>{count}</span>}
+      </a>)}
+    </div>
+    {current === "invite" ? <Invitations /> : current === "history" ? <AccessHistory /> :
+      <Members key={current} people={current === "deactivated" ? inactive : active} inactive={current === "deactivated"} />}
+  </div>;
+}
+
+function Invitations() {
   const { workspace, mutate, mode, localAuth, notify } = useCastle();
-  const assignments = useRef<HTMLElement>(null);
+  const [createdEmail, setCreatedEmail] = useState("");
+  const pending = workspace.invitations.filter(i => i.status === "Pending");
+  const accepted = workspace.invitations.find(i => i.status === "Accepted" && i.email === createdEmail);
   const teams = teamChoices(workspace);
   const defaultTeam = defaultMemberTeam(workspace.settings.teamName);
   const [team, setTeam] = useState(defaultTeam);
@@ -140,6 +191,7 @@ export function AccessScreen() {
         name: String(fields.get("name")).trim(), email: String(fields.get("email")).trim(),
         role, team, projectId: String(fields.get("project")) || undefined,
       } }, mode === "demo" ? "Demo invitation created." : "Invitation created.");
+      setCreatedEmail(String(fields.get("email")).trim().toLowerCase());
       form.reset();
       setRole("Employee");
       setTeam(defaultTeam);
@@ -153,17 +205,11 @@ export function AccessScreen() {
     catch (err) { setError(err instanceof Error ? err.message : "Could not revoke invitation."); }
     finally { setBusy(false); }
   }
-  return <div className="ops-page">
-    <PageHeading label="Administration" title="User access" action={
-      <button className="ops-btn" onClick={() => {
-        assignments.current?.scrollIntoView({ block: "start" });
-        assignments.current?.querySelector("input")?.focus({ preventScroll: true });
-      }}><UsersRound size={16} aria-hidden />Manage teams</button>
-    }>Invite a colleague or update an existing member’s team.</PageHeading>
+  return <>
     <div className="ops-grid">
-      <section className="ops-card"><SectionTitle icon={Send} title="Invite a user" />
+      <section className="ops-card"><SectionTitle icon={Send} title="New invitation" />
         <form className={`ops-settings-form ${styles.invite}`} onSubmit={invite}>
-          <label>Full name<input name="name" required maxLength={180} autoComplete="off" /></label>
+          <label>Full name<input name="name" id="invite-name" required maxLength={180} autoComplete="off" /></label>
           <label>Email address<input name="email" type="email" required autoComplete="off" /></label>
           <label>Access type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
           <p className={styles.hint}>{accessSummary[role]}</p>
@@ -177,11 +223,14 @@ export function AccessScreen() {
           <button className="ops-btn ops-primary" disabled={busy}>Create invitation</button>
         </form>
       </section>
-      <section className="ops-card"><SectionTitle icon={Mail} title="Invitations" />
-        {localAuth && workspace.invitations.some(i => i.status === "Pending") &&
+      <section className="ops-card"><SectionTitle icon={Mail} title="Pending invitations" />
+        {localAuth && pending.length > 0 &&
           <p className="ops-muted text-sm">Links work once and expire after seven days. Each copy creates a new link and cancels the previous one for that invitation.</p>}
-        {workspace.invitations.length === 0 && <Empty>No invitations yet.</Empty>}
-        {workspace.invitations.map(i => <article key={i.id} className="invite-row">
+        {accepted && <article className="invite-row" role="status">
+          <strong>{accepted.name} · Accepted</strong><a className="ops-inline" href="#castle/access">View active users</a>
+        </article>}
+        {!pending.length && !accepted && <Empty>No pending invitations.</Empty>}
+        {pending.map(i => <article key={i.id} className="invite-row">
           <strong>{i.name}</strong><span>{i.email}</span>
           <small>{i.role} · {i.team ?? defaultTeam} · {i.status} · {prettyDate(i.createdAt)}</small>
           {i.status === "Pending" && <div>{mode === "demo" && <a className="ops-inline" href={`#invite/${i.id}`} target="_blank" rel="noreferrer">Open demo invitation</a>}
@@ -194,10 +243,7 @@ export function AccessScreen() {
         </article>)}
       </section>
     </div>{error && <p role="alert" className="ops-error">{error}</p>}
-    <section ref={assignments} className={`ops-card ${styles.assignments}`} aria-label="Team assignments">
-      <TeamAssignments teams={teams} />
-    </section>
-  </div>;
+  </>;
 }
 
 export function InvitationLanding({ invitationId }: { invitationId: string }) {

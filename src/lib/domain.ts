@@ -28,8 +28,27 @@ const invitationSchema = invitationInput.extend({
 export const employeeSchema = z.object({
   id, name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
   initials: z.string().min(1).max(6), color: z.string(),
+  accessStatus: z.enum(["active", "deactivated", "removed"]).optional(),
+  accessRevision: z.number().int().nonnegative().optional(),
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
+export const accessEvent = z.object({
+  id, createdAt: timestamp, actor: title, actorId: id.optional(), target: title, targetId: id.optional(), email: z.string().email(),
+  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Deactivated", "Reactivated", "Removed", "Work reassigned"]),
+  detail: z.string(),
+});
+export type AccessEvent = z.infer<typeof accessEvent>;
+export const accessQuery = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("history"), before: z.string().regex(/^[1-9][0-9]{0,17}$/).optional() }),
+  z.strictObject({ type: z.literal("preview"), employeeId: id }),
+]);
+export type AccessQuery = z.infer<typeof accessQuery>;
+export const transferCounts = z.strictObject({
+  tasks: z.number().int().nonnegative(), projects: z.number().int().nonnegative(), listings: z.number().int().nonnegative(),
+});
+export type TransferCounts = z.infer<typeof transferCounts>;
+const accessTarget = { employeeId: id, revision: z.number().int().nonnegative() };
+const handoff = { toId: id.optional(), expected: transferCounts.optional() };
 export const projectInputSchema = z.object({
   name: title, description: z.string(), ownerId: id, memberIds: z.array(id),
   targetDate: date, color: z.string(), status: z.enum(statuses).optional(), priority: z.enum(priorities).optional(),
@@ -143,6 +162,7 @@ export function defaultBoards() {
   return { tasks: defaultBoard("tasks"), projects: defaultBoard("projects") };
 }
 export const workspaceSchema = z.object({
+  accessHistory: z.array(accessEvent).optional(),
   invitations: z.array(invitationSchema).default([]),
   mistakes: z.array(mistakeSchema).default([]),
   boards: z.object({ tasks: boardSchema, projects: boardSchema }).default(defaultBoards),
@@ -182,7 +202,12 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 const demoIdentity = { demoActorId: id.optional() };
 const updateTarget = { board: boardName, rowId: boardKey, ...demoIdentity };
 export const commandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("setMemberTeam"), employeeId: id, team: memberTeam }).strict(),
+  z.strictObject({ type: z.literal("deactivateMember"), ...accessTarget, ...handoff }),
+  z.strictObject({ type: z.literal("removeMember"), ...accessTarget, ...handoff }),
+  z.strictObject({ type: z.literal("reactivateMember"), ...accessTarget }),
+  z.strictObject({ type: z.literal("reassignWork"), ...accessTarget, toId: id, expected: transferCounts }),
+  z.strictObject({ type: z.literal("setMemberRole"), ...accessTarget, role: z.enum(["Manager", "Employee"]) }),
+  z.object({ type: z.literal("setMemberTeam"), employeeId: id, team: memberTeam, revision: accessTarget.revision.optional() }).strict(),
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
   z.object({ type: z.literal("acceptInvitation"), invitationId: id }).strict(),

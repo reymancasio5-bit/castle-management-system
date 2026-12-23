@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CastleError, commandSchema } from "../domain";
 import { failure, headers, mutationBody } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
-import { authenticate, sessionSeconds, sessionViewer } from "./auth";
+import { authenticate, invalidateMemberSessions, sessionSeconds, sessionViewer } from "./auth";
+import { checkListingCount, hasWorkAction } from "../member-access";
+import { countOpenListings, transferListings } from "./access-listings";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { downloadFile, removeUnlinkedFiles, uploadFiles, validateFileCommand } from "./files";
 
@@ -46,7 +48,18 @@ export async function postgresWorkspace(request: NextRequest) {
       if (!command) return scopedWorkspace(state, viewerId);
       const next = applyWorkspaceCommand(state, viewerId, command);
       validateFileCommand(state, command);
+      if (hasWorkAction(command)) {
+        checkListingCount(command, await countOpenListings(db, command.employeeId));
+        if (command.toId) {
+          const member = (id: string) => state.employees.find(p => p.id === id)!;
+          const moved = await transferListings(db, member(command.employeeId), member(command.toId), member(viewerId));
+          checkListingCount(command, moved);
+        }
+      }
       const saved = await saveWorkspace(db, state, next, command);
+      if (command.type === "deactivateMember" || command.type === "removeMember") {
+        await invalidateMemberSessions(db, command.employeeId);
+      }
       if (command.type === "setBoardCell" || command.type === "setBoardColumns" ||
           command.type === "deleteTasks" || command.type === "deleteProjects") {
         await removeUnlinkedFiles(db, state, saved);

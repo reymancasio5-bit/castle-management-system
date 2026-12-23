@@ -1,5 +1,6 @@
 import type { Task, Project, Employee } from "@/lib/domain";
 import { taskAccess } from "@/lib/task-access";
+import { localDay } from "@/lib/local-day";
 
 export const taskStatuses = ["To Do", "In Progress", "Blocked", "In Review", "Done"] as const;
 export const taskPriorities = ["High", "Medium", "Low"] as const;
@@ -9,9 +10,7 @@ export const emptyFilters = { search: "", assignee: "", project: "", priority: "
 export type Filters = typeof emptyFilters;
 type Role = Employee["role"];
 
-export function localDay(date = new Date()) {
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-}
+export { localDay };
 
 export function formatDay(day: string) {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(day.slice(0, 10) + "T12:00:00"));

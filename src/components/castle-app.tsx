@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Castle, Check, RefreshCw, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
+import { isActiveMember } from "@/lib/teams";
 import { CastleError, type BoardName, type Command, type Role } from "@/lib/domain";
 import { AuthScreen } from "./auth";
 import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
@@ -88,13 +89,17 @@ function WorkspaceApp() {
   const notify=useCallback((message:string)=>{setToast(message);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),4800);},[setToast]);
   const mutation=useMutation({
     mutationFn:(command:Command)=>castleApi.execute(command),scope:{id:"castle-writes"},
-    onSuccess:async result=>{
+    onSuccess:async (result,command)=>{
       // A slower background read must not overwrite a successful write.
       await client.cancelQueries({queryKey:["workspace"],exact:true});
       client.setQueryData(["workspace"],result);
+      if ("employeeId" in command || command.type === "inviteUser" || command.type === "revokeInvitation") {
+        void client.invalidateQueries({queryKey:["access"]});
+        client.removeQueries({queryKey:["onboarding"],type:"inactive"});
+      }
     },
     onError:(error:Error, command)=>{
-      if(command.type==="deleteProjects" && error instanceof CastleError && [403,404,409].includes(error.status)){
+      if((command.type==="deleteProjects" || "employeeId" in command) && error instanceof CastleError && [403,404,409].includes(error.status)){
         void client.invalidateQueries({queryKey:["workspace"]});
       }
       notify(error.message);
@@ -142,7 +147,7 @@ function WorkspaceApp() {
   const navigate=(target:Screen)=>{setSelection(undefined);window.location.hash=`castle/${target}`;};
   const setRole=async(role:Role)=>{
     if(!demoRoleSwitch)return;
-    const target=workspace.employees.find(e=>e.role===role);
+    const target=workspace.employees.find(e=>e.role===role && isActiveMember(e));
     if(!target)return;
     castleApi.setDemoActor(target.id);
     setSelection(undefined);
@@ -175,7 +180,7 @@ function WorkspaceApp() {
     <main className="main-content" id="main-content" tabIndex={-1} key={screen}>
       <Display key={employee.id} section={section}/>
     </main>
-    {screen!=="assistant" && screen!=="work" && screen!=="projects" && screen!=="onboarding" && screen!=="messages" && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
+    {!["assistant","work","projects","onboarding","messages","access"].includes(screen) && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {localAuth && screen!=="messages" && <MessengerDock/>}
     {panel && <UpdatesDrawer key={linked ? hash : panel.board+panel.rowId} {...panel} onClose={closeUpdates}/>}
     <div className="toast-area" role="status" aria-live="polite">{toast && <div className="castle-toast"><Check size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={15}/></button></div>}</div>

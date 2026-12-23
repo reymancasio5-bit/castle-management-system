@@ -6,6 +6,7 @@ import {
   Maximize2, MessageCircleHeart, MessagesSquare, Minimize2, Plus, X,
 } from "lucide-react";
 import { hasMention, type BoardName } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { Drawer, Empty } from "./elements";
 import { useWorkMutation } from "./mutations";
@@ -120,7 +121,7 @@ export function Updates({feed, drawer}: {feed:Feed; drawer?:PanelProps}) {
     setTab("Updates");
     setTaskSection(undefined);
     setFilter("Updates","All");
-    const prefix = feedback && feed.owner && feed.owner.id!==employee.id ? "@"+feed.owner.name+" " : "";
+    const prefix = feedback && feed.owner && isActiveMember(feed.owner) && feed.owner.id!==employee.id ? "@"+feed.owner.name+" " : "";
     composer.current?.focus(feedback ? prefix+"Feedback: " : undefined);
   }
   function switchTab(name:Tab, section?:TaskSection) {

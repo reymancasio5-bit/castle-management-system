@@ -1,4 +1,5 @@
 import type { Employee, Role, Task, TaskInput, Workspace } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { noProjectLabel } from "../work/work-logic";
 import { dayOffset, isOverdue, nextFriday, plural, prettyDate, visibleWork } from "./metrics";
 
@@ -9,7 +10,7 @@ export function simulateReply(prompt: string, workspace: Workspace, employee: Em
   const { tasks, projects } = visibleWork(workspace, employee, role);
   const query = prompt.trim().toLowerCase();
   if (query.includes("assign") && query.includes("supplier") && query.includes("joey") && query.includes("friday")) {
-    const assignee = workspace.employees.find(person => person.name.split(/\s+/)[0].toLowerCase() === "joey");
+    const assignee = workspace.employees.find(person => isActiveMember(person) && person.name.split(/\s+/)[0].toLowerCase() === "joey");
     if (!assignee) return {text:"I couldn’t find an employee named Joey in this workspace."};
     if (role === "Employee" && assignee.id !== employee.id) return {text:"Employee accounts can create assignments for themselves. Ask a manager to assign this review to Joey."};
     const project = projects.find(item => item.memberIds.includes(assignee.id) || item.ownerId === assignee.id);

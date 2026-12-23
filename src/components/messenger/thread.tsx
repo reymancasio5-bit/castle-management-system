@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, Bell, BellOff, Info, Phone, Pin, PinOff, Search, Video, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bell, BellOff, Info, LockKeyhole, Phone, Pin, PinOff, Search, Video, X } from "lucide-react";
 import type { ChatMessage, Conversation } from "@/lib/messenger";
 import { useCastle } from "../castle-context";
 import { Bubble } from "./bubble";
@@ -130,7 +130,7 @@ function Timeline({ chat, search, onReply, onEdit }: {
         {history.isError && <p className={s.note}>Couldn’t load message history. <button onClick={() => void refetch()}>Try again</button></p>}
         {!pages && !history.isError && <p className={s.note}>Loading messages…</p>}
         {pages && !items.length && (search ? <p className={s.note}>No messages match your search.</p> :
-          <div className={s.beginning}><Avatar contact={other} large/><h3>{name}</h3>
+          <div className={s.beginning}><Avatar contact={other} large unavailable={!!chat.unavailableName}/><h3>{name}</h3>
             <p>{chat.name ? chat.memberIds.length + " members" : other?.team}</p>
             <small>{chat.name ? "Only members of this group can see these messages." : "Only the two of you can see this conversation."}</small>
           </div>)}
@@ -141,7 +141,8 @@ function Timeline({ chat, search, onReply, onEdit }: {
           return <Fragment key={item.id}>
             {newDay && <div className={s.day}>{day(item.createdAt)}</div>}
             <Bubble message={item} own={item.senderId === viewerId} grouped={grouped} groupChat={!!chat.name}
-              contacts={contacts} viewerId={viewerId} seenBy={item.id === lastOwn?.id && !search ? readers : []}
+              contacts={contacts} viewerId={viewerId} unavailableName={chat.unavailableName}
+              seenBy={item.id === lastOwn?.id && !search ? readers : []}
               onReply={() => onReply(item)} onEdit={() => onEdit(item)}
               onDelete={() => change(item.id)} onReact={emoji => change(item.id, emoji)}/>
           </Fragment>;
@@ -167,7 +168,8 @@ export function Thread({ chat }: { chat: Conversation }) {
   const other = peer(chat, contacts, viewerId);
   const name = chatName(chat, contacts, viewerId);
   const typing = typingText(chat, contacts);
-  const status = chat.name ? chat.memberIds.length + " members" : isOnline(other) ? "Active now" :
+  const readOnly = !!chat.unavailableName;
+  const status = readOnly ? "Read-only" : chat.name ? chat.memberIds.length + " members" : isOnline(other) ? "Active now" :
     other?.lastActive ? "Last active " + shortTime(other.lastActive) : other?.team;
   function closePanel() { setPanel(null); setSearch(""); setTerm(""); }
   function cancel() { setEdit(undefined); setReply(undefined); }
@@ -199,13 +201,13 @@ export function Thread({ chat }: { chat: Conversation }) {
     <header className={s.chatHead}>
       <button className={s.back} onClick={() => open()} aria-label="Back to messages"><ArrowLeft size={19}/></button>
       <button className={s.identity} onClick={() => { closePanel(); if (panel !== "info") setPanel("info"); }}>
-        <Avatar contact={other}/><span className={s.label}><strong>{name}</strong>
+        <Avatar contact={other} unavailable={readOnly}/><span className={s.label}><strong>{name}</strong>
           <small data-typing={!!typing}>{error ? "Reconnecting…" : typing || status}</small>
         </span>
       </button>
       {!chat.name && <>
-        <button className={s.call} title="Voice call" aria-label="Voice call" disabled={busy} onClick={() => startCall(chat.id, false)}><Phone size={18}/></button>
-        <button className={s.call} title="Video call" aria-label="Video call" disabled={busy} onClick={() => startCall(chat.id, true)}><Video size={20}/></button>
+        <button className={s.call} title="Voice call" aria-label="Voice call" disabled={busy || readOnly} onClick={() => startCall(chat.id, false)}><Phone size={18}/></button>
+        <button className={s.call} title="Video call" aria-label="Video call" disabled={busy || readOnly} onClick={() => startCall(chat.id, true)}><Video size={20}/></button>
       </>}
       <button className={s.tool} title="Find messages" aria-label="Find messages" aria-expanded={panel === "search"}
         onClick={() => { closePanel(); if (panel !== "search") setPanel("search"); }}><Search size={18}/></button>
@@ -220,12 +222,14 @@ export function Thread({ chat }: { chat: Conversation }) {
     </form>}
     <Timeline chat={chat} key={term} search={term}
       onEdit={item => { cancel(); setEdit(item); }} onReply={item => { cancel(); setReply(item); }}/>
-    <Composer viewerId={viewerId} conversationId={chat.id} contacts={contacts} reply={reply} edit={edit}
+    {readOnly ? <p className={s.readOnly} role="status"><LockKeyhole size={17}/>
+      This member is unavailable. You can still read and search past messages.
+    </p> : <Composer viewerId={viewerId} conversationId={chat.id} contacts={contacts} reply={reply} edit={edit}
       onCancel={cancel} onSend={send} onTyping={() => {
         if (Date.now() - lastTyping.current < 2500) return;
         lastTyping.current = Date.now();
         void chatRequest({ type: "typing", conversationId: chat.id }).catch(() => {});
-      }}/>
+      }}/>}
     {panel === "info" && <Details chat={chat} close={closePanel}/>}
   </section>;
 }

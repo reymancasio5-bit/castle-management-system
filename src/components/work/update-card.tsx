@@ -5,6 +5,7 @@ import {
   Copy, Download, Ellipsis, Eye, FileText, Link2, Mail, MessageSquarePlus, Reply, ThumbsUp,
 } from "lucide-react";
 import type { Attachment, Employee } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useUpdateFiles } from "@/lib/update-files";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "./mutations";
@@ -97,7 +98,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
         <div className={s.who}><strong>{author?.name ?? "Former member"}</strong><Timestamp value={update.createdAt}/></div>
         <div className={s.shortcuts}>
           <button className={s.icon} title="Reply to author" aria-label="Reply to author"
-            onClick={()=>reply.current?.focus(author ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
+            onClick={()=>reply.current?.focus(author && isActiveMember(author) ? "@"+author.name+" " : undefined)}><MessageSquarePlus/></button>
           <button className={s.icon} title="Copy update link" aria-label="Copy update link" onClick={()=>copy(updateLink(feed,update.id))}><Link2/></button>
           <Options label="Update actions">
             <button onClick={()=>copy(update.body)}><Copy/>Copy text</button>

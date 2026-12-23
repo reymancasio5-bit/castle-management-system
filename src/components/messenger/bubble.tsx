@@ -11,6 +11,7 @@ import styles from "./bubble.module.css";
 interface Props {
   message: ChatMessage; contacts: ChatContact[]; viewerId: string;
   own: boolean; grouped: boolean; groupChat: boolean; seenBy: string[];
+  unavailableName?: string | null;
   onReply: () => void; onEdit: () => void;
   onDelete: () => Promise<void>; onReact: (emoji: string) => Promise<void>;
 }
@@ -61,12 +62,12 @@ function DeleteMessage({ onDelete }: Pick<Props, "onDelete">) {
   </>;
 }
 
-export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, seenBy, onReply, onEdit, onDelete, onReact }: Props) {
+export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, seenBy, unavailableName, onReply, onEdit, onDelete, onReact }: Props) {
   const [reacting, setReacting] = useState(false);
   const [error, setError] = useState("");
   const { senderId, body, reply, deleted, files, reactions } = message;
   const sender = contacts.find(person => person.id === senderId);
-  const name = (id: string) => id === viewerId ? "You" : contacts.find(person => person.id === id)?.name ?? "Castle member";
+  const name = (id: string) => id === viewerId ? "You" : contacts.find(person => person.id === id)?.name ?? unavailableName ?? "Unavailable member";
   const date = new Date(message.createdAt);
   const seen = seenBy.length > 0;
   const receipt = seen ? "Seen by " + seenBy.map(name).join(", ") : "Sent";
@@ -83,7 +84,7 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
     <div className={styles.row}>
       {!own && <span aria-hidden="true" className={styles.avatar}
         style={{ background: grouped ? "transparent" : sender?.color }}>
-        {!grouped && (sender?.initials ?? "?")}
+        {!grouped && (sender?.initials ?? unavailableName?.slice(0, 1) ?? "–")}
       </span>}
       <div className={styles.content}>
         {!own && groupChat && !grouped && <strong className={styles.sender}>{name(senderId)}</strong>}
@@ -97,7 +98,7 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
             {body && <p dir="auto">{messageText(body)}</p>}
           </div>
           {!!reactions.length && <div className={styles.reactions} role="group" aria-label="Reactions">
-            {reactions.map(({ emoji, memberIds }) => <button type="button" key={emoji} disabled={reacting}
+            {reactions.map(({ emoji, memberIds }) => <button type="button" key={emoji} disabled={reacting || !!unavailableName}
               aria-label={emoji + " " + memberIds.length} title={memberIds.map(name).join(", ")}
               aria-pressed={memberIds.includes(viewerId)} onClick={() => void react(emoji)}>
               <span>{emoji}</span>{memberIds.length}
@@ -112,7 +113,7 @@ export function Bubble({ message, own, grouped, groupChat, contacts, viewerId, s
           {own && !deleted && <span role="img" className={styles.receipt} title={receipt} aria-label={receipt}>
             {seen ? <><CheckCheck size={15}/>Seen{groupChat && " · " + seenBy.length}</> : <Check size={14}/>}
           </span>}
-          {!deleted && <div className={styles.actions}>
+          {!deleted && !unavailableName && <div className={styles.actions}>
             <EmojiButton reaction onSelect={react} disabled={reacting}/>
             <button type="button" title="Reply" aria-label="Reply" onClick={onReply}><Reply size={16}/></button>
             {own && <>

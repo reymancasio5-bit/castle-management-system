@@ -37,6 +37,12 @@
 .compose:hover { background: #0667cc; color: white; }
 .tool:hover, .preference:hover { background: var(--chat-hover); }
 .call:disabled { opacity: .45; }
+.readOnly {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 16px 18px; border-top: 1px solid var(--line); color: var(--muted);
+  font-size: 13px; line-height: 1.5; background: var(--side);
+}
+.readOnly svg { flex: none; }
 .search, .groupName {
   display: flex; align-items: center; width: 100%; min-width: 0; gap: 9px; height: 40px;
   padding: 0 12px; background: var(--chat-muted); border: 1px solid transparent;

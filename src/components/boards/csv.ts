@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { commandSchema, priorities, statuses, type BoardColumn, type Command, type Workspace } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { accessibleProjects, localDay, noProjectLabel } from "../work/work-logic";
 import type { BoardKind } from "./types";
 import { packList, safeLink } from "./column-values";
@@ -124,7 +125,8 @@ function customValue(column: BoardColumn, text: string, person: (name: string) =
 }
 
 export function prepareImport(kind: BoardKind, rows: string[][], mapping: string[], workspace: Workspace, projectId: string | null) {
-  const viewer = workspace.employees.find(e => e.id === workspace.viewerId);
+  const people = workspace.employees.filter(isActiveMember);
+  const viewer = people.find(e => e.id === workspace.viewerId);
   if (!viewer || viewer.role === "Employee") throw new Error("A manager or administrator can import rows.");
   if (!mapping.includes("name")) throw new Error("Choose the column with the " + kind.slice(0,-1) + " name.");
   const used = mapping.filter(Boolean);
@@ -135,7 +137,7 @@ export function prepareImport(kind: BoardKind, rows: string[][], mapping: string
     const selected = value || projectId;
     return selected ? resolve("Project",selected,projects) : null;
   };
-  const person = (s: string) => resolve("Person",s,workspace.employees);
+  const person = (s: string) => resolve("Person",s,people);
   const custom = importFields(kind,workspace.boards[kind].columns).filter(c => !c.builtin);
   return rows.map((row,index): ImportCommand => {
     try {

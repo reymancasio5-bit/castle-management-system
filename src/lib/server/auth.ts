@@ -20,6 +20,9 @@ const authSchema = z.discriminatedUnion("type", [
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const newToken = () => randomBytes(32).toString("base64url");
 export const sessionSeconds = 7 * 24 * 60 * 60;
+// All queries using this predicate alias the authenticated employee as e.
+export const activeEmployeeSql = "COALESCE(e.data->>'accessStatus', 'active') = 'active'";
+const invalidCredentials = () => new CastleError("Check your email address and password.", "INVALID_CREDENTIALS", 401);
 
 function derive(password: string, salt: string) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -54,7 +57,12 @@ async function limitAttempts(key: string, limit: number) {
 
 export async function sessionViewer(db: PoolClient, session: string) {
   if (session) {
-    const result = await db.query("SELECT employee_id FROM sessions WHERE token_hash = $1 AND expires_at > now()", [digest(session)]);
+    // Workspace writers take the workspace lock first. Other routes only need
+    // the viewer row to stay active for the duration of this transaction.
+    const result = await db.query(`SELECT s.employee_id FROM sessions s
+      JOIN employees e ON e.id = s.employee_id
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND ${activeEmployeeSql}
+      FOR SHARE OF e`, [digest(session)]);
     if (result.rows[0]) return result.rows[0].employee_id as string;
   }
   if (!(await db.query("SELECT 1 FROM accounts LIMIT 1")).rowCount) {
@@ -64,6 +72,21 @@ export async function sessionViewer(db: PoolClient, session: string) {
     throw new CastleError("Create your administrator account.", "SETUP_REQUIRED", 401);
   }
   throw new CastleError("Sign in to open Castle.", "SIGN_IN_REQUIRED", 401);
+}
+
+// Called in the same transaction that changed the employee's access status.
+// Keep past messages, file references and membership for conversation history.
+export async function invalidateMemberSessions(db: PoolClient, employeeId: string) {
+  await db.query(`WITH revoked AS (
+      DELETE FROM sessions WHERE employee_id = $1
+    ), offline AS (
+      DELETE FROM chat_presence WHERE employee_id = $1
+    ), stopped AS (
+      UPDATE chat_members SET typing_until = NULL WHERE employee_id = $1 AND typing_until IS NOT NULL
+    )
+    UPDATE chat_calls SET state = 'ended', expires_at = LEAST(expires_at, now() + interval '30 seconds'),
+      offer = NULL, answer = NULL, caller_ice = '[]', callee_ice = '[]', caller_camera = false, callee_camera = false
+    WHERE (caller_id = $1 OR callee_id = $1) AND state IN ('ringing', 'active')`, [employeeId]);
 }
 
 function initialWorkspace(name: string, email: string): Workspace {
@@ -113,12 +136,13 @@ export async function authenticate(input: unknown, oldSession: string): Promise<
   let employeeId: string;
   let hash: string;
   if (action.type === "login") {
-    const account = await database().query(`SELECT employee_id, password_hash FROM accounts
-      JOIN employees ON employees.id = accounts.employee_id WHERE email = $1`, [action.email]);
+    const account = await database().query(`SELECT a.employee_id, a.password_hash FROM accounts a
+      JOIN employees e ON e.id = a.employee_id WHERE e.email = $1 AND ${activeEmployeeSql}`, [action.email]);
     if (!await verify(action.password, account.rows[0]?.password_hash)) {
-      throw new CastleError("Check your email address and password.", "INVALID_CREDENTIALS", 401);
+      throw invalidCredentials();
     }
     employeeId = account.rows[0].employee_id;
+    hash = account.rows[0].password_hash;
   } else {
     if (action.type === "setup") {
       const code = process.env.CASTLE_SETUP_CODE;
@@ -132,8 +156,13 @@ export async function authenticate(input: unknown, oldSession: string): Promise<
   // Derive password hashes before locking. Redeem tokens, add members and
   // issue the session atomically, rechecking all conditions under the lock.
   return transaction(async db => {
-    if (action.type !== "login") {
-      await lockWorkspace(db);
+    await lockWorkspace(db);
+    if (action.type === "login") {
+      const checked = await db.query(`SELECT 1 FROM accounts a JOIN employees e ON e.id = a.employee_id
+        WHERE a.employee_id = $1 AND e.email = $2 AND a.password_hash = $3 AND ${activeEmployeeSql}
+        FOR SHARE OF e, a`, [employeeId, action.email, hash]);
+      if (!checked.rowCount) throw invalidCredentials();
+    } else {
       if (action.type === "setup") {
         if ((await db.query("SELECT 1 FROM accounts LIMIT 1")).rowCount) {
           throw new CastleError("Castle already has an administrator.", "ALREADY_CONFIGURED", 409);

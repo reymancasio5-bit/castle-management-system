@@ -5,6 +5,7 @@ import { requestJson } from "@/lib/api";
 import { CastleError } from "@/lib/domain";
 
 const statusSchema = z.object({
+  accessRevision: z.number().int().optional(),
   viewerId: z.string(), unread: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(), latestId: z.string().nullable(),
 });
@@ -35,7 +36,7 @@ export function useNotificationSync(enabled: boolean, open: boolean, current: St
       }
       // Never apply an older response over a newer workspace or a pending write.
       if (!signal.aborted && !client.isMutating() && before === client.getQueryData(["workspace"]) &&
-          (next.viewerId !== current.viewerId || next.total !== current.total ||
+          (next.viewerId !== current.viewerId || next.accessRevision !== current.accessRevision || next.total !== current.total ||
            next.unread !== current.unread || next.latestId !== current.latestId)) {
         await refresh();
       }

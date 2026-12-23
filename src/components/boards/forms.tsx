@@ -4,7 +4,9 @@ import { useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faTrash } from "@fortawesome/free-solid-svg-icons";
 import { priorities,statuses,type BoardColumn,type BoardRule,type Project,type ProjectInput,type TaskInput } from "@/lib/domain";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
+import { MemberOptions } from "../work/member-options";
 import { localDay } from "../work/work-logic";
 import { useWorkMutation } from "../work/mutations";
 import { TaskForm } from "../work/task-form";
@@ -16,7 +18,7 @@ type Close = {onClose:()=>void};
 export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind;defaults:Record<string,string>;project?:Project}) {
   const {workspace,employee,role}=useCastle();
   const {run,pending,error}=useWorkMutation();
-  const ownerId=defaults.person || employee.id;
+  const ownerId=workspace.employees.find(p=>p.id===defaults.person && isActiveMember(p))?.id ?? employee.id;
   const [members,setMembers]=useState(project?.memberIds??[ownerId]);
   const [owner,setOwner]=useState(project?.ownerId??ownerId);
   const groupId=defaults.manual || undefined;
@@ -38,15 +40,17 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
       <label>Project name<input autoFocus name="name" required maxLength={180} defaultValue={project?.name}/></label>
       <label>Description<textarea rows={2} name="description" defaultValue={project?.description}/></label>
       <div className="bd-filter-grid">
-        <label>Project owner<select value={owner} onChange={e=>setOwner(e.target.value)}>{workspace.employees.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
+        <label>Project owner<select value={owner} onChange={e=>setOwner(e.target.value)}>
+          <MemberOptions people={workspace.employees} currentId={project?.ownerId}/>
+        </select></label>
         <label>Target date<input name="targetDate" type="date" required defaultValue={project?.targetDate||defaults.date||localDay()}/></label>
         <label>Status<select name="status" defaultValue={project?.status||shared.status}>{statuses.map(s=><option key={s}>{s}</option>)}</select></label>
         <label>Priority<select name="priority" defaultValue={project?.priority||shared.priority}>{priorities.map(p=><option key={p}>{p}</option>)}</select></label>
       </div>
       <label>Color<input name="color" type="color" defaultValue={project?.color||"#8d68f5"}/></label>
-      <fieldset><legend>Members</legend><div className="bd-filter-grid">{workspace.employees.map(p=><label key={p.id} className="bd-check">
+      <fieldset><legend>Members</legend><div className="bd-filter-grid">{workspace.employees.filter(p=>isActiveMember(p)||members.includes(p.id)).map(p=><label key={p.id} className="bd-check">
         <input type="checkbox" checked={members.includes(p.id)||p.id===owner} disabled={p.id===owner}
-          onChange={e=>setMembers(e.target.checked?[...members,p.id]:members.filter(id=>id!==p.id))}/>{p.name}
+          onChange={e=>setMembers(e.target.checked?[...members,p.id]:members.filter(id=>id!==p.id))}/>{p.name}{!isActiveMember(p) && " (inactive)"}
       </label>)}</div></fieldset>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" onClick={onClose}>Cancel</button><button disabled={pending} className="bd-primary">{project?"Save changes":"Create project"}</button></footer>
@@ -103,7 +107,7 @@ export function Rules({kind,onClose}:Close & {kind:BoardKind}) {
             }}><option value="priority">Set priority</option><option value="date">Set deadline</option><option value="person">Assign to</option></select></label>
             {rule.field==="date"?<label>Days from now<input type="number" required min={0} max={365} value={rule.value} onChange={e=>update({value:e.target.value})}/></label>:
               <label>Value<select value={rule.value} onChange={e=>update({value:e.target.value})}>
-                {rule.field==="person"?workspace.employees.map(p=><option key={p.id} value={p.id}>{p.name}</option>):priorities.map(p=><option key={p}>{p}</option>)}
+                {rule.field==="person"?<MemberOptions people={workspace.employees} currentId={rule.value}/>:priorities.map(p=><option key={p}>{p}</option>)}
               </select></label>}
           </div>
         </fieldset>;

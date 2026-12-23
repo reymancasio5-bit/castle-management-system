@@ -8,6 +8,7 @@ import {
   faPlus, faTableColumns, faThumbtack, faThumbtackSlash, faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 import { columnTypes } from "@/lib/column-kinds";
+import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "../work/mutations";
 import { noProjectLabel } from "../work/work-logic";
@@ -87,6 +88,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
   const manual=groupBy==="manual";
   const item=kind==="tasks"?"task":"project";
   const editableGroup=["status","priority","date","person","project"].includes(groupBy);
+  const canAssignGroup=(key:string)=>groupBy!=="person" || !key || workspace.employees.some(p=>p.id===key && isActiveMember(p));
   const groupRows=new Map<string,BoardRow[]>();
   const groupKey=(row:BoardRow)=>manual?board.membership[row.id]||"":groupBy==="none"?"":editableGroup?row.values[groupBy]:display(row,groupBy);
   if(manual)board.groups.forEach(g=>groupRows.set(g.id,[]));
@@ -139,6 +141,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
     const row=rows.find(r=>r.id===id);
     if(!row || beforeId===id)return;
     if(!manual && groupKey(row)!==key){
+      if(!canAssignGroup(key))return notify("Choose an active member to reassign work.");
       if(editableGroup)void edit(id,groupBy,key);
       else notify("Use Board groups to move items between these groups.");
       return;
@@ -203,7 +206,7 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
         const color=group?.color||(field && ["priority","label","status"].includes(field.type)?labelColor(field,title):accents[groupIndex%accents.length]);
         const collapsedKey=groupBy+"-"+key;
         const checked=items.length>0&&items.every(r=>selectedIds.has(r.id));
-        const allowAdd=canCreate && (manual || groupBy==="none" || editableGroup || (kind==="tasks" && emptyBoard)) &&
+        const allowAdd=canCreate && canAssignGroup(key) && (manual || groupBy==="none" || editableGroup || (kind==="tasks" && emptyBoard)) &&
           !(role==="Employee" && groupBy==="status" && ["Done","In Review"].includes(key));
         const defaults=groupBy==="none"?{}:{[groupBy]:groupBy==="project" && !key?noProjectFilter:key};
         return <section className="bd-group" key={collapsedKey} style={{"--group":color,width:totalWidth} as CSSProperties}>

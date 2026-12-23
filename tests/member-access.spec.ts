@@ -1,0 +1,81 @@
+import { expect, test } from "@playwright/test";
+
+test("admin changes role, pauses access, restores and transfers work before permanent removal", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/#castle/access");
+  const manage = page.getByRole("button", { name: "Manage Joey", exact: true });
+  const row = page.getByRole("listitem").filter({ has: manage });
+  const dialog = page.getByRole("dialog");
+  const choose = async (label: string) => {
+    await manage.click();
+    await dialog.getByRole("button", { name: new RegExp("^" + label) }).click();
+    await expect(dialog.getByRole("heading", { name: label })).toBeVisible();
+    return dialog.getByRole("button", { name: label, exact: true });
+  };
+  await expect(manage).toBeVisible();
+  await expect(page.getByText("Protected", {exact: true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("access-desktop.png"), animations:"disabled"});
+  await (await choose("Change role")).click();
+  await expect(row).toContainText("Manager");
+  const pause = await choose("Deactivate user");
+  await expect(dialog.getByLabel("Reassign open work to")).toHaveValue("");
+  await pause.click();
+  await expect(manage).toHaveCount(0);
+  await page.getByRole("link", { name: "Deactivated users" }).click();
+  await (await choose("Reactivate user")).click();
+  await expect(manage).toHaveCount(0);
+  await page.getByRole("link", { name: "Active users", exact: true }).click();
+  await manage.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const remove = await choose("Remove user");
+  await expect(remove).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await expect(remove).toBeDisabled();
+  await dialog.getByLabel("Reassign open work to").selectOption("e1");
+  await expect(remove).toBeEnabled();
+  await page.screenshot({path:info.outputPath("access-confirm.png"), animations:"disabled"});
+  await remove.click();
+  await expect(manage).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("link", { name: "Access history" }).click();
+  const history = page.getByRole("region", { name: "Access changes" });
+  await expect(history).toContainText("Removed");
+  await expect(history).toContainText("Work reassigned");
+  await expect(history).toContainText("1 task · 0 projects · 0 listings");
+  await expect(history).toContainText("Reactivated");
+  await expect(history).toContainText("Deactivated");
+  await expect(history).toContainText("Role changed");
+  await page.getByRole("link", { name: "Deactivated users" }).click();
+  await expect(manage).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("narrow layouts, listing recipients and access history", async ({ page }, info) => {
+  await page.goto("/#castle/access");
+  const manage = page.getByRole("button", { name: "Manage Echo" });
+  await expect(manage).toBeVisible();
+  for (const width of [1280, 1150, 1050, 960, 750, 600, 320, 390]) {
+    await page.setViewportSize({width, height:840});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.screenshot({path:info.outputPath("access-mobile.png"), animations:"disabled"});
+  await manage.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", {name:/^Reassign work/}).click();
+  const to = dialog.getByLabel("Reassign open work to");
+  await expect(to.locator("option")).toHaveCount(3);
+  await expect(to).not.toContainText("Joey");
+  await expect(to).toContainText("Julia");
+  await to.selectOption("e7");
+  await page.screenshot({path:info.outputPath("access-transfer.png"), animations:"disabled"});
+  await dialog.getByRole("button", {name:"Reassign work",exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("link", { name:"Access history" }).click();
+  await expect(page.getByRole("region", {name:"Access changes"})).toContainText("Julia");
+  await page.evaluate(() => localStorage.setItem("castle-dark", "true"));
+  await page.reload();
+  await expect(page.getByRole("region", {name:"Access changes"})).toContainText("Work reassigned");
+  await page.screenshot({path:info.outputPath("access-dark.png"), animations:"disabled"});
+});

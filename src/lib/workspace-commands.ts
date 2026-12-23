@@ -6,7 +6,8 @@ import {
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeColumnType } from "./change-column-type";
 import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
-import { defaultMemberTeam } from "./teams";
+import { defaultMemberTeam, isActiveMember } from "./teams";
+import { checkNewAssignments, recordAccess, updateMember } from "./member-access";
 import { standaloneTaskAccess, taskAccess } from "./task-access";
 
 function required<T>(value: T | undefined, label: string): T {
@@ -58,6 +59,7 @@ export function acceptVerifiedInvitation(previous: Workspace, invitationId: stri
   }
   state.employees.push(person);
   invite.status = "Accepted";
+  recordAccess(state, person, person, "Accepted", person.role + " · " + person.team);
   setViewer(state, person);
   return state;
 }
@@ -71,6 +73,8 @@ export function applyChange(
 ): Workspace {
   const state = structuredClone(previous);
   const actor = required(state.employees.find(e => e.id === actorId), "Workspace member");
+  if (!isActiveMember(actor)) throw new CastleError("This account is inactive.", "FORBIDDEN", 403);
+  const inactive = new Set(state.employees.filter(p => !isActiveMember(p)).map(p => p.id));
   function permit(condition: boolean) {
     if (!condition) throw new CastleError(
       mode === "demo" ? "Your current demo role cannot make this change." : "You don’t have permission to make this change.",
@@ -120,11 +124,13 @@ export function applyChange(
     }
   };
   const notify = (recipientId: string, kind: Notification["kind"], title: string, body: string, projectId?: string | null, taskId?: string) => {
+    if (inactive.has(recipientId)) return;
     state.notifications.unshift({ id: uid(), recipientId, kind, title, body, projectId: projectId ?? undefined, taskId, read: false, createdAt: now });
   };
   const mentions = (body: string, subject: string, project: Project | undefined, task?: Task) => {
     if (!body.includes("@")) return;
     for (const employee of state.employees) {
+      if (!isActiveMember(employee)) continue;
       if (task && employee.role === "Employee" && task.assigneeId !== employee.id) continue;
       const canRead = project ? projectAccess(employee, project) : task && standaloneTaskAccess(task, employee.role, employee.id);
       if (employee.id !== actor.id && canRead && hasMention(body, employee)) {
@@ -171,15 +177,15 @@ export function applyChange(
   const runRules = (row: Project | Task) => {
     const isTask = "assigneeId" in row;
     const project = isTask && row.projectId !== null ? projectFor(row.projectId) : undefined;
-    const changes = applyStatusRules(isTask ? state.boards.tasks : state.boards.projects, actor, now, row, project);
+    const board = isTask ? state.boards.tasks : state.boards.projects;
+    const rules = board.rules.filter(r => r.field !== "person" || !inactive.has(r.value));
+    const changes = applyStatusRules({ ...board, rules }, actor, now, row, project);
     if (changes.length) log(`Automation updated ${changes.join(", ")} on “${isTask ? row.title : row.name}”.`,
       isTask ? row.projectId : row.id, isTask ? row : undefined);
   };
 
-  if (command.type === "setMemberTeam") {
-    permit(actor.role === "Administrator");
-    const member = required(state.employees.find(person => person.id === command.employeeId), "Workspace member");
-    member.team = command.team;
+  if ("employeeId" in command) {
+    updateMember(state, actor, command, now);
   } else if (command.type === "inviteUser") {
     permit(actor.role === "Administrator");
     const input = command.input;
@@ -190,9 +196,12 @@ export function applyChange(
     }
     const team = input.team ?? defaultMemberTeam(state.settings.teamName);
     state.invitations.unshift({ ...input, team, id: uid(), createdAt: now, status: "Pending" });
+    recordAccess(state, actor, input, "Invited", input.role + " · " + team, now);
   } else if (command.type === "revokeInvitation") {
     permit(actor.role === "Administrator");
-    pendingInvitation(state, command.invitationId).status = "Revoked";
+    const invitation = pendingInvitation(state, command.invitationId);
+    invitation.status = "Revoked";
+    recordAccess(state, actor, { name: invitation.name, email: invitation.email }, "Revoked", "Invitation revoked", now);
   } else if (command.type === "createProject" || command.type === "updateProject") {
     permit(actor.role !== "Employee");
     let project: Project;
@@ -263,7 +272,7 @@ export function applyChange(
     } else if (command.type === "setBoardRules") {
       permit(actor.role !== "Employee");
       for (const rule of command.rules) {
-        if (rule.field === "person") required(state.employees.find(e => e.id === rule.value), "Employee");
+        if (rule.field === "person") required(state.employees.find(e => e.id === rule.value && isActiveMember(e)), "Employee");
       }
       board.rules = command.rules;
     } else {
@@ -286,6 +295,32 @@ export function applyChange(
         for (const id of command.ids) {
           const { task, project, row, name: sourceName } = rowFor(id);
           if (command.type === "archiveRows") {
+            if (row.archived && !command.archived && inactive.size) {
+              // Removed members can't receive work again. The manager restoring an
+              // unfinished item assumes any vacant responsibility until reassigned.
+              const removed = new Set(state.employees.filter(p => p.accessStatus === "removed").map(p => p.id));
+              const takeOver = (item: Task) => {
+                if (item.status === "Done") return;
+                if (removed.has(item.assigneeId)) {
+                  item.assigneeId = actor.id;
+                  if (project && !project.memberIds.includes(actor.id)) project.memberIds.push(actor.id);
+                  log("Took over assignment from a removed member.", item.projectId, item);
+                }
+                if (item.standaloneOwnerId && removed.has(item.standaloneOwnerId)) {
+                  item.standaloneOwnerId = actor.id;
+                  log("Took over review from a removed member.", item.projectId, item);
+                }
+              };
+              if (task) takeOver(task);
+              else if (project) {
+                if (project.status !== "Done" && removed.has(project.ownerId)) {
+                  project.ownerId = actor.id;
+                  if (!project.memberIds.includes(actor.id)) project.memberIds.push(actor.id);
+                  log("Took over project ownership from a removed member.", project.id);
+                }
+                for (const item of state.tasks) if (item.projectId === project.id && !item.archived) takeOver(item);
+              }
+            }
             row.archived = command.archived;
             log(`${command.archived ? "Archived" : "Restored"} “${sourceName}”.`, project?.id, task);
           } else {
@@ -409,7 +444,7 @@ export function applyChange(
         if (command.attachment) task.attachments.push(file(command.attachment));
         task.status = "In Review";
         log(`Submitted “${task.title}” for review.`, task.projectId, task);
-        const reviewers = state.employees.filter(e => e.role !== "Employee" &&
+        const reviewers = state.employees.filter(e => isActiveMember(e) && e.role !== "Employee" &&
           (project ? projectAccess(e, project) : standaloneTaskAccess(task, e.role, e.id)));
         const ownerId = project?.ownerId ?? task.standaloneOwnerId;
         const reviewer = reviewers.find(e => e.id === ownerId) ?? reviewers.find(e => e.role === "Manager") ?? reviewers[0];
@@ -479,6 +514,7 @@ export function applyChange(
     permit(projectAccess(actor, project));
     postProjectComment(project, command.body, command.attachment ? [file(command.attachment)] : [], thread);
   }
+  if (inactive.size && !("employeeId" in command)) checkNewAssignments(previous, state, inactive);
   setViewer(state, actor);
   return state;
 }

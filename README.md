@@ -33,7 +33,8 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Projects | Create projects, assign owners, edit members and dates, and expand a row to work with its tasks. |
 | Listing onboarding | Record new properties, assign follow-ups and move listings through the launch pipeline. |
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
-| Team | Open a profile to inspect assigned work, estimated effort and overdue tasks. |
+| Team | Find active teammates and open a profile to inspect assigned work, estimated effort and overdue tasks. |
+| User access | Administrators can invite people, manage roles and teams, transfer open work and review access history. |
 | Messages | Chat with registered members, exchange photos and files, and make one-to-one voice and video calls. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
 | Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
@@ -47,6 +48,16 @@ The bell replaces the Inbox page and keeps your current screen in place. In Post
 
 Select your initials in the top-right corner to open the profile menu. Choose **My profile** to see your details and work, or [Settings](http://127.0.0.1:3000/#castle/settings) to edit your profile and preferences. The profile menu and Settings header both let you switch between Light and Dark or sign out. Your theme is saved in this browser and syncs across tabs. In demo workspaces, the role selector is also in the profile menu.
 
+## Manage user access
+
+As an administrator, open **User access → Active users** to change a member’s team or switch them between Employee and Manager. Castle checks the new permissions on the next request and refreshes the member’s workspace during notification sync. Administrator accounts are protected from role changes, deactivation and removal.
+
+- **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose an administrator or a member of **Listing Onboarding Team**.
+- **Deactivate** to end current sessions and block sign-in. You can transfer open work now or later. Under **Deactivated users**, choose **Reactivate** to let the member sign in again.
+- **Remove** permanently closes the account. Transfer any open work before or during removal. Past assignments, discussions and group chats remain available to authorized members. Castle keeps the email address reserved after deactivation or removal.
+
+Check **Pending invitations** for outstanding links and **Access history** to see who changed access and when. Run `npm run db:migrate` before updating an existing PostgreSQL installation. Migration `008_access_history.sql` imports each existing invitation’s original creation date and last known status. Earlier status changes have no recorded dates.
+
 ## Castle Messenger
 
 Open **Messages** and select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. The speech bubble beside the bell opens a compact window while you work elsewhere in Castle. Minimize it or expand it into the full page.
@@ -54,7 +65,7 @@ Open **Messages** and select the compose icon. Choose a teammate for a private c
 - Press Enter to send, or Shift+Enter for another line. Use the smiley for emoji. You can reply, react, edit your own text and delete your own messages, including their attached files. Unsent drafts stay in memory until the page reloads.
 - Choose the photo or paperclip icon, paste a file, or drop files into the composer. Each message accepts up to five files totaling 4 MiB. JPEG, PNG, GIF and WebP have previews. Files download through a route that checks conversation membership.
 - Search within a conversation by message text or filename. Open **Chat details** to pin a chat, mute its message alerts or see its members. Muted chats keep their unread count in the list.
-- The directory includes registered accounts in this Castle database across departments. Pending invitations and demo profiles have no access. Membership controls the chat history and files, including for administrators. This is application access control. Database operators can access stored messages and files.
+- The directory includes active registered accounts across departments. Pending invitations and demo profiles have no access. Membership controls the chat history and files, including for administrators. This is application access control. Database operators can access stored messages and files.
 
 ### Voice and video
 
@@ -72,7 +83,7 @@ After a production build, run `npm.cmd run test:postgres -- --messenger` to test
 
 ## Listing onboarding
 
-Administrators can always see the entire pipeline. To grant access, open **User access → Manage teams**, find the member, choose **Listing Onboarding Team** and select **Save**. You can also choose the team when inviting someone. This changes the member's team and preserves their role and project permissions. Team members share all onboarding records, including contact details and history.
+Administrators can always see the entire pipeline. To grant access, open **User access → Active users**, find the member and set their team to **Listing Onboarding Team**. You can also choose the team when inviting someone. This changes the member's team and preserves their role and project permissions. Team members share all onboarding records, including contact details and history.
 
 1. Open **Listing onboarding → New listing**. Enter a name and full address. Include the unit number for properties in the same building. Castle checks for duplicate active addresses.
 2. Add the primary contact, property details, channels, assignee, next step, follow-up date and target launch as you learn them. Log calls, emails, meetings and notes on the record. Logging an interaction only updates the history.

@@ -3,6 +3,7 @@
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowDownWideShort, faEyeSlash, faFilter, faLayerGroup, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
+import { isActiveMember } from "@/lib/teams";
 import { accessibleProjects,deadlineFilters,noProjectLabel,taskPriorities,taskStatuses } from "../work/work-logic";
 import { Menu } from "./ui";
 import { operators } from "./query";
@@ -18,7 +19,7 @@ export function Filters({kind,columns,settings:s,change}:Props) {
   return <>
     <Menu label="Person" icon={faUser} active={!!s.person}>{close=><>
       <button onClick={()=>{change({person:""});close();}}>Everyone</button>
-      {workspace.employees.map(person=><button key={person.id} aria-pressed={s.person===person.id} onClick={()=>{change({person:person.id});close();}}>
+      {workspace.employees.filter(isActiveMember).map(person=><button key={person.id} aria-pressed={s.person===person.id} onClick={()=>{change({person:person.id});close();}}>
         <span className="bd-initials" style={{background:person.color}}>{person.initials}</span>{person.name}
       </button>)}
     </>}</Menu>

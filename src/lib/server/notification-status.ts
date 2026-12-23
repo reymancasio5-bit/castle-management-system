@@ -11,6 +11,7 @@ import { databaseFailure, sessionCookie } from "./routes";
 
 type Item = Pick<Notification, "id" | "createdAt" | "read"> & { projectId: string | null; taskId: string | null };
 type Snapshot = {
+  accessRevision: number | null;
   role: Role;
   notifications: Item[];
   tasks: (Pick<Task, "id" | "projectId" | "assigneeId"> & { standaloneOwnerId: string | null })[];
@@ -36,7 +37,7 @@ async function readStatus(db: PoolClient, viewerId: string) {
         SELECT "projectId" FROM recipient_items UNION ALL SELECT "projectId" FROM linked_tasks
       ) AND data->>'archived' IS DISTINCT FROM 'true'
     )
-    SELECT role,
+    SELECT role, (data->>'accessRevision')::integer AS "accessRevision",
       COALESCE((SELECT json_agg(n) FROM recipient_items n), '[]') AS notifications,
       COALESCE((SELECT json_agg(t) FROM linked_tasks t), '[]') AS tasks,
       COALESCE((SELECT json_agg(p) FROM linked_projects p), '[]') AS projects
@@ -59,7 +60,7 @@ async function readStatus(db: PoolClient, viewerId: string) {
     if (!latest || item.createdAt > latest.createdAt ||
         (item.createdAt === latest.createdAt && item.id > latest.id)) latest = item;
   }
-  return { viewerId, unread, total, latestId: latest?.id ?? null };
+  return { viewerId, unread, total, latestId: latest?.id ?? null, accessRevision: snapshot.accessRevision ?? undefined };
 }
 
 export async function notificationStatus(request: NextRequest) {
