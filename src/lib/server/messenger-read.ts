@@ -71,11 +71,12 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
       WHERE ${activeEmployeeSql}
     ), chats AS (
       SELECT c.id, c.name, me.pinned, me.muted, c.id::text || ':' || c.version::text AS version,
-        roster."memberIds", roster."readThrough", roster.typing, last_message.latest,
+        roster."memberIds", roster."readThrough", roster.typing, last_message.latest, live.info AS meeting,
         CASE WHEN c.kind = 'direct' THEN roster.unavailable_name END AS "unavailableName",
         (SELECT count(*) FROM chat_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
           AND m.sender_id <> $1 AND m.deleted_at IS NULL) AS unread
       FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
+      LEFT JOIN chat_meeting_status live ON live.conversation_id = c.id AND live.state IN ('ringing', 'active')
       CROSS JOIN LATERAL (
         SELECT array_agg(e.id ORDER BY e.id) FILTER (WHERE ${activeEmployeeSql}) AS "memberIds",
           json_object_agg(e.id, m.read_through::text) FILTER (WHERE ${activeEmployeeSql}) AS "readThrough",

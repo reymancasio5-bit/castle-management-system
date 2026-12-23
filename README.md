@@ -35,7 +35,7 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Find active teammates and open a profile to inspect assigned work, estimated effort and overdue tasks. |
 | User access | Administrators can invite people, manage roles and teams, transfer open work and review access history. |
-| Messages | Chat with registered members, exchange photos and files, and make one-to-one voice and video calls. Available in PostgreSQL mode. |
+| Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open the right-hand panel. Open a linked task or project, mark a notification read or unread, or mark all as read. |
 | Discussions | Post updates, reply, mention teammates, attach files and see who liked an update. |
 | Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
@@ -67,19 +67,23 @@ Open **Messages** and select the compose icon. Choose a teammate for a private c
 - Search within a conversation by message text or filename. Open **Chat details** to pin a chat, mute its message alerts or see its members. Muted chats keep their unread count in the list.
 - The directory includes active registered accounts across departments. Pending invitations and demo profiles have no access. Membership controls the chat history and files, including for administrators. This is application access control. Database operators can access stored messages and files.
 
-### Voice and video
+### Calls and group meetings
 
-Open a direct chat and choose the phone or video icon. Both people need Castle open and signed in. The recipient can answer or decline from anywhere in Castle. Allow microphone access and, for video, camera access. Use HTTPS or localhost. The call can stay minimized while you work. Group conversations support text and files.
+Open a direct or group chat and choose the phone or video icon. Use HTTPS or localhost and allow microphone access. Video also requires camera access. People signed into Castle can answer or decline from any screen. The caller hears a repeating tone until someone answers, everyone declines, the caller cancels or the invitation times out after 45 seconds. Browser audio settings can silence the tone.
 
-Castle handles call setup in PostgreSQL and sends media through WebRTC. It does not record calls. The default configuration uses Google’s public STUN service for address discovery. Participants’ browsers may learn one another’s network addresses. Some networks require a [TURN relay](https://webrtc.org/getting-started/turn-server) for the call to connect.
+- In a group chat, use **Join** to enter a meeting already in progress, even after dismissing the invitation. **Leave meeting** disconnects you. The meeting continues while at least two people remain.
+- **Maximize call** fills the window. **Minimize call** keeps the audio and controls handy while you work. **Hide call** leaves a small call indicator. Select it to bring the window back. These controls keep your microphone, camera and screen share in their current states.
+- During a voice or video call, choose **Share screen** and select a tab, window or screen in the browser picker. Participants who join later can see the share too. Your microphone and camera stay independent of the share. Castle shares the display without system audio. Use **Stop sharing** in Castle or the browser to stop. Display capture requires a supported browser, typically on desktop.
+
+Castle handles call setup in PostgreSQL and sends media through WebRTC. It does not record calls. Each pair of participants connects directly or through a relay, so larger meetings require more bandwidth and processing power per device. The default configuration uses Google’s public STUN service for address discovery. Participants’ browsers may learn one another’s network addresses. Some networks require a [TURN relay](https://webrtc.org/getting-started/turn-server) for the call to connect.
 
 To use your own infrastructure, set the server environment variable `CASTLE_ICE_SERVERS` to a JSON array such as `[{"urls":"stun:relay.example.com:3478"},{"urls":"turns:relay.example.com:5349"}]`, replacing the example host with your server. For a coturn server using shared-secret authentication, set `CASTLE_TURN_SECRET` on the server to issue one-hour credentials. Otherwise supply `username` and `credential` on each TURN entry. Participants receive the configured credentials, so prefer short-lived ones. Redeploy after environment changes.
 
 ### Database and verification
 
-Run `npm.cmd run db:migrate` before launching a new installation. Migrations 006 and 007 add Messenger and call signaling tables. The existing database and Cloudflare connection must be available. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
+Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
 
-After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging with temporary registered accounts and simulated camera and microphone streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
+After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging and calls with three temporary registered accounts and simulated microphone, camera and screen streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 
 ## Listing onboarding
 

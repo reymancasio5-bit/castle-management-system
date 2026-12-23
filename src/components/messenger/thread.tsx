@@ -169,6 +169,10 @@ export function Thread({ chat }: { chat: Conversation }) {
   const name = chatName(chat, contacts, viewerId);
   const typing = typingText(chat, contacts);
   const readOnly = !!chat.unavailableName;
+  const meeting = chat.meeting;
+  const voiceAction = chat.name ? "Voice meeting" : "Voice call";
+  const videoAction = chat.name ? "Video meeting" : "Video call";
+  const cannotCall = busy || readOnly || chat.memberIds.length < 2;
   const status = readOnly ? "Read-only" : chat.name ? chat.memberIds.length + " members" : isOnline(other) ? "Active now" :
     other?.lastActive ? "Last active " + shortTime(other.lastActive) : other?.team;
   function closePanel() { setPanel(null); setSearch(""); setTerm(""); }
@@ -205,10 +209,17 @@ export function Thread({ chat }: { chat: Conversation }) {
           <small data-typing={!!typing}>{error ? "Reconnecting…" : typing || status}</small>
         </span>
       </button>
-      {!chat.name && <>
-        <button className={s.call} title="Voice call" aria-label="Voice call" disabled={busy || readOnly} onClick={() => startCall(chat.id, false)}><Phone size={18}/></button>
-        <button className={s.call} title="Video call" aria-label="Video call" disabled={busy || readOnly} onClick={() => startCall(chat.id, true)}><Video size={20}/></button>
-      </>}
+      {meeting && !busy ?
+        <button className={s.join} title={meeting.video ? "Join video meeting" : "Join voice meeting"}
+          aria-label="Join meeting" onClick={() => startCall(chat, meeting.video)}>
+          {meeting.video ? <Video size={16}/> : <Phone size={16}/>}Join
+        </button> :
+        <>
+          <button className={s.call} title={voiceAction} aria-label={voiceAction} disabled={cannotCall}
+            onClick={() => startCall(chat, false)}><Phone size={18}/></button>
+          <button className={s.call} title={videoAction} aria-label={videoAction} disabled={cannotCall}
+            onClick={() => startCall(chat, true)}><Video size={20}/></button>
+        </>}
       <button className={s.tool} title="Find messages" aria-label="Find messages" aria-expanded={panel === "search"}
         onClick={() => { closePanel(); if (panel !== "search") setPanel("search"); }}><Search size={18}/></button>
       <button className={s.tool} title="Chat details" aria-label="Chat details" aria-expanded={panel === "info"}

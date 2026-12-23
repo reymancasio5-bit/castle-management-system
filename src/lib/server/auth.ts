@@ -81,11 +81,14 @@ export async function invalidateMemberSessions(db: PoolClient, employeeId: strin
       DELETE FROM sessions WHERE employee_id = $1
     ), offline AS (
       DELETE FROM chat_presence WHERE employee_id = $1
+    ), left_meetings AS (
+      DELETE FROM chat_meeting_participants WHERE employee_id = $1
     ), stopped AS (
       UPDATE chat_members SET typing_until = NULL WHERE employee_id = $1 AND typing_until IS NOT NULL
     )
     UPDATE chat_calls SET state = 'ended', expires_at = LEAST(expires_at, now() + interval '30 seconds'),
-      offer = NULL, answer = NULL, caller_ice = '[]', callee_ice = '[]', caller_camera = false, callee_camera = false
+      offer = NULL, answer = NULL, caller_ice = '[]', callee_ice = '[]', caller_camera = false, callee_camera = false,
+      caller_sharing = false, callee_sharing = false
     WHERE (caller_id = $1 OR callee_id = $1) AND state IN ('ringing', 'active')`, [employeeId]);
 }
 

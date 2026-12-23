@@ -6,9 +6,62 @@ import { chromium, expect, type Page, type Locator } from "@playwright/test";
 
 const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
 const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+const call = (page: Page) => page.getByRole("region", { name: "Castle call" });
 const pass = () => randomBytes(24).toString("hex");
 const out = "test-results/messenger/";
 let step = "checking the disposable database";
+
+async function waitForAudio(page: Page, count: number) {
+  await page.waitForFunction(expected => {
+    const tracks = [...document.querySelectorAll("audio")].flatMap(node =>
+      !node.paused && node.srcObject instanceof MediaStream ? node.srcObject.getAudioTracks() : []);
+    return tracks.length === expected && tracks.every(track => track.readyState === "live" && !track.muted);
+  }, count);
+}
+
+async function connected(page: Page, peers = 1) {
+  await call(page).getByText("Connected", { exact: true }).waitFor({ timeout: 28_000 });
+  await waitForAudio(page, peers);
+}
+
+// Only replace the OS display picker. The video must travel through WebRTC to each receiver.
+async function prepareCaller(page: Page) {
+  return page.evaluateHandle(() => {
+    const probe = { tones: new Set<BaseAudioContext>(), display: null as MediaStreamTrack | null };
+    const start = AudioScheduledSourceNode.prototype.start;
+    AudioScheduledSourceNode.prototype.start = function(when) {
+      probe.tones.add(this.context);
+      start.call(this, when);
+    };
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 270;
+      const ctx = canvas.getContext("2d")!;
+      const stream = canvas.captureStream(10);
+      probe.display = stream.getVideoTracks()[0];
+      const timer = setInterval(() => {
+        if (!stream.active) return clearInterval(timer);
+        ctx.fillStyle = "#ff00ff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.clearRect(0, 0, Date.now() % 48, 10);
+      }, 100);
+      return stream;
+    };
+    return probe;
+  });
+}
+
+async function sharedScreen(page: Page) {
+  await page.waitForFunction(() => {
+    const video = document.querySelector<HTMLVideoElement>('video[aria-label="Shared screen"]');
+    if (!video || video.readyState < 2) return false;
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(video, 0, 0, 10, 10);
+    const [red, green, blue] = ctx.getImageData(5, 5, 1, 1).data;
+    return red > 180 && green < 80 && blue > 180;
+  });
+}
 
 async function verify() {
   const origin = process.env.CASTLE_TEST_URL;
@@ -38,8 +91,9 @@ async function verify() {
     step = "creating test sessions";
     const a = await open();
     const b = await open();
+    const c = await open();
     await post(a, "auth", { type: "setup", name: "Alex Reed", email: "alex@castle.example", password: pass(), code });
-    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", await open()]] as const) {
+    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c]] as const) {
       const email = name.split(" ")[0].toLowerCase() + "@castle.example";
       const invited = await post(a, "commands", { type: "inviteUser", input: { name, email, role: "Employee" } });
       const invitationId = invited.workspace.invitations.find((i: { email: string }) => i.email === email).id;
@@ -125,17 +179,16 @@ async function verify() {
       await button(b, "Open chat with Alex Reed").click();
       console.log("Edit, search and delete passed.");
 
+      const probe = await prepareCaller(a);
+      const receiver = await prepareCaller(b);
       for (const type of ["Voice", "Video"]) {
         step = type + " call";
         await button(a, type + " call").click();
+        await a.waitForFunction(({ tones }) => [...tones].some(ctx => ctx.state === "running"), probe);
         await button(b, "Answer call").click();
+        await a.waitForFunction(({ tones }) => [...tones].every(ctx => ctx.state === "closed"), probe);
         for (const page of [a, b]) {
-          const call = page.getByRole("region", { name: "Castle call" });
-          await call.getByText("Connected", { exact: true }).waitFor({ timeout: 28_000 });
-          await page.waitForFunction(() => {
-            const audio = document.querySelector("audio")?.srcObject as MediaStream | null;
-            return audio?.getAudioTracks().some(track => track.readyState === "live" && !track.muted);
-          });
+          await connected(page);
           if (type === "Video") await page.waitForFunction(() => {
             const video = document.querySelector<HTMLVideoElement>('video[aria-label="Remote camera"]');
             return video && video.videoWidth > 0;
@@ -149,6 +202,38 @@ async function verify() {
           await a.getByText("Camera off", { exact: true }).waitFor();
           await button(b, "Turn camera on").click();
         }
+        step = type + " call screen sharing";
+        await button(a, "Share screen").click();
+        await sharedScreen(b);
+        if (type === "Voice") await button(a, "Stop sharing").click();
+        else await probe.evaluate(({ display }) => {
+          // Simulate the browser's own Stop sharing action.
+          display!.stop();
+          display!.dispatchEvent(new Event("ended"));
+        });
+        await b.locator('video[aria-label="Shared screen"]').waitFor({ state: "detached" });
+        assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
+        if (type === "Video") await expect(b.locator('video[aria-label="Remote camera"]')).toBeVisible();
+        if (type === "Voice") {
+          step = "sharing from the answering side and stopping while hidden";
+          await button(b, "Share screen").click();
+          await sharedScreen(a);
+          await button(b, "Hide call").click();
+          await waitForAudio(b, 1);
+          await button(b, "Stop sharing").click();
+          assert.equal(await receiver.evaluate(({ display }) => display?.readyState), "ended");
+          await button(b, "Show call").click();
+          await a.locator('video[aria-label="Shared screen"]').waitFor({ state: "detached" });
+        }
+        step = type + " call window controls";
+        await button(a, "Maximize call").click();
+        await expect(call(a)).toHaveCSS("width", "1520px");
+        await expect(call(a)).toHaveCSS("height", "900px");
+        await button(a, "Restore call").click();
+        await button(a, "Hide call").click();
+        await expect(button(a, "End call")).toBeHidden();
+        await waitForAudio(a, 1);
+        await button(a, "Show call").click();
         await button(a, "Minimize call").click();
         await button(a, "Expand call").click();
         await button(a, "End call").click();
@@ -162,7 +247,7 @@ async function verify() {
       await a.getByLabel("Group name").fill("Listing team");
       await button(a, "Create group").click();
       await a.getByRole("region", { name: "Conversation with Listing team" }).waitFor();
-      assert.equal(await button(a, "Video call").count(), 0);
+      await expect(button(a, "Voice meeting")).toBeEnabled();
       await input(a).fill("Welcome to the team.");
       await input(a).press("Enter");
       await button(b, "Back to messages").click();
@@ -174,6 +259,58 @@ async function verify() {
       await button(a, "Mute messages").click();
       await button(a, "Unmute messages").waitFor();
       await button(a, "Close details").click();
+      step = "starting a group meeting";
+      await c.goto(a.url());
+      const thread = c.getByRole("region", { name: "Conversation with Listing team" });
+      await thread.waitFor();
+      await button(a, "Video meeting").click();
+      await button(call(c), "Decline meeting").click();
+      await a.waitForFunction(({ tones }) => [...tones].some(ctx => ctx.state === "running"), probe);
+      await button(call(b), "Join meeting").click();
+      await connected(a);
+      assert(await probe.evaluate(({ tones }) => [...tones].every(ctx => ctx.state === "closed")));
+      await button(a, "Share screen").click();
+      await sharedScreen(b);
+      step = "joining an ongoing meeting with a screen share";
+      await button(thread, "Join meeting").click();
+      await Promise.all([a, b, c].map(page => connected(page, 2)));
+      await sharedScreen(c);
+      await c.screenshot({ path: out + "meeting.png" });
+      await b.screenshot({ path: out + "meeting-mobile.png" });
+      await button(b, "Maximize call").click();
+      await expect(call(b)).toHaveCSS("width", "390px");
+      await expect(button(b, "Leave meeting")).toBeInViewport({ ratio: .99 });
+      await b.keyboard.press("Escape");
+      await button(b, "Maximize call").waitFor();
+      step = "continuing the meeting after the starter leaves";
+      await button(a, "Leave meeting").click();
+      await Promise.all([connected(b), connected(c)]);
+      assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
+      await button(b, "Leave meeting").click();
+      await button(c, "Leave meeting").waitFor({ state: "detached" });
+      console.log("Three-way meeting, late join, display sharing and participant departure passed.");
+      step = "keeping a voice meeting live when one screen sender fails";
+      await button(a, "Voice meeting").click();
+      await Promise.all([b, c].map(page => button(call(page), "Join meeting").click()));
+      await Promise.all([a, b, c].map(page => connected(page, 2)));
+      await expect(call(a).locator("video")).toHaveCount(0);
+      await a.evaluate(() => {
+        const original = RTCRtpSender.prototype.replaceTrack;
+        RTCRtpSender.prototype.replaceTrack = function(track) {
+          if (track?.kind !== "video") return original.call(this, track);
+          RTCRtpSender.prototype.replaceTrack = original;
+          return Promise.reject(new DOMException("Test sender failure", "InvalidModificationError"));
+        };
+      });
+      await button(a, "Share screen").click();
+      await call(a).getByText("Some participants can’t see your screen.").waitFor();
+      await Promise.any([sharedScreen(b), sharedScreen(c)]);
+      await waitForAudio(a, 2);
+      await button(a, "Stop sharing").click();
+      await button(a, "Leave meeting").click();
+      await button(b, "Leave meeting").click();
+      await button(c, "Leave meeting").waitFor({ state: "detached" });
+      console.log("Voice meeting and isolated screen sender failure passed.");
       step = "loading older messages and checking the compact layout";
       const conversationId = a.url().split("/").at(-1);
       for (let i = 0; i < 41; i++) {
@@ -191,7 +328,7 @@ async function verify() {
       assert.deepEqual(errors, []);
       console.log("Group chat, pinning and responsive layouts passed.");
     } catch (error) {
-      for (const [index, page] of [a, b].entries()) await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
+      for (const [index, page] of [a, b, c].entries()) await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
       throw error;
     }
   } finally { await browser.close(); }

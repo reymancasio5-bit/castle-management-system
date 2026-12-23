@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { CallRequest, CallSetup, CallSync } from "../src/lib/calls";
+import type { CallRequest, CallSetup, CallSync, MeetingSync } from "../src/lib/calls";
 import type { ChatSync } from "../src/lib/messenger";
 
 // Three signed-in sessions from the disposable Messenger integration suite.
@@ -26,10 +26,12 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   }
   const caller = randomUUID(), callee = randomUUID();
   const start = { type: "start", tab: caller, conversationId, video: true } as const;
+  const meeting = { type: "startMeeting", tab: caller, conversationId: group, video: false } as const;
   assert.equal((await post("", start)).status, 401);
   assert.equal((await post(member, start, "/calls", false)).status, 403);
   assert.equal((await post(member, { ...start, callerId: "spoof" })).status, 400);
   assert.equal((await post(member, { ...start, conversationId: group })).status, 404);
+  assert.equal((await post(member, { ...meeting, conversationId })).status, 404);
   assert.equal((await post(admin, start)).status, 404);
   const first = await run<CallSetup>(member, start);
   const id = first.call.id;
@@ -43,6 +45,7 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   assert.equal((await post(admin, accept)).status, 404);
   assert.equal((await post(member, { ...sync, tab: randomUUID() })).status, 409);
   assert.equal((await post(manager, { ...start, tab: callee })).status, 409);
+  assert.equal((await post(member, meeting)).status, 409);
   assert.equal((await run<CallSync>(member, { ...sync, description: offer, candidates })).state, "ringing");
   const incoming = await overview(manager);
   assert.equal(incoming.incoming?.id, id);
@@ -56,13 +59,15 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   assert.equal((await post(manager, { type: "decline", id })).status, 409);
   assert.equal((await overview(manager)).incoming, null);
   const remote = { ...sync, tab: callee, needDescription: false, camera: false };
-  const received = await run<CallSync>(manager, { ...remote, description: answer });
+  const received = await run<CallSync>(manager, { ...remote, description: answer, sharing: true });
   assert.equal(received.state, "active");
   assert.deepEqual(received.candidates, candidates);
-  assert.deepEqual((await run<CallSync>(manager, { ...remote, received: 1 })).candidates, []);
   const connected = await run<CallSync>(member, sync);
   assert.equal(connected.description, answer);
   assert.equal(connected.camera, false);
+  assert.equal(connected.sharing, true);
+  assert.deepEqual((await run<CallSync>(manager, { ...remote, sharing: false, received: 1 })).candidates, []);
+  assert.equal((await run<CallSync>(member, sync)).sharing, false);
   assert.equal((await post(manager, { type: "end", id, tab: randomUUID() })).status, 409);
   await run(member, { type: "end", id, tab: caller });
   const ended = await run<CallSync>(manager, { ...remote, needDescription: true });
@@ -77,4 +82,75 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   await run(from, { ...retry, description: offer });
   await run(to, { type: "decline", id: next.call.id });
   assert.equal((await run<CallSync>(from, retry)).state, "declined");
+
+  const host = await run<CallSetup>(member, meeting);
+  const meetingId = host.call.id;
+  const thirdTab = randomUUID();
+  const join = { type: "joinMeeting", id: meetingId, tab: callee } as const;
+  const leave = { type: "leaveMeeting", id: meetingId, tab: caller } as const;
+  type Poll = Extract<CallRequest, { type: "syncMeeting" }>;
+  const poll = (tab: string, peers: Poll["peers"] = []): Poll =>
+    ({ type: "syncMeeting", id: meetingId, tab, camera: false, sharing: false, peers });
+  const room = (state: ChatSync) => state.conversations.find(chat => chat.id === group)?.meeting;
+  assert.equal(host.call.groupName, "Launch");
+  assert.equal((await overview(member)).incoming, null);
+  assert.equal((await overview(admin)).incoming?.id, meetingId);
+  assert.equal((await post(member, start)).status, 409);
+  assert.equal((await post(manager, { ...meeting, tab: callee })).status, 409);
+  assert.equal((await post(member, poll(randomUUID()))).status, 409);
+  assert.equal((await post(admin, poll(caller))).status, 409);
+  assert.equal((await post(member, { ...leave, tab: randomUUID() })).status, 409);
+
+  // Declining silences one invitation while the others keep ringing.
+  await run(admin, { type: "declineMeeting", id: meetingId });
+  assert.equal((await overview(admin)).incoming, null);
+  assert.equal((await run<MeetingSync>(member, poll(caller))).state, "ringing");
+  assert.equal((await overview(manager)).incoming?.groupName, host.call.groupName);
+  const invited = await run<CallSetup>(manager, join);
+  assert.equal((await post(manager, { ...join, tab: randomUUID() })).status, 409);
+  assert.equal((await overview(manager)).incoming, null);
+  assert.equal(room(await overview(admin))?.id, meetingId);
+  const late = await run<CallSetup>(admin, { ...join, tab: thirdTab });
+  assert(host.participantId && invited.participantId && late.participantId);
+  assert.equal(new Set([host.participantId, invited.participantId, late.participantId]).size, 3);
+
+  // The third participant can see who is presenting but cannot read another pair's SDP or ICE.
+  const a = { cookie: member, tab: caller, id: host.participantId };
+  const b = { cookie: manager, tab: callee, id: invited.participantId };
+  const [sender, recipient] = a.id < b.id ? [a, b] : [b, a];
+  const requestPeer = (participantId: string) => ({ participantId, needDescription: true, received: 0 });
+  const send = { ...requestPeer(recipient.id), description: offer, candidates };
+  await run(sender.cookie, { ...poll(sender.tab, [send]), sharing: true });
+  const other = await run<MeetingSync>(admin, poll(thirdTab, [requestPeer(a.id), requestPeer(b.id)]));
+  assert.equal(other.state, "active");
+  assert.equal(other.peers.length, 2);
+  assert(other.peers.every(peer => !peer.description && !peer.candidates.length));
+  assert.equal(other.peers.find(peer => peer.participantId === sender.id)?.sharing, true);
+  const incomingOffer = await run<MeetingSync>(recipient.cookie, poll(recipient.tab, [requestPeer(sender.id)]));
+  const link = incomingOffer.peers.find(peer => peer.participantId === sender.id);
+  assert.equal(link?.description, offer);
+  assert.deepEqual(link.candidates, candidates);
+  const reply = { ...requestPeer(sender.id), description: answer, received: 1, needDescription: false };
+  const acknowledged = await run<MeetingSync>(recipient.cookie, poll(recipient.tab, [reply]));
+  assert.deepEqual(acknowledged.peers.find(peer => peer.participantId === sender.id)?.candidates, []);
+  const answered = await run<MeetingSync>(sender.cookie, poll(sender.tab, [requestPeer(recipient.id)]));
+  assert.equal(answered.peers.find(peer => peer.participantId === recipient.id)?.description, answer);
+
+  await run(member, leave);
+  const remaining = await run<MeetingSync>(manager, poll(callee));
+  assert.equal(remaining.state, "active");
+  assert.deepEqual(remaining.peers.map(peer => peer.participantId), [late.participantId]);
+  const rejoined = await run<CallSetup>(member, { ...join, tab: caller });
+  assert(rejoined.participantId && rejoined.participantId !== host.participantId);
+  const fresh = await run<MeetingSync>(member, poll(caller, [requestPeer(b.id)]));
+  assert(fresh.peers.every(peer => !peer.description && !peer.candidates.length));
+  await run(member, leave);
+  await run(manager, { ...leave, tab: callee });
+  assert.equal((await run<MeetingSync>(admin, poll(thirdTab))).state, "ended");
+  assert(!room(await overview(admin)));
+
+  const unanswered = await run<CallSetup>(member, { ...meeting, video: true });
+  for (const cookie of [admin, manager]) await run(cookie, { type: "declineMeeting", id: unanswered.call.id });
+  assert.equal((await run<MeetingSync>(member, { ...poll(caller), id: unanswered.call.id })).state, "declined");
+  console.log("Direct and group calls, screen sharing, private signaling and independent departures passed.");
 }

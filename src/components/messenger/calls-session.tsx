@@ -1,17 +1,22 @@
 "use client";
 
-import type { CallInfo, CallRequest, CallSetup, CallSync } from "@/lib/calls";
+import type { CallInfo, CallRequest, CallSetup, CallSync, MeetingSync } from "@/lib/calls";
+import { CallPeer, type Participant } from "./call-peer";
+import { callTone } from "./call-tone";
 
 export type CallView = {
   call?: CallInfo;
   video: boolean;
+  groupName?: string;
   status: "Allow microphone access" | "Allow camera and microphone access" | "Calling" | "Ringing" |
     "Connecting" | "Connected" | "Reconnecting";
   started?: number;
   local?: MediaStream;
-  remote?: MediaStream;
+  display?: MediaStream;
+  choosingScreen?: boolean;
+  shareError?: string;
+  participants: Participant[];
   camera: boolean;
-  remoteCamera: boolean;
   muted: boolean;
 };
 
@@ -23,7 +28,7 @@ async function signal<T>(input: CallRequest): Promise<T> {
   const response = await fetch("/api/messenger/calls", {
     method: "POST", headers: { "Content-Type": "application/json", "X-Castle-Request": "workspace" },
     credentials: "same-origin", redirect: "error", cache: "no-store", body: JSON.stringify(input),
-    signal: AbortSignal.timeout(10_000), keepalive: input.type === "end" || input.type === "decline",
+    signal: AbortSignal.timeout(10_000), keepalive: ["end", "decline", "leaveMeeting", "declineMeeting"].includes(input.type),
   }).catch(() => { throw new CallError("Could not reach Castle. Check your connection and try again."); });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body) {
@@ -32,8 +37,8 @@ async function signal<T>(input: CallRequest): Promise<T> {
   return body;
 }
 
-export function declineCall(id: string) {
-  return signal({ type: "decline", id });
+export function declineCall(call: CallInfo) {
+  return signal({ type: call.groupName ? "declineMeeting" : "decline", id: call.id });
 }
 
 function mediaError(error: unknown, video: boolean) {
@@ -49,30 +54,29 @@ function mediaError(error: unknown, video: boolean) {
 
 const stopMedia = (stream?: MediaStream) => stream?.getTracks().forEach(track => track.stop());
 
-// A session owns the devices, connection and a single outstanding exchange.
-// Releasing it also cancels any delayed result from a browser permission prompt.
+// A session owns the devices and runs one signaling poll for all peers.
+// Late results from either browser permission picker must release their tracks.
 export class CallSession {
-  private pc?: RTCPeerConnection;
+  private peers = new Map<string, CallPeer>();
+  private unavailable: Participant[] = [];
   private tab = "";
   private closed = false;
   private timer?: ReturnType<typeof setTimeout>;
   private deadline?: ReturnType<typeof setTimeout>;
-  private candidates: (RTCIceCandidateInit & { candidate: string })[] = [];
-  private sent = 0;
-  private received = 0;
-  private description?: string;
+  private ringback?: ReturnType<typeof callTone>;
   private lastResponse = Date.now();
   private view: CallView;
 
   constructor(
     private conversationId: string,
     video: boolean,
+    groupName: string | undefined,
     private incoming: CallInfo | undefined,
     private render: (view: CallView) => void,
     private finish: (message?: string) => void,
   ) {
     this.view = {
-      video, camera: video, muted: false, remoteCamera: false,
+      video, groupName, camera: video, muted: false, participants: [],
       status: video ? "Allow camera and microphone access" : "Allow microphone access",
     };
   }
@@ -88,94 +92,122 @@ export class CallSession {
     this.deadline = setTimeout(() => this.end(message), ms);
   }
 
+  private stopRinging() {
+    this.ringback?.stop();
+    this.ringback = undefined;
+  }
+
   async connect() {
-    const video = this.view.video;
+    const { video, groupName } = this.view;
     try {
       this.update({});
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
         throw new CallError("Use a browser with calling support over HTTPS or localhost.");
       }
       this.tab = crypto.randomUUID();
+      if (!this.incoming) this.ringback = callTone(true);
       this.limit(45_000, "Device permission timed out. Try calling again.");
       const local = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
-        video: video && { facingMode: "user", width: {ideal: 960}, height: {ideal: 540} },
+        video: video && { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } },
       });
       if (this.closed) return stopMedia(local);
+      for (const track of local.getTracks()) {
+        track.onended = () => this.end("A call device disconnected. Check your camera or microphone and try again.");
+      }
       this.update({ local, status: this.incoming ? "Connecting" : "Calling" });
       this.limit(20_000, "The call could not be started. Try again.");
       const setup = await signal<CallSetup>(this.incoming
-        ? { type: "accept", id: this.incoming.id, tab: this.tab }
-        : { type: "start", conversationId: this.conversationId, video, tab: this.tab });
+        ? { type: groupName ? "joinMeeting" : "accept", id: this.incoming.id, tab: this.tab }
+        : { type: groupName ? "startMeeting" : "start", conversationId: this.conversationId, video, tab: this.tab });
       if (this.closed) return this.hangUp(setup.call.id);
       this.update({ call: setup.call, status: this.incoming ? "Connecting" : "Ringing" });
+      this.ringback?.start();
       this.limit(this.incoming ? 30_000 : 50_000, this.incoming ? "The call could not connect." : "No answer.");
-      const pc = this.pc = new RTCPeerConnection({ iceServers: setup.iceServers });
-      const remote = new MediaStream();
-      pc.ontrack = ({ track }) => {
-        remote.addTrack(track);
-        this.update({ remote });
-      };
-      pc.onicecandidate = ({ candidate }) => {
-        if (candidate && this.candidates.length < 96) {
-          const { sdpMid, sdpMLineIndex, usernameFragment } = candidate;
-          this.candidates.push({ candidate: candidate.candidate, sdpMid, sdpMLineIndex, usernameFragment });
-        }
-      };
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "connected") {
-          clearTimeout(this.deadline);
-          this.update({ status: "Connected", started: this.view.started ?? Date.now() });
-        } else if (pc.connectionState === "failed") {
-          this.end("Could not connect the call. Try another network or ask an administrator to check the call server.");
-        } else if (pc.connectionState === "disconnected") {
-          this.update({ status: "Reconnecting" });
-          this.limit(18_000, "The call disconnected. Check your network and try again.");
-        }
-      };
-      for (const track of local.getTracks()) {
-        pc.addTrack(track, local);
-        track.onended = () => this.end("A call device disconnected. Check your camera or microphone and try again.");
+      if (!setup.participantId) {
+        const peer = this.addPeer(setup, setup.call.peer.id, setup.call.peer, !this.incoming);
+        await peer.receive({ description: setup.offer, camera: video, candidates: [] });
       }
-      if (setup.offer) await pc.setRemoteDescription({ type: "offer", sdp: setup.offer });
-      await pc.setLocalDescription(setup.offer ? await pc.createAnswer() : await pc.createOffer());
-      this.description = pc.localDescription!.sdp;
       this.lastResponse = Date.now();
-      await this.exchange();
+      await this.exchange(setup);
     } catch (error) {
       this.end(mediaError(error, video));
     }
   }
 
-  private async exchange() {
-    const { call, camera } = this.view;
-    const pc = this.pc;
-    if (!call || !pc || this.closed) return;
-    const count = this.candidates.length;
+  private addPeer(setup: CallSetup, id: string, member: CallInfo["peer"], offerer: boolean) {
+    const peer = new CallPeer(id, member, offerer, this.view.local!,
+      () => this.view.display?.getVideoTracks()[0], setup.iceServers, () => this.refreshParticipants());
+    this.peers.set(id, peer);
+    return peer;
+  }
+
+  private refreshParticipants() {
+    if (this.closed) return;
+    const participants = Array.from(this.peers.values(), peer => peer.participant).concat(this.unavailable);
+    if (participants.some(p => p.state === "connected")) {
+      clearTimeout(this.deadline);
+      this.update({ participants, status: "Connected", started: this.view.started ?? Date.now() });
+    } else if (!this.view.groupName && participants[0]?.state === "failed") {
+      this.end("Could not connect the call. Try another network or ask an administrator to check the call server.");
+    } else if (this.view.status === "Connected") {
+      this.update({ participants, status: "Reconnecting" });
+      this.limit(18_000, "The call disconnected. Check your network and try again.");
+    } else {
+      this.update({ participants });
+    }
+  }
+
+  private async exchange(setup: CallSetup) {
+    if (this.closed) return;
+    const { call, participantId } = setup;
+    const common = { id: call.id, tab: this.tab, camera: this.view.camera, sharing: !!this.view.display };
+    const peers = Array.from(this.peers.values(), peer => peer.outgoing());
     try {
-      const response = await signal<CallSync>({
-        type: "sync", id: call.id, tab: this.tab, camera, received: this.received,
-        needDescription: !pc.remoteDescription, description: this.description,
-        candidates: count > this.sent ? this.candidates : undefined,
-      });
+      let response: MeetingSync | CallSync;
+      if (participantId) {
+        response = await signal<MeetingSync>({ type: "syncMeeting", ...common, peers });
+      } else {
+        const { received, needDescription, description, candidates } = peers[0];
+        response = await signal<CallSync>({ type: "sync", ...common, received, needDescription, description, candidates });
+      }
       if (this.closed) return;
       this.lastResponse = Date.now();
-      this.sent = count;
-      this.description = undefined;
       if (response.state === "declined") return this.end("Call declined.", false);
-      if (response.state === "ended") return this.end("Call ended.", false);
+      if (response.state === "ended" || response.state === "expired") {
+        if (this.view.status === "Ringing") return this.end("No answer.", false);
+        return this.end(participantId ? "Meeting ended." : "Call ended.", false);
+      }
       if (response.state === "active" && this.view.status === "Ringing") {
+        this.stopRinging();
         this.update({ status: "Connecting" });
         this.limit(30_000, "The call could not connect. Check your network and try again.");
       }
-      if (response.description) await pc.setRemoteDescription({ type: "answer", sdp: response.description });
-      if (pc.remoteDescription) {
-        for (const candidate of response.candidates) {
-          await pc.addIceCandidate(candidate);
-          this.received++;
+      for (const sent of peers) this.peers.get(sent.participantId)?.acknowledge(sent);
+      if ("peers" in response) {
+        const live = new Set(response.peers.map(p => p.participantId));
+        for (const [id, peer] of this.peers) {
+          if (live.has(id)) continue;
+          peer.close();
+          this.peers.delete(id);
         }
+        this.unavailable = [];
+        await Promise.all(response.peers.map(async remote => {
+          const id = remote.participantId;
+          // A broken connection to one person must not interrupt the others.
+          try {
+            const peer = this.peers.get(id) ?? this.addPeer(setup, id, remote.peer, participantId! < id);
+            await peer.receive(remote);
+          } catch {
+            const peer = this.peers.get(id);
+            if (peer) peer.close();
+            else this.unavailable.push({ id, peer: remote.peer, camera: false, state: "failed" });
+          }
+        }));
+      } else {
+        await this.peers.get(call.peer.id)!.receive(response);
       }
-      if (response.camera !== this.view.remoteCamera) this.update({ remoteCamera: response.camera });
+      this.refreshParticipants();
     } catch (error) {
       if (this.closed) return;
       if (error instanceof CallError && error.status === 404) {
@@ -186,7 +218,8 @@ export class CallSession {
         return this.end(mediaError(error, this.view.video));
       }
     }
-    if (!this.closed) this.timer = setTimeout(() => void this.exchange(), this.view.started ? 2500 : 900);
+    const negotiating = !this.view.started || this.view.participants.some(p => p.state === "new" || p.state === "connecting");
+    if (!this.closed) this.timer = setTimeout(() => void this.exchange(setup), negotiating ? 750 : 1800);
   }
 
   toggleMute() {
@@ -199,8 +232,48 @@ export class CallSession {
     this.update({ camera: !this.view.camera });
   }
 
+  async toggleScreen() {
+    if (this.view.display) return this.stopScreen();
+    if (this.closed || this.view.choosingScreen || !this.view.started) return;
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      return this.update({ shareError: "Screen sharing is unavailable in this browser. Try a desktop browser." });
+    }
+    this.update({ choosingScreen: true, shareError: undefined });
+    try {
+      const display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+      if (this.closed) return stopMedia(display);
+      const track = display.getVideoTracks()[0];
+      if (!track || track.readyState === "ended") return stopMedia(display);
+      track.onended = () => { if (display === this.view.display) this.stopScreen(); };
+      this.update({ display });
+      const recipients = Array.from(this.peers.values()).filter(peer => peer.participant.state !== "failed");
+      const results = await Promise.allSettled(recipients.map(peer => peer.updateDisplay()));
+      if (this.closed || this.view.display !== display) return;
+      // Participants can leave while replaceTrack is pending. Keep sending
+      // to everyone else if one browser cannot accept the display track.
+      const remaining = results.filter((_, i) => this.peers.has(recipients[i].id));
+      const failures = remaining.filter(result => result.status === "rejected");
+      if (failures.length && failures.length === remaining.length) throw new Error("Screen unavailable");
+      if (failures.length) this.update({ shareError: "Some participants can’t see your screen." });
+    } catch (error) {
+      this.stopScreen();
+      if (!(error instanceof DOMException && error.name === "NotAllowedError")) {
+        this.update({ shareError: "Couldn’t share this screen. Choose another window or check your screen recording permissions." });
+      }
+    } finally {
+      this.update({ choosingScreen: false });
+    }
+  }
+
+  private stopScreen() {
+    if (!this.view.display) return;
+    stopMedia(this.view.display);
+    this.update({ display: undefined, shareError: undefined });
+    for (const peer of this.peers.values()) void peer.updateDisplay().catch(() => {});
+  }
+
   private hangUp(id: string) {
-    void signal({ type: "end", id, tab: this.tab }).catch(() => {});
+    void signal({ type: this.view.groupName ? "leaveMeeting" : "end", id, tab: this.tab }).catch(() => {});
   }
 
   end(message?: string, tellPeer = true) {
@@ -208,12 +281,14 @@ export class CallSession {
     this.closed = true;
     clearTimeout(this.timer);
     clearTimeout(this.deadline);
-    this.pc?.close();
+    this.stopRinging();
+    for (const peer of this.peers.values()) peer.close();
+    this.peers.clear();
+    stopMedia(this.view.display);
     stopMedia(this.view.local);
-    stopMedia(this.view.remote);
     if (tellPeer) {
       if (this.view.call) this.hangUp(this.view.call.id);
-      else if (this.incoming) void declineCall(this.incoming.id).catch(() => {});
+      else if (this.incoming) void declineCall(this.incoming).catch(() => {});
     }
     this.finish(message);
   }

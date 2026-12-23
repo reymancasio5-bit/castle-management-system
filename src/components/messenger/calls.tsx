@@ -2,13 +2,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Maximize2, Mic, MicOff, Minimize2, Phone, PhoneOff, Video, VideoOff, Volume2, X } from "lucide-react";
+import { EyeOff, Maximize, Mic, MicOff, Minimize, Minus, Phone, PhoneOff, ScreenShare,
+  ScreenShareOff, Square, Users, Video, VideoOff, Volume2, X } from "lucide-react";
 import type { CallInfo } from "@/lib/calls";
+import type { Conversation } from "@/lib/messenger";
+import { callTone } from "./call-tone";
 import { CallSession, declineCall, type CallView } from "./calls-session";
 import styles from "./calls.module.css";
 
 type Props = { viewerId: string; incoming?: CallInfo | null; children: ReactNode };
-type Controls = { startCall: (conversationId: string, video: boolean) => void; busy: boolean };
+type Controls = { startCall: (chat: Conversation, video: boolean) => void; busy: boolean; indicator?: ReactNode };
 const Context = createContext<Controls>({ startCall: () => {}, busy: true });
 export const useCalls = () => useContext(Context);
 
@@ -20,6 +23,7 @@ function Calls({ viewerId, incoming, children }: Props) {
   const session = useRef<CallSession | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const [view, setView] = useState<CallView>();
+  const [hidden, setHidden] = useState(false);
   const [ignored, setIgnored] = useState("");
   const [notice, setNotice] = useState("");
   const ring = incoming && incoming.id !== ignored && !view ? incoming : null;
@@ -54,32 +58,48 @@ function Calls({ viewerId, incoming, children }: Props) {
     return () => clearTimeout(timer);
   }, [ring]);
 
-  const begin = useCallback((conversationId: string, video: boolean, answering?: CallInfo) => {
+  const begin = useCallback((conversationId: string, video: boolean, groupName?: string, answering?: CallInfo) => {
     if (session.current) return;
     if (answering) dismissRing(answering.id);
     setNotice("");
-    const active = new CallSession(conversationId, video, answering, setView, message => {
+    const active = new CallSession(conversationId, video, groupName, answering, setView, message => {
       session.current = null;
+      setHidden(false);
       setView(undefined);
       setNotice(message ?? "");
     });
     session.current = active;
     void active.connect();
   }, [dismissRing]);
+  const { started, muted, display } = view ?? {};
   const controls = useMemo<Controls>(() => ({
     busy,
-    startCall(conversationId, video) { if (!busy) begin(conversationId, video); },
-  }), [begin, busy]);
+    indicator: hidden && <div className={styles.hiddenBar}>
+      <Control label="Show call" action={() => setHidden(false)}>
+        {muted ? <MicOff/> : <Phone/>}
+        {started && <Duration since={started}/>}
+      </Control>
+      {display && <Control label="Stop sharing" className={styles.share} pressed
+        action={() => void session.current?.toggleScreen()}><ScreenShareOff/></Control>}
+    </div>,
+    startCall(chat, video) {
+      if (!busy) begin(chat.id, video, chat.name ?? undefined, chat.meeting ?? undefined);
+    },
+  }), [begin, busy, hidden, started, muted, display]);
 
   return <Context.Provider value={controls}>
     {children}
-    {(ring || view || notice) && createPortal(<section className={styles.float} aria-label="Castle call">
-      {view ? <ActiveCall view={view} mute={() => session.current?.toggleMute()}
-        camera={() => session.current?.toggleCamera()} end={() => session.current?.end()}/> :
-        ring ? <Incoming key={ring.id} call={ring} answer={() => begin(ring.conversationId, ring.video, ring)}
+    {(ring || view || notice) && createPortal(<section className={styles.float} data-hidden={hidden} aria-label="Castle call">
+      {view ? <>
+        {view.participants.map(person => person.media && <Sound key={person.id} stream={person.media}/>)}
+        {!hidden && <ActiveCall view={view} mute={() => session.current?.toggleMute()} hide={() => setHidden(true)}
+          camera={() => session.current?.toggleCamera()} share={() => void session.current?.toggleScreen()}
+          end={() => session.current?.end()}/>}
+      </> :
+        ring ? <Incoming key={ring.id} call={ring} answer={() => begin(ring.conversationId, ring.video, ring.groupName, ring)}
           decline={() => {
             dismissRing(ring.id);
-            void declineCall(ring.id).catch(error => setNotice(error.message));
+            void declineCall(ring).catch(error => setNotice(error.message));
           }}/> :
         <div className={styles.notice}><PhoneOff size={18}/><span role="status">{notice}</span>
           <button type="button" aria-label="Dismiss call message" onClick={() => setNotice("")}><X size={17}/></button>
@@ -94,55 +114,39 @@ function Avatar({ peer }: { peer: CallInfo["peer"] }) {
 
 function Incoming({ call, answer, decline }: { call: CallInfo; answer: () => void; decline: () => void }) {
   useEffect(() => {
-    // The visual invitation is always available even if autoplay is blocked.
-    if (!window.AudioContext) return;
-    let audio: AudioContext | undefined;
-    const chime = () => {
-      if (!document.hasFocus()) return;
-      try {
-        audio ??= new AudioContext();
-        if (audio.state !== "running") return;
-        for (const [offset, frequency] of [[0, 523], [0.17, 659], [0.34, 784]]) {
-          const tone = audio.createOscillator();
-          const volume = audio.createGain();
-          const start = audio.currentTime + offset;
-          tone.frequency.value = frequency;
-          volume.gain.setValueAtTime(0, start);
-          volume.gain.linearRampToValueAtTime(0.045, start + 0.03);
-          volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.58);
-          tone.connect(volume).connect(audio.destination);
-          tone.start(start);
-          tone.stop(start + 0.6);
-        }
-      } catch { /* Audio output is optional for the invitation. */ }
-    };
-    chime();
-    const timer = setInterval(chime, 3600);
-    return () => { clearInterval(timer); void audio?.close().catch(() => {}); };
+    const chime = callTone(false);
+    chime?.start();
+    return () => chime?.stop();
   }, []);
+  const group = call.groupName;
+  const kind = call.video ? "video" : "voice";
   return <div className={styles.incoming}>
     <div className={styles.person} role="alert">
       <Avatar peer={call.peer}/>
-      <div><strong>{call.peer.name}</strong><span>Incoming {call.video ? "video" : "voice"} call</span></div>
+      <div><strong>{group ?? call.peer.name}</strong>
+        <span>{group ? call.peer.name + " invited you to a " + kind + " meeting" : "Incoming " + kind + " call"}</span>
+      </div>
     </div>
     <div className={styles.actions}>
-      <button type="button" className={styles.decline} aria-label="Decline call" onClick={decline}><PhoneOff/>Decline</button>
-      <button type="button" className={styles.answer} aria-label="Answer call" onClick={answer}>
-        {call.video ? <Video/> : <Phone/>}Answer
+      <button type="button" className={styles.decline} aria-label={group ? "Decline meeting" : "Decline call"} onClick={decline}>
+        <PhoneOff/>Decline
+      </button>
+      <button type="button" className={styles.answer} aria-label={group ? "Join meeting" : "Answer call"} onClick={answer}>
+        {call.video ? <Video/> : <Phone/>}{group ? "Join" : "Answer"}
       </button>
     </div>
   </div>;
 }
 
-function Screen({ stream, local }: { stream: MediaStream; local?: boolean }) {
+function Screen({ stream, local, display }: { stream: MediaStream; local?: boolean; display?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const node = ref.current!;
     node.srcObject = stream;
     return () => { node.srcObject = null; };
   }, [stream]);
-  return <video ref={ref} aria-label={local ? "Your camera" : "Remote camera"}
-    className={local ? styles.local : styles.remote} muted autoPlay playsInline/>;
+  const label = display ? (local ? "Your screen" : "Shared screen") : (local ? "Your camera" : "Remote camera");
+  return <video ref={ref} aria-label={label} data-mirror={local && !display} muted autoPlay playsInline/>;
 }
 
 function Sound({ stream }: { stream: MediaStream }) {
@@ -162,7 +166,7 @@ function Sound({ stream }: { stream: MediaStream }) {
 }
 
 function Duration({ since }: { since: number }) {
-  const [seconds, setSeconds] = useState(0);
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.floor((Date.now() - since) / 1000)));
   useEffect(() => {
     const timer = setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - since) / 1000))), 1000);
     return () => clearInterval(timer);
@@ -170,38 +174,105 @@ function Duration({ since }: { since: number }) {
   return <span className={styles.time}>{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>;
 }
 
-function ActiveCall({ view, mute, camera, end }: { view: CallView; mute: () => void; camera: () => void; end: () => void }) {
-  const [small, setSmall] = useState(false);
-  const { call, remote, local, video } = view;
-  const sizeLabel = small ? "Expand call" : "Minimize call";
-  const micLabel = view.muted ? "Unmute microphone" : "Mute microphone";
-  const cameraLabel = view.camera ? "Turn camera off" : "Turn camera on";
-  return <div className={styles.active} data-video={video && !small && !!local} data-small={small}>
-    <div className={styles.person}>
-      {call ? <Avatar peer={call.peer}/> : <span className={styles.avatar}>{video ? <Video/> : <Phone/>}</span>}
-      <div>
-        <strong>{call?.peer.name ?? (video ? "Video call" : "Voice call")}</strong>
-        <span><span role="status">{view.status}</span>{view.started && <Duration since={view.started}/>}</span>
-      </div>
-      {local && <button type="button" aria-label={sizeLabel} title={sizeLabel} onClick={() => setSmall(!small)}>
-        {small ? <Maximize2 size={16}/> : <Minimize2 size={16}/>}
-      </button>}
-    </div>
-    {video && local && !small && <div className={styles.stage}>
-      {view.started && view.remoteCamera && remote ? <Screen stream={remote}/> :
-        call && <div className={styles.fallback}><Avatar peer={call.peer}/>
-          {view.started && <span>Camera off</span>}</div>}
-      {view.camera && <Screen local stream={local}/>}
+function Stage({ view }: { view: CallView }) {
+  const { display, video, local, participants, groupName } = view;
+  const shares = participants.filter(person => person.screen);
+  const presenting = !!display || !!shares.length;
+  const gallery = !!groupName || presenting;
+  const count = participants.length + (gallery ? 1 : 0);
+  return <div className={styles.stage} data-presenting={presenting}>
+    {presenting && <div className={styles.presentations} data-many={shares.length + Number(!!display) > 1}>
+      {shares.map(person => <div className={styles.tile} key={person.id}>
+        <Screen stream={person.screen!} display/>
+        <span className={styles.caption}><ScreenShare size={14}/>{person.peer.name}</span>
+      </div>)}
+      {display && <div className={styles.tile}>
+        <Screen stream={display} display local/>
+        <span className={styles.caption}><ScreenShare size={14}/>Your screen</span>
+      </div>}
     </div>}
-    {remote && <Sound stream={remote}/>}
+    <div className={styles.people} data-count={Math.min(count, 5)}>
+      {participants.map(person => {
+        const connected = person.state === "connected";
+        return <div className={styles.tile} key={person.id}>
+          {connected && person.camera && person.media ? <Screen stream={person.media}/> :
+            <div className={styles.fallback}><Avatar peer={person.peer}/>
+              {connected && video && <span>Camera off</span>}
+            </div>}
+          {gallery && <span className={styles.caption}>
+            {person.peer.name}{!connected && (person.state === "failed" ? " · Unavailable" : " · Connecting…")}
+          </span>}
+        </div>;
+      })}
+      {gallery && <div className={styles.tile}>
+        {local && view.camera ? <Screen local stream={local}/> :
+          <span className={styles.avatar}>{view.muted ? <MicOff/> : <Mic/>}</span>}
+        <span className={styles.caption}>{view.muted && <MicOff size={14}/>}You</span>
+      </div>}
+      {!gallery && !count && view.call && <div className={styles.tile}><Avatar peer={view.call.peer}/></div>}
+    </div>
+    {!gallery && local && view.camera && <div className={styles.preview}><Screen local stream={local}/></div>}
+  </div>;
+}
+
+function Control({ label, action, children, pressed, disabled, className }: {
+  label: string; action: () => void; children: ReactNode; pressed?: boolean; disabled?: boolean; className?: string;
+}) {
+  return <button type="button" aria-label={label} title={label} onClick={action}
+    aria-pressed={pressed} disabled={disabled} className={className}>{children}</button>;
+}
+
+type Mode = "normal" | "minimized" | "maximized";
+
+function ActiveCall({ view, mute, camera, share, hide, end }: {
+  view: CallView; mute: () => void; camera: () => void; share: () => void; hide: () => void; end: () => void;
+}) {
+  const [mode, setMode] = useState<Mode>("normal");
+  const small = mode === "minimized";
+  const full = mode === "maximized";
+  const { call, local, video, groupName, participants, display } = view;
+  const stage = !!local && !small && (full || video || !!groupName || !!display || participants.some(p => p.screen));
+  const shareLabel = display ? "Stop sharing" : view.choosingScreen ? "Choosing screen…" : "Share screen";
+  const shareButton = <Control label={shareLabel} action={share} pressed={!!display}
+    disabled={!display && !!view.choosingScreen} className={styles.share}>
+    {display ? <ScreenShareOff/> : <ScreenShare/>}{display && !small && <span>Stop sharing</span>}
+  </Control>;
+  return <div className={styles.active} data-stage={stage} data-mode={mode} onKeyDown={event => {
+    if (event.key === "Escape" && full) {
+      event.stopPropagation();
+      setMode("normal");
+    }
+  }}>
+    <div className={styles.person}>
+      {groupName ? <span className={styles.avatar}><Users size={21}/></span> : call ? <Avatar peer={call.peer}/> :
+        <span className={styles.avatar}>{video ? <Video/> : <Phone/>}</span>}
+      <div>
+        <strong>{groupName ?? call?.peer.name ?? (video ? "Video call" : "Voice call")}</strong>
+        <span><span role="status">{view.status}</span>{view.started && <Duration since={view.started}/>}
+          {groupName && view.started && !small && <span>{participants.length + 1} people</span>}
+        </span>
+      </div>
+      <div className={styles.window}>
+        <Control label="Hide call" action={hide}><EyeOff/></Control>
+        <Control label={small ? "Expand call" : "Minimize call"} action={() => setMode(small ? "normal" : "minimized")}>
+          {small ? <Square/> : <Minus/>}
+        </Control>
+        <Control label={full ? "Restore call" : "Maximize call"} action={() => setMode(full ? "normal" : "maximized")}>
+          {full ? <Minimize/> : <Maximize/>}
+        </Control>
+      </div>
+    </div>
+    {stage && <Stage view={view}/>}
+    {view.shareError && <p className={styles.warning} role="status">{view.shareError}</p>}
     <div className={styles.controls}>
-      {local && <button type="button" aria-label={micLabel} title={micLabel} aria-pressed={view.muted} onClick={mute}>
+      {local && <Control label={view.muted ? "Unmute microphone" : "Mute microphone"} pressed={view.muted} action={mute}>
         {view.muted ? <MicOff/> : <Mic/>}
-      </button>}
-      {video && local && <button type="button" aria-label={cameraLabel} title={cameraLabel} aria-pressed={!view.camera} onClick={camera}>
+      </Control>}
+      {video && local && <Control label={view.camera ? "Turn camera off" : "Turn camera on"} pressed={!view.camera} action={camera}>
         {view.camera ? <Video/> : <VideoOff/>}
-      </button>}
-      <button type="button" className={styles.end} title="End call" aria-label="End call" onClick={end}><PhoneOff/></button>
+      </Control>}
+      {view.started && shareButton}
+      <Control label={groupName ? "Leave meeting" : "End call"} className={styles.end} action={end}><PhoneOff/></Control>
     </div>
   </div>;
 }

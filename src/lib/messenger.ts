@@ -39,6 +39,7 @@ export type ChatMessage = {
 };
 export type Conversation = {
   unavailableName?: string | null;
+  meeting?: CallInfo | null;
   id: string; name: string | null; memberIds: string[]; pinned: boolean; muted: boolean;
   unread: number; typing: string[]; readThrough: Record<string, string>; version: string;
   latest: { id: string; senderId: string; body: string; createdAt: string } | null;

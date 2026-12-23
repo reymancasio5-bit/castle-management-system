@@ -67,19 +67,35 @@ The last five commands return `{ ok: true }`. Each conversation includes its lat
 
 For attachments, send multipart form data to the same endpoint with one serialized `send` command in `command` and 1–5 nonempty `files` totaling up to 4 MiB. The message and files commit together. `GET /api/messenger/files?id=<uuid>` downloads the file. Append `&inline=1` to preview server-recognized PNG, JPEG, GIF or WebP images. Other files download as binary attachments. Inaccessible and deleted files return HTTP 404.
 
-#### Voice and video calls
+#### Direct calls and group meetings
 
-Send [call commands](src/lib/calls.ts) to `POST /api/messenger/calls` for direct chats only. WebRTC carries the media. Castle handles signaling. Use a distinct `tab` UUID per browser tab and the returned call UUID as `id`.
+Send [call commands](src/lib/calls.ts) to `POST /api/messenger/calls`. WebRTC carries the media. Castle handles signaling. Use a distinct private `tab` UUID per browser tab and the returned call or meeting UUID as `id`. A user can participate in only one call or meeting at a time.
+
+Direct chats use the following commands.
 
 | type | Fields | Result |
 | --- | --- | --- |
 | start | conversationId, video, tab | Returns `{ call, iceServers }`. If either participant is busy, returns HTTP 409. |
 | accept | id, tab | Only the recipient can answer. Returns `{ call, iceServers, offer }`. |
-| sync | id, tab, received, needDescription, camera, description?, candidates? | Send the local SDP offer or answer and cumulative ICE candidates. Set `received` to the remote candidate count already processed. Returns `{ state, camera, description?, candidates }` with new remote candidates. |
+| sync | id, tab, received, needDescription, camera, sharing?, description?, candidates? | Send the local SDP offer or answer and cumulative ICE candidates. Set `received` to the remote candidate count already processed. Returns `{ state, camera, sharing, description?, candidates }` with new remote candidates. |
 | decline | id | Only the recipient can decline a ringing call. Returns `{ ok: true }`. |
 | end | id, tab | Either participant can end the call. Returns `{ ok: true }`. |
 
 Messenger sync exposes `incoming` only to the recipient once the offer is ready. Only the initiating and answering tabs can sync or end the call. Ringing expires after 45 seconds. Active calls require both participants to keep polling. Expired or inaccessible calls return HTTP 404.
+
+Group chats support one live meeting per conversation. Messenger sync includes a `meeting` on the conversation while it is joinable and an `incoming` invitation for available members who have yet to respond in the first 45 seconds. The invitation includes `groupName` and the starter's profile in `peer`.
+
+| type | Fields | Result |
+| --- | --- | --- |
+| startMeeting | conversationId, video, tab | Creates a meeting and joins the starter. Returns `{ call, iceServers, participantId }`. |
+| joinMeeting | id, tab | Joins a live meeting. Returns the same fields as `startMeeting`, with a new public participant UUID on each join. |
+| declineMeeting | id | Dismisses this member's invitation. Returns `{ ok: true }`. The member can still join a live meeting from chat. |
+| syncMeeting | id, tab, camera, sharing, peers | Returns `{ state, peers }`. State is `ringing`, `active`, `declined` or `ended`. Only the joined tab can exchange signals. |
+| leaveMeeting | id, tab | Removes this participant and their pairwise signals. Returns `{ ok: true }`. |
+
+Start polling with an empty `peers` array. Each response lists the other current participants with `participantId`, `peer`, `camera`, `sharing`, optional `description` and new `candidates`. Send one entry per remote participant with their `participantId`, `received`, `needDescription` and optional `description` and `candidates` as in direct sync. The participant with the lexicographically smaller UUID offers. Each pair exchanges signals privately. Stop sending to departed participants. A participant expires after 90 seconds without polling. Once active, a meeting ends when fewer than two participants remain.
+
+In both modes, negotiate audio, then camera video if requested, then a separate send/receive video transceiver for the screen. Set `sharing` when sending display video. The microphone and camera remain independent.
 
 ### Project and task updates
 

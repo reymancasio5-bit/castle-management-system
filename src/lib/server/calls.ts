@@ -3,11 +3,12 @@ import { createHmac, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { callRequest, type CallInfo, type CallRequest, type CallSetup, type CallSync } from "../calls";
+import { callRequest, type CallInfo, type CallRequest, type CallSetup, type CallSync, type MeetingSync } from "../calls";
 import { CastleError } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { activeEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
+import { checkAvailable, enterMeeting, meetingCommand } from "./meetings";
 import { messengerSession } from "./messenger-files";
 import { databaseFailure } from "./routes";
 
@@ -48,22 +49,32 @@ type Call = {
   ready: boolean; description: string | null; state: CallSync["state"];
   candidates: RTCIceCandidateInit[] | null;
   caller_camera: boolean; callee_camera: boolean; heartbeat: boolean;
+  caller_sharing: boolean; callee_sharing: boolean;
   peer: Member;
 };
 
-// Both participant columns reference chat_members (and therefore accounts).
-// Only the intended recipient sees a ring, and only after the offer is ready.
+// Direct invitations take priority and need an offer. A meeting negotiates
+// each connection after the member joins, so it can ring immediately.
 export async function incomingCall(db: PoolClient, viewerId: string): Promise<CallInfo | null> {
-  const { rows: [row] } = await db.query<CallInfo>(`
-    SELECT c.id, c.conversation_id AS "conversationId", c.video, c.expires_at AS "expiresAt",
-      json_build_object('id', e.id, 'name', e.data->>'name', 'initials', e.data->>'initials',
-        'color', e.data->>'color') AS peer
+  const { rows: [row] } = await db.query<{ info: CallInfo }>(`
+    SELECT jsonb_build_object('id', c.id, 'conversationId', c.conversation_id, 'video', c.video,
+      'expiresAt', c.expires_at, 'peer', jsonb_build_object('id', e.id, 'name', e.data->>'name',
+        'initials', e.data->>'initials', 'color', e.data->>'color')) AS info, c.expires_at, 1 AS priority
     FROM chat_calls c JOIN chat_conversations d ON d.id = c.conversation_id AND d.kind = 'direct'
       JOIN employees e ON e.id = c.caller_id
     WHERE c.callee_id = $1 AND c.state = 'ringing' AND c.offer IS NOT NULL AND c.expires_at > now()
       AND ${activeEmployeeSql}
-    LIMIT 1`, [viewerId]);
-  return row ?? null;
+    UNION ALL
+    SELECT jsonb_set(s.info, '{expiresAt}', to_jsonb(s.ring_until)), s.ring_until, 2
+    FROM chat_meeting_status s JOIN chat_members me ON me.conversation_id = s.conversation_id
+    WHERE me.employee_id = $1 AND s.state IN ('ringing', 'active') AND s.ring_until > now()
+      AND NOT ($1 = ANY(s.responded))
+      AND NOT EXISTS (SELECT 1 FROM chat_calls WHERE $1 IN (caller_id, callee_id)
+        AND state IN ('ringing', 'active') AND expires_at > now())
+      AND NOT EXISTS (SELECT 1 FROM chat_meeting_participants p JOIN chat_meeting_status other ON other.id = p.meeting_id
+        WHERE p.employee_id = $1 AND p.seen_at > now() - interval '90 seconds' AND other.state IN ('ringing', 'active'))
+    ORDER BY priority, expires_at LIMIT 1`, [viewerId]);
+  return row?.info ?? null;
 }
 
 async function start(db: PoolClient, viewerId: string, input: Extract<CallRequest, {type:"start"}>): Promise<CallSetup> {
@@ -79,9 +90,7 @@ async function start(db: PoolClient, viewerId: string, input: Extract<CallReques
   const peer = rows.find(member => member.id !== viewerId);
   if (rows.length !== 2 || !peer) throw new CastleError("Choose a direct conversation to call.", "NOT_FOUND", 404);
   await db.query("DELETE FROM chat_calls WHERE expires_at <= now()");
-  const busy = await db.query(`SELECT 1 FROM chat_calls WHERE state IN ('ringing', 'active')
-    AND (caller_id IN ($1, $2) OR callee_id IN ($1, $2)) LIMIT 1`, [viewerId, peer.id]);
-  if (busy.rowCount) throw new CastleError("One of you is already in a call. Try again shortly.", "BUSY", 409);
+  await checkAvailable(db, [viewerId, peer.id]);
   const { rows: [call] } = await db.query(`INSERT INTO chat_calls
     (conversation_id, caller_id, callee_id, caller_tab, video, caller_camera, callee_camera)
     VALUES ($1, $2, $3, $4, $5, $5, $5) RETURNING id, conversation_id AS "conversationId",
@@ -89,13 +98,19 @@ async function start(db: PoolClient, viewerId: string, input: Extract<CallReques
   return { call: { ...call, peer }, iceServers: iceServers() };
 }
 
-async function execute(db: PoolClient, viewerId: string, input: CallRequest): Promise<CallSetup | CallSync | {ok:true}> {
+async function execute(db: PoolClient, viewerId: string, input: CallRequest): Promise<CallSetup | CallSync | MeetingSync | {ok:true}> {
+  if (input.type === "startMeeting" || input.type === "joinMeeting") {
+    return { ...await enterMeeting(db, viewerId, input), iceServers: iceServers() };
+  }
+  if (input.type === "syncMeeting" || input.type === "leaveMeeting" || input.type === "declineMeeting") {
+    return meetingCommand(db, viewerId, input);
+  }
   if (input.type === "start") return start(db, viewerId, input);
   // Once connected, avoid transferring the same SDP and ICE data on every poll.
   const needDescription = input.type === "accept" || (input.type === "sync" && input.needDescription);
   const received = input.type === "sync" ? input.received : 96;
   const { rows: [row] } = await db.query<Call>(`SELECT c.id, c.video, c.caller_id, c.caller_tab,
-    c.callee_tab, c.state, c.caller_camera, c.callee_camera, c.offer IS NOT NULL AS ready,
+    c.callee_tab, c.state, c.caller_camera, c.callee_camera, c.caller_sharing, c.callee_sharing, c.offer IS NOT NULL AS ready,
     CASE WHEN $3 THEN CASE WHEN c.caller_id = $2 THEN c.answer ELSE c.offer END END AS description,
     CASE WHEN c.caller_id = $2 AND jsonb_array_length(c.callee_ice) > $4 THEN c.callee_ice
       WHEN c.callee_id = $2 AND jsonb_array_length(c.caller_ice) > $4 THEN c.caller_ice END AS candidates,
@@ -131,22 +146,24 @@ async function execute(db: PoolClient, viewerId: string, input: CallRequest): Pr
     return { ok: true };
   }
   if (row.state === "ended" || row.state === "declined") {
-    return { state: row.state, candidates: [], camera: false };
+    return { state: row.state, candidates: [], camera: false, sharing: false };
   }
   const own = caller ? "caller" : "callee";
   const other = caller ? "callee" : "caller";
   const sdp = caller ? "offer" : "answer";
   const camera = row.video && input.camera;
+  const sharing = input.sharing ?? false;
   // Candidates are cumulative and descriptions immutable. A retry after a
   // dropped response cannot duplicate candidates or overwrite a peer's signal.
-  if (input.description || input.candidates || camera !== row[`${own}_camera`] || (row.heartbeat && row.state === "active")) {
+  if (input.description || input.candidates || camera !== row[`${own}_camera`] ||
+      sharing !== row[`${own}_sharing`] || (row.heartbeat && row.state === "active")) {
     await db.query(`UPDATE chat_calls SET ${sdp} = COALESCE(${sdp}, $2),
-      ${own}_ice = COALESCE($3::jsonb, ${own}_ice), ${own}_camera = $4, ${own}_seen = now(),
+      ${own}_ice = COALESCE($3::jsonb, ${own}_ice), ${own}_camera = $4, ${own}_sharing = $5, ${own}_seen = now(),
       expires_at = CASE WHEN state = 'active' THEN ${other}_seen + interval '90 seconds' ELSE expires_at END
-      WHERE id = $1`, [row.id, input.description, input.candidates && JSON.stringify(input.candidates), camera]);
+      WHERE id = $1`, [row.id, input.description, input.candidates && JSON.stringify(input.candidates), camera, sharing]);
   }
   return {
-    state: row.state, camera: row[`${other}_camera`],
+    state: row.state, camera: row[`${other}_camera`], sharing: row[`${other}_sharing`],
     description: row.description ?? undefined,
     candidates: row.candidates?.slice(input.received) ?? [],
   };

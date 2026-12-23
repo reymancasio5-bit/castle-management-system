@@ -37,6 +37,11 @@
 .compose:hover { background: #0667cc; color: white; }
 .tool:hover, .preference:hover { background: var(--chat-hover); }
 .call:disabled { opacity: .45; }
+.join {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center; flex: none;
+  border-radius: 24px; padding: 8px 12px; color: white; background: #0c8059; font-size: 13px; font-weight: 600;
+}
+.join:hover { background: #086646; }
 .readOnly {
   display: flex; align-items: center; justify-content: center; gap: 10px;
   padding: 16px 18px; border-top: 1px solid var(--line); color: var(--muted);

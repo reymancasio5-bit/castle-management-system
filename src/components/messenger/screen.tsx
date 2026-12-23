@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { Maximize2, MessageCircle, Minus, X } from "lucide-react";
 import { useChat, useMessenger } from "./context";
+import { useCalls } from "./calls";
 import { chatName } from "./client";
 import { Directory, StartPanel } from "./directory";
 import { Thread } from "./thread";
@@ -10,13 +11,14 @@ import s from "./messenger.module.css";
 
 export function MessengerTrigger() {
   const chat = useMessenger();
-  if (!chat || chat.full) return null;
+  const { indicator } = useCalls();
+  if (!chat || chat.full) return indicator;
   const open = chat.dock !== null && !chat.minimized;
-  return <button title="Quick messages" className={s.trigger} aria-label="Quick messages" aria-expanded={open}
+  return <>{indicator}<button title="Quick messages" className={s.trigger} aria-label="Quick messages" aria-expanded={open}
     onClick={() => { if (open) chat.minimize(true); else chat.open(chat.dock ?? ""); }}>
     <MessageCircle size={20}/>
     {!!chat.unread && <i aria-label={chat.unread + " unread messages"}/>}
-  </button>;
+  </button></>;
 }
 
 export function MessagesScreen() {
