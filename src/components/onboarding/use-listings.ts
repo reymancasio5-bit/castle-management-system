@@ -8,7 +8,7 @@ import { downloadBlob, requestFile } from "@/lib/file-transfer";
 import { validateListingFiles, type FileMutation, type ListingFile } from "@/lib/listing-files";
 import {
   detailSchema, listingInput, listingInputSchema, listingRequest, resultsSchema,
-  type Detail, type Listing, type ListingQuery, type ListingRequest, type ListingWrite, type Stage,
+  type Detail, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type ListingWrite, type Stage,
 } from "@/lib/onboarding";
 import { useCastle } from "../castle-context";
 
@@ -93,6 +93,28 @@ export function useListings(filters: ListingQuery, id?: string) {
       }
     },
   });
+  const batch = useMutation({
+    scope: { id: "castle-listings" }, retry: false, gcTime: 0,
+    mutationFn: async (command: ListingBatch) => {
+      const result = await request(command).catch(handleAccessError);
+      if (result?.count !== command.listings.length) {
+        throw new CastleError("Could not confirm the change. Refresh listings before trying again.", "INVALID_RESPONSE", 502);
+      }
+    },
+    onSuccess: async (_, { action, listings }) => {
+      // The drawer closes after success. Do not refetch a deleted listing as it closes.
+      cache.removeQueries({ queryKey: [...scope, "list"], type: "inactive" });
+      void cache.invalidateQueries({ queryKey: [...scope, "alerts"] });
+      await cache.invalidateQueries({ queryKey: [...scope, "list"] });
+      const message = { archive: "archived", restore: "restored", delete: "deleted" };
+      notify((listings.length === 1 ? "Listing" : listings.length + " listings") + " " + message[action] + ".");
+    },
+    onError: error => {
+      if (error instanceof CastleError && [404, 409].includes(error.status)) {
+        void cache.invalidateQueries({ queryKey: scope });
+      }
+    },
+  });
   useEffect(() => {
     if (mode !== "demo") return;
     const refresh = (event: StorageEvent) => {
@@ -114,5 +136,5 @@ export function useListings(filters: ListingQuery, id?: string) {
     });
     notify("Moved to " + stage + ".");
   }
-  return { list, details, save, download, move };
+  return { list, details, save, download, move, batch: batch.mutateAsync };
 }

@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import type { Command, Workspace } from "../src/lib/domain";
 import { alertResponse } from "../src/lib/listing-alert-reads";
-import { checklist, detailSchema, emptyListing, resultsSchema, type ListingQuery, type ListingRequest } from "../src/lib/onboarding";
+import {
+  checklist, detailSchema, emptyListing, resultsSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest,
+} from "../src/lib/onboarding";
 import { listingAlerts } from "../src/lib/onboarding-alerts";
 import { blankTask, businessDate, onboardingToday } from "../src/lib/onboarding-plan";
 import { ONBOARDING_TEAM } from "../src/lib/teams";
 
 type Upload = Extract<ListingRequest, { type: "create" | "update" }> | { type: "attach"; id: string };
+function batch(action: ListingBatch["action"], listings: Listing[]): ListingBatch {
+  return { type: "batch", action, listings: listings.map(({ id, version, updatedAt }) => ({ id, version, updatedAt })) };
+}
+
 function fileRequests(origin: string) {
   const url = origin + "/api/onboarding/files";
   const headers = (cookie: string) => ({ origin, cookie, "X-Castle-Request": "workspace" });
@@ -75,7 +81,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   }
   const list = async (cookie: string, overrides: Partial<ListingQuery> = {}) =>
     resultsSchema.parse(await ok(cookie, { ...query, ...overrides }));
-  const detail = async (cookie: string, body: Exclude<ListingRequest, ListingQuery>) =>
+  const detail = async (cookie: string, body: Exclude<ListingRequest, ListingQuery | ListingBatch>) =>
     detailSchema.parse(await ok(cookie, body));
   const notifications = (cookie: string) => fetch(origin + "/api/notifications/onboarding", {
     headers: { cookie }, redirect: "error", cache: "no-store",
@@ -110,7 +116,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   const note = new File(["Private onboarding document contents"], "Owner agreement.txt");
   const empty = new File([], "empty.txt");
   await rejected(await upload(member, create, [photo]), 403, "FORBIDDEN");
-  let id: string, fileId: string;
+  let id: string, fileId: string, otherId: string;
   const granted = await workspace(admin, assign(ONBOARDING_TEAM));
   try {
     assert.equal(granted.employees.find(person => person.id === employee.id)?.role, "Employee");
@@ -206,7 +212,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     await invalidUpload(await upload(admin, withFiles, [note, empty]));
     assert.equal((await list(admin, { search: other.name })).listings.length, 0);
     const second = await fileResult(await upload(admin, withFiles, [note]));
-    const otherId = second.listing.id;
+    otherId = second.listing.id;
     assert.equal(second.files.length, 1);
     await checkBytes(await download(member, otherId, second.files[0].id), note);
     await rejected(await download(admin, otherId, fileId), 404, "NOT_FOUND");
@@ -229,6 +235,33 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     const summary = JSON.stringify(await ok(member, query));
     assert(![fileId, photo.name, note.name, await note.text()].some(value => summary.includes(value)),
       "File details leaked into the listings page");
+
+    // A new note changes the timestamp without changing the editable version.
+    const stale = batch("delete", [plain.listing, restored.listing]);
+    const latest = await detail(admin, { type: "log", id, kind: "Note", text: "Keep this update" });
+    assert.equal(latest.listing.version, restored.listing.version);
+    await rejected(await post(member, stale), 409, "STALE_LISTING");
+    assert.deepEqual(await readOther(), plain);
+    await checkBytes(await download(member, id, fileId), photo);
+
+    const archive = batch("archive", [plain.listing, latest.listing]);
+    assert.deepEqual(await ok(member, archive), { count: 2 });
+    const archivedRows = (await list(admin, { filter: "archived" })).listings;
+    assert.equal(archivedRows.length, 2);
+    assert.equal((await readOther()).events[0].actorId, employee.id);
+    assert.deepEqual((await alerts(member)).alerts, []);
+
+    // A replacement at one address must prevent the entire restore.
+    const replacement = await detail(admin, create);
+    const restore = batch("restore", archivedRows);
+    await rejected(await post(admin, restore), 409, "DUPLICATE_ADDRESS");
+    assert.deepEqual((await list(admin, { filter: "archived" })).listings, archivedRows);
+    assert.deepEqual(await ok(member, batch("delete", [replacement.listing])), { count: 1 });
+    assert.deepEqual(await ok(admin, restore), { count: 2 });
+    const recovered = await readOther();
+    assert.deepEqual(recovered.files, plain.files);
+    assert.deepEqual(recovered.events.slice(0, 2).map(event => event.text), ["Restored the listing", "Archived the listing"]);
+    assert.equal(recovered.listing.version, plain.listing.version + 2);
   } finally {
     await workspace(admin, assign(employee.team));
   }
@@ -250,5 +283,13 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
       "Owner confirmed availability."].some(text => raw.includes(text)),
       "Listing data leaked into the ordinary workspace response");
   }
-  console.log("Listing onboarding access, alerts, filters, history, version checks, files, archiving and revocation passed.");
+  const deletion = batch("delete", (await list(admin)).listings.filter(item => item.id === id || item.id === otherId));
+  assert.equal(deletion.listings.length, 2);
+  await rejected(await post(member, deletion), 403, "FORBIDDEN");
+  assert.deepEqual(await ok(admin, deletion), { count: 2 });
+  await rejected(await post(admin, { type: "detail", id }), 404, "NOT_FOUND");
+  await rejected(await download(admin, id, fileId), 404, "NOT_FOUND");
+  const remaining = await list(admin);
+  assert.equal(remaining.counts.all + remaining.counts.archived, 0);
+  console.log("Listing onboarding access, alerts, filters, history, version checks, files, batch actions and revocation passed.");
 }

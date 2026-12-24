@@ -4,10 +4,9 @@ import type { PoolClient } from "pg";
 import { CastleError, type Employee } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { fileReference, type FileMutation } from "../listing-files";
-import { checkRestoredListing } from "../member-transfer";
 import {
   changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, listingSchema, missingListing,
-  pageSize, teamMemberSchema, type Listing, type ListingQuery, type ListingRequest,
+  pageSize, planListingBatch, teamMemberSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type TeamMember,
 } from "../onboarding";
 import { canAccessOnboarding } from "../teams";
 import { activeEmployeeSql, sessionViewer } from "./auth";
@@ -68,6 +67,30 @@ async function detail(db: PoolClient, listing: Listing, before?: string) {
   return { listing, files, events: events.slice(0, eventPageSize), more: events.length > eventPageSize };
 }
 
+async function applyBatch(db: PoolClient, command: ListingBatch, actor: TeamMember, people: TeamMember[]) {
+  // Overlapping selections must lock their rows in the same order.
+  const { rows } = await db.query(
+    "SELECT data FROM onboarding_listings WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",
+    [command.listings.map(item => item.id)]);
+  const plan = planListingBatch(command, rows.map(row => listingSchema.parse(row.data)), actor, people);
+  if (plan.deleteIds) {
+    await db.query("DELETE FROM onboarding_files WHERE listing_id = ANY($1::text[])", [plan.deleteIds]);
+    await db.query("DELETE FROM onboarding_events WHERE listing_id = ANY($1::text[])", [plan.deleteIds]);
+    await db.query("DELETE FROM onboarding_listings WHERE id = ANY($1::text[])", [plan.deleteIds]);
+  } else {
+    await db.query(`
+      WITH changed AS (
+        UPDATE onboarding_listings l SET data = edit.listing
+        FROM jsonb_to_recordset($1::jsonb) AS edit(listing jsonb, event jsonb)
+        WHERE l.id = edit.listing->>'id'
+        RETURNING l.id, edit.event
+      )
+      INSERT INTO onboarding_events (listing_id, data) SELECT id, event FROM changed`,
+    [JSON.stringify(plan.changes)]);
+  }
+  return { count: command.listings.length };
+}
+
 type RequestCommand = ListingRequest | FileMutation | {type:"download"; id:string; fileId:string};
 
 async function execute(db: PoolClient, cookie: string, command: RequestCommand, uploads: File[] = []) {
@@ -76,7 +99,8 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
   // Access changes exclude all CRM writes, including creates and restores.
   if (writing) await db.query("SELECT singleton FROM workspace FOR SHARE");
   const viewerId = await sessionViewer(db, cookie);
-  const directory = command.type === "list" || "input" in command || (command.type === "archive" && !command.archived);
+  const directory = command.type === "list" || "input" in command || (command.type === "archive" && !command.archived) ||
+    (command.type === "batch" && command.action === "restore");
   const ids = [viewerId, ...("input" in command && command.input.assigneeId ? [command.input.assigneeId] : [])];
   const { rows } = await db.query<{data: Employee}>(`SELECT e.data FROM employees e
     WHERE ${activeEmployeeSql} ${directory ? "" : "AND e.id = ANY($1::text[])"}
@@ -86,6 +110,7 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
   if (!actor) throw new CastleError("You need access to Onboarding Team.", "FORBIDDEN", 403);
   if (command.type === "list") return { people, ...await search(db, command, people.map(person => person.id)) };
   if (command.type === "download") return readListingFile(db, command.id, command.fileId);
+  if (command.type === "batch") return applyBatch(db, command, actor, people);
 
   let previous: Listing | undefined;
   if (command.type !== "create") {
@@ -107,20 +132,21 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
     }
   }
   const { listing, event } = changeListing(command, previous, actor, people);
-  if (command.type === "archive" && !command.archived) checkRestoredListing(listing, event, people);
-  try {
-    if (previous) await db.query("UPDATE onboarding_listings SET data = $1 WHERE id = $2", [listing, listing.id]);
-    else await db.query("INSERT INTO onboarding_listings (data) VALUES ($1)", [listing]);
-  } catch (error) {
-    if (error instanceof Error && "constraint" in error && error.constraint === "onboarding_address") throw duplicateAddress();
-    throw error;
-  }
+  if (previous) await db.query("UPDATE onboarding_listings SET data = $1 WHERE id = $2", [listing, listing.id]);
+  else await db.query("INSERT INTO onboarding_listings (data) VALUES ($1)", [listing]);
   await db.query("INSERT INTO onboarding_events (listing_id, data) VALUES ($1, $2)", [listing.id, event]);
   if (uploads.length) {
     const added = await storeListingFiles(db, listing.id, actor, uploads);
     await db.query("INSERT INTO onboarding_events (listing_id, data) VALUES ($1, $2)", [listing.id, added]);
   }
   return detail(db, listing);
+}
+
+function listingFailure(error: unknown) {
+  if (error instanceof Error && "constraint" in error && error.constraint === "onboarding_address") {
+    return databaseFailure(duplicateAddress());
+  }
+  return databaseFailure(error);
 }
 
 // Reads also use POST to keep searches for an owner's phone or address out
@@ -132,7 +158,7 @@ export async function onboarding(request: NextRequest) {
     const command = listingRequest.parse(await mutationBody(request));
     const result = await transaction(db => execute(db, cookie.value, command));
     return NextResponse.json(result, { headers });
-  } catch (error) { return databaseFailure(error); }
+  } catch (error) { return listingFailure(error); }
 }
 
 export async function onboardingFiles(request: NextRequest) {
@@ -150,5 +176,5 @@ export async function onboardingFiles(request: NextRequest) {
     }
     const result = await transaction(db => execute(db, cookie.value, command, files));
     return result instanceof Response ? result : NextResponse.json(result, { headers });
-  } catch (error) { return databaseFailure(error); }
+  } catch (error) { return listingFailure(error); }
 }

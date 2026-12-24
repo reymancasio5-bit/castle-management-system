@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CastleError } from "./domain";
 import { listingFileSchema } from "./listing-files";
+import { checkRestoredListing } from "./member-transfer";
 import { activeChecks, businessDate, checklist, deadline, defaultPlan, isWaiting, issueBlocker, lead, onboardingToday,
   outstanding, phaseOwner, phases, planSchema, reviewerId, stages } from "./onboarding-plan";
 
@@ -117,11 +118,17 @@ export const listingRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("create"), input: listingInputSchema }),
   z.strictObject({ type: z.literal("update"), id, version, input: listingInputSchema }),
   z.strictObject({ type: z.literal("archive"), id, version, archived: z.boolean() }),
+  z.strictObject({
+    type: z.literal("batch"), action: z.enum(["archive", "restore", "delete"]),
+    listings: z.array(z.strictObject({ id, version, updatedAt: z.iso.datetime() })).min(1).max(pageSize)
+      .refine(items => new Set(items.map(item => item.id)).size === items.length, "Select each listing once."),
+  }),
   z.strictObject({ type: z.literal("log"), id, kind: z.enum(contactKinds), text: text(4000).min(1, "Enter an update.") }),
 ]);
 export type ListingRequest = z.infer<typeof listingRequest>;
 export type ListingQuery = Extract<ListingRequest, {type:"list"}>;
-export type ListingWrite = Exclude<ListingRequest, {type:"list"|"detail"}>;
+export type ListingBatch = Extract<ListingRequest, {type:"batch"}>;
+export type ListingWrite = Exclude<ListingRequest, {type:"list"|"detail"|"batch"}>;
 export const resultsSchema = z.object({
   people: z.array(teamMemberSchema), listings: z.array(listingSchema),
   counts: z.record(z.enum(filters), z.number().nonnegative()),
@@ -151,6 +158,25 @@ export function duplicateAddress() {
 }
 export function missingListing() {
   return new CastleError("This listing could not be found.", "NOT_FOUND", 404);
+}
+
+// Check the entire selection before writing. Notes and files change updatedAt
+// without incrementing the editable version.
+export function planListingBatch(command: ListingBatch, listings: Listing[], actor: TeamMember, people: TeamMember[]) {
+  const current = new Map(listings.map(item => [item.id, item]));
+  const selected = command.listings.map(({ id, version, updatedAt }) => {
+    const item = current.get(id);
+    if (!item) throw missingListing();
+    if (version !== item.version || updatedAt !== item.updatedAt) {
+      throw new CastleError("A selected listing changed. Review your selection and try again.", "STALE_LISTING", 409);
+    }
+    return item;
+  });
+  if (command.action === "delete") return { deleteIds: selected.map(item => item.id) };
+  const archived = command.action === "archive";
+  return { changes: selected.map(item => changeListing({
+    type: "archive", id: item.id, version: item.version, archived,
+  }, item, actor, people)) };
 }
 
 function advancePlan(input: ListingInput, previous: Listing | undefined, actor: TeamMember, people: TeamMember[]) {
@@ -259,8 +285,10 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
   }
   if (command.type === "archive" && previous) {
     if (previous.archived === command.archived) throw new CastleError("This listing already has that status.", "UNCHANGED", 409);
-    return { listing: { ...previous, archived: command.archived, version: previous.version + 1, updatedAt: now },
-      event: event(command.archived ? "Archived the listing" : "Restored the listing") };
+    const listing = { ...previous, archived: command.archived, version: previous.version + 1, updatedAt: now };
+    const activity = event(command.archived ? "Archived the listing" : "Restored the listing");
+    if (!command.archived) checkRestoredListing(listing, activity, people);
+    return { listing, event: activity };
   }
   if (!("input" in command)) throw missingListing();
   const input = structuredClone(command.input);

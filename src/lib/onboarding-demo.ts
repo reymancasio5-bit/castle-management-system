@@ -2,15 +2,15 @@ import { z } from "zod";
 import { CastleError, type Employee, type Workspace } from "./domain";
 import { castleApi } from "./api";
 import { browserFiles } from "./browser-files";
-import { checkRestoredListing, listingTransferText } from "./member-transfer";
+import { listingTransferText } from "./member-transfer";
 import {
   attachRequest, fileEvent, fileReference, listingFile, listingFileSchema, validateListingFiles,
   type FileMutation, type ListingFile,
 } from "./listing-files";
 import {
   changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema,
-  filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, stages, teamMemberSchema,
-  type Listing, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
+  filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, planListingBatch, stages, teamMemberSchema,
+  type Listing, type ListingBatch, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
 import { canAccessOnboarding } from "./teams";
 import { localDay } from "./local-day";
@@ -101,6 +101,11 @@ export function demoResults(listings: Listing[], people: TeamMember[], query: Li
 
 function addressKey(address: string) { return address.trim().toLowerCase().replace(/\s+/g, " "); }
 
+function checkAddress(listings: Listing[], listing: Listing) {
+  if (!listing.archived && listings.some(item => item.id !== listing.id && !item.archived &&
+      addressKey(item.address) === addressKey(listing.address))) throw duplicateAddress();
+}
+
 function eligiblePeople(workspace: Workspace) {
   return workspace.employees.filter(canAccessOnboarding).map(p => teamMemberSchema.parse(p));
 }
@@ -176,9 +181,11 @@ function publish(state: Storage, filesChanged: boolean) {
   fallback = state;
 }
 
+async function discard(keys: string[][]) {
+  if (keys.length) await browserFiles("readwrite", store => keys.map(key => store.delete(key))[0]);
+}
+
 async function save(state: Storage, id: string, files: File[], added: ListingFile[], removed?: ListingFile) {
-  const discard = (items: ListingFile[]) => browserFiles("readwrite", store =>
-    items.map(item => store.delete(fileKey(id, item.id)))[0]).catch(() => {});
   // Save all new bytes in one transaction before publishing any references.
   if (added.length) {
     try {
@@ -188,11 +195,44 @@ async function save(state: Storage, id: string, files: File[], added: ListingFil
   }
   try { publish(state, !!added.length || !!removed); }
   catch (error) {
-    if (added.length) await discard(added);
+    await discard(added.map(item => fileKey(id, item.id))).catch(() => {});
     throw error;
   }
   // An unsuccessful edit must leave the old file intact.
-  if (removed) await discard([removed]);
+  if (removed) await discard([fileKey(id, removed.id)]).catch(() => {});
+}
+
+async function applyBatch(state: Storage, command: ListingBatch, actor: TeamMember, people: TeamMember[]) {
+  const plan = planListingBatch(command, state.listings, actor, people);
+  if (plan.deleteIds) {
+    const ids = new Set(plan.deleteIds);
+    const keys = plan.deleteIds.flatMap(id => (state.files[id] ?? []).map(file => fileKey(id, file.id)));
+    const next = {
+      listings: state.listings.filter(item => !ids.has(item.id)),
+      history: { ...state.history }, files: { ...state.files },
+    };
+    for (const id of ids) {
+      delete next.history[id];
+      delete next.files[id];
+    }
+    // Keep the original references until the IndexedDB transaction commits.
+    // If it aborts, all bytes are still available and we can restore the selection.
+    publish(next, keys.length > 0);
+    try { await discard(keys); }
+    catch {
+      publish(state, true);
+      throw new CastleError("Could not delete listing files. Check browser storage and try again.", "DEMO_STORAGE_ERROR");
+    }
+  } else {
+    // Changes stay private until every restore passes the active address check.
+    for (const { listing, event } of plan.changes) {
+      checkAddress(state.listings, listing);
+      state.listings[state.listings.findIndex(item => item.id === listing.id)] = listing;
+      (state.history[listing.id] ??= []).unshift(event);
+    }
+    publish(state, false);
+  }
+  return { count: command.listings.length };
 }
 
 export async function demoRequest(value: ListingRequest | FileMutation, files: File[] = []) {
@@ -206,6 +246,7 @@ export async function demoRequest(value: ListingRequest | FileMutation, files: F
     }
     if (command.type === "attach" || files.length) validateListingFiles(files);
     if (command.type === "list") return demoResults(state.listings, people, command);
+    if (command.type === "batch") return applyBatch(state, command, actor, people);
     const previous = "id" in command ? state.listings.find(item => item.id === command.id) : undefined;
     if (command.type === "detail") {
       if (!previous) throw missingListing();
@@ -223,11 +264,9 @@ export async function demoRequest(value: ListingRequest | FileMutation, files: F
     } else {
       const change = changeListing(command, previous, actor, people);
       listing = change.listing;
-      if (command.type === "archive" && !command.archived) checkRestoredListing(listing, change.event, people);
       changes.push(change.event);
     }
-    if (!listing.archived && state.listings.some(item => item.id !== listing.id && !item.archived &&
-        addressKey(item.address) === addressKey(listing.address))) throw duplicateAddress();
+    checkAddress(state.listings, listing);
 
     const current = state.files[listing.id] ?? [];
     const added = files.map(file => listingFile(file, actor));

@@ -277,7 +277,8 @@ The server checks the current employee on every request. Administrators and memb
 | detail | id, before? | Listing, up to 20 newest events and a more flag. Pass the oldest returned event ID as before for the next page. |
 | create | input | New listing and creation event. Require a name, full address, eligible specialist and plan. |
 | update | id, version, input | Replace editable fields and increment the version. Require all launch checks, a current assignee and no blocker for Live. |
-| archive | id, version, archived | Archive or restore the listing and increment the version. Archived records are read-only until restored. |
+| archive | id, version, archived | Archive or restore the listing and increment the version. Restore archived records before editing them. |
+| batch | action, listings | Send `archive`, `restore` or `delete` with 1–20 distinct `{id, version, updatedAt}` entries. Returns `{count}` for the entire selection. |
 | log | id, kind, text | Append a Note, Call, Email or Meeting without overwriting fields or changing the edit version. |
 
 Use the strict schemas in `src/lib/onboarding.ts` and `src/lib/onboarding-plan.ts`. The six workflow stages run from Intake through Go-Live & Handover. Live is the closed state. The plan contains the Sales completion date, optional preparation override and extension request, reviewer, Listing Team contact, STR licence information, check-in date, preparation checkpoints, task states, corrections and issue reports. Completed task IDs and any explicit task states must agree. Stage advances validate earlier checks, licence status, unresolved issues and approval. The server derives the specialist’s checkpoint start, follow-up activity and approval dates. Only administrators can designate a reviewer. Legacy handovers retain their existing checks.
@@ -286,11 +287,13 @@ Use the strict schemas in `src/lib/onboarding.ts` and `src/lib/onboarding-plan.t
 
 Dates use YYYY-MM-DD and an empty string represents an unset date. The server calculates `nextFollowUp` from listing, waiting task and pending licence dates. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
 
-Writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
+Batch actions apply to the full selection or none of it. Send the exact version and timestamp from each listing to detect both edits and new activity. Archive and restore retain files and record an event for each listing. Delete permanently removes active or archived listings and their files and activity history.
+
+Other writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
 
 ### Listing attachments
 
-Apply `004_listing_files.sql` before deploying. The first detail page and successful writes include a `files` array with each attachment's `id`, `name`, byte `size`, `actorId`, `actorName` and `createdAt`. Older activity pages return an empty files array. Keep file metadata and bytes out of workspace snapshots and listing searches.
+Apply `004_listing_files.sql` before deploying. The first detail page and successful writes that return a detail response include a `files` array with each attachment's `id`, `name`, byte `size`, `actorId`, `actorName` and `createdAt`. Older activity pages return an empty files array. Keep file metadata and bytes out of workspace snapshots and listing searches.
 
 Use the same session and onboarding membership checks on every request to `/api/onboarding/files`. Both write methods require the same origin and `X-Castle-Request: workspace` header as other onboarding writes.
 

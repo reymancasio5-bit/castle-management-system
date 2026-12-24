@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   changeListing, checklist, emptyListing, followUpDue, laneSize, listingInput, listingInputSchema, listingRequest, listingSchema, pageSize,
-  type Listing, type ListingInput, type ListingQuery, type TeamMember,
+  planListingBatch, type Listing, type ListingBatch, type ListingInput, type ListingQuery, type TeamMember,
 } from "../src/lib/onboarding";
 import { listingAlerts } from "../src/lib/onboarding-alerts";
 import { demoResults } from "../src/lib/onboarding-demo";
@@ -281,6 +281,49 @@ test("a concurrent contact log preserves a pending edit and a later stale edit i
   assert.equal(saved.listing.lastContact, log.listing.lastContact);
   assert.match(saved.event.text, /Moved from Intake to Listing Preparation/);
   assert.throws(() => changeListing(update, saved.listing, actor, people), { code: "STALE_LISTING" });
+});
+
+test("listing batches require distinct, versioned targets and accept up to one page", () => {
+  const { id, version, updatedAt } = start();
+  const target = { id, version, updatedAt };
+  const command: ListingBatch = { type: "batch", action: "delete", listings: [target] };
+  const page = Array.from({ length: pageSize }, (_, index) => ({ ...target, id: "item-" + index }));
+  assert.deepEqual(listingRequest.parse(command), command);
+  assert.ok(listingRequest.safeParse({ ...command, listings: page }).success);
+  for (const listings of [
+    [], [...page, target], [target, { ...target, version: version + 1 }], [{ id, version }],
+    [{ id, updatedAt }], [{ ...target, archived: true }],
+  ]) assert.equal(listingRequest.safeParse({ ...command, listings }).success, false);
+  assert.equal(listingRequest.safeParse({ ...command, action: "unknown" }).success, false);
+});
+
+test("listing batches check each selection and protect newer edits and activity", () => {
+  const first = start();
+  const second = start({ address: "42 Maple Lane" });
+  const selected = [first, second].map(({ id, version, updatedAt }) => ({ id, version, updatedAt }));
+  const remove: ListingBatch = { type: "batch", action: "delete", listings: selected };
+  const execute = (items: Listing[]) => planListingBatch(remove, items, actor, people);
+  assert.throws(() => execute([first]), { code: "NOT_FOUND" });
+  assert.throws(() => execute([first, { ...second, version: second.version + 1 }]), { code: "STALE_LISTING" });
+  assert.throws(() => execute([first, { ...second, updatedAt: "2000-01-01T00:00:00.000Z" }]), { code: "STALE_LISTING" });
+  const result = execute([start(), second, { ...first, archived: true }]);
+  assert.deepEqual(result.deleteIds, [first.id, second.id]);
+});
+
+test("batch archive and restore keep each listing's history and recheck assignees", () => {
+  const items = [start(), start({ address: "42 Maple Lane", assigneeId: writer.id })];
+  const targets = (rows: Listing[]) => rows.map(({ id, version, updatedAt }) => ({ id, version, updatedAt }));
+  const archive: ListingBatch = { type: "batch", action: "archive", listings: targets(items) };
+  const { changes } = planListingBatch(archive, items, actor, people);
+  assert(changes);
+  assert.equal(changes.length, 2);
+  assert(changes.every(({ listing, event }) => listing.archived && listing.version === 2 && event.actorId === actor.id));
+  const archived = changes.map(item => item.listing);
+  const restore: ListingBatch = { type: "batch", action: "restore", listings: targets(archived) };
+  const restored = planListingBatch(restore, archived, actor, [actor]).changes;
+  assert(restored);
+  assert.deepEqual(restored.map(({ listing }) => listing.assigneeId), [actor.id, ""]);
+  assert(restored.every(({ listing, event }) => !listing.archived && listing.version === 3 && event.text.startsWith("Restored")));
 });
 
 test("table pages, lane limits and overdue totals remain consistent with archived records", () => {

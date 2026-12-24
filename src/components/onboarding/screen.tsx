@@ -5,11 +5,12 @@ import {
   AlarmClock, Archive, ArrowDownWideNarrow, CircleAlert, CircleCheck, Columns3, House,
   HousePlus, ListFilter, ListTree, Plus, Search, SlidersHorizontal, Table2, Users, X,
 } from "lucide-react";
-import { stages, type ListingQuery } from "@/lib/onboarding";
+import { pageSize, stages, type ListingQuery } from "@/lib/onboarding";
 import { CastleError } from "@/lib/domain";
 import { useCastle } from "../castle-context";
 import { onboardingToday } from "@/lib/onboarding-plan";
 import { ListingPanel } from "./listing-panel";
+import type { ListingTarget } from "./listing-actions";
 import { useListings } from "./use-listings";
 import { ListingTable, Pipeline } from "./views";
 import s from "./screen.module.css";
@@ -33,9 +34,10 @@ export default function OnboardingScreen({ section }: {section?: string}) {
   const searchInput = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const id = section === "new" ? undefined : section;
-  const { list, details, save, download, move } = useListings(query, id);
+  const { list, details, save, download, move, batch } = useListings(query, id);
   const data = list.data;
-  const detail = details.data?.pages[0];
+  const removed = details.error instanceof CastleError && details.error.code === "NOT_FOUND";
+  const detail = removed ? undefined : details.data?.pages[0];
   const archive = query.filter === "archived";
   const total = stages.reduce((sum, stage) => sum + (data?.byStage[stage] ?? 0), 0);
   const advanced = [query.assigneeId, query.stage, query.sort !== defaults.sort].filter(Boolean).length;
@@ -52,6 +54,13 @@ export default function OnboardingScreen({ section }: {section?: string}) {
     setSearch("");
     apply({ search: "" });
     searchInput.current?.focus();
+  }
+  async function applyAction({ action, listings }: ListingTarget) {
+    await batch({ type: "batch", action, listings: listings.map(({ id, version, updatedAt }) => ({ id, version, updatedAt })) });
+    if (query.page > 1 && data && data.listings.every(row => listings.some(item => item.id === row.id)) &&
+        total <= query.page * pageSize) {
+      apply({ page: query.page - 1 });
+    }
   }
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -136,7 +145,9 @@ export default function OnboardingScreen({ section }: {section?: string}) {
             : filtered ? <button onClick={() => reset(true)}>Show All Listings</button>
             : !archive && <button onClick={() => open("new")}><Plus size={16}/>Add First Listing</button>}
         </div> : query.view === "table"
-          ? <ListingTable data={data} open={open} page={data.criteria.page} changePage={page => apply({ page })} today={query.today} total={total}/>
+          ? <ListingTable key={JSON.stringify(data.criteria)} data={data} open={open} page={data.criteria.page}
+              changePage={page => apply({ page })} today={query.today} total={total}
+              pending={list.isPlaceholderData || search.trim() !== query.search} onAction={applyAction}/>
           : <Pipeline data={data} open={open} today={query.today} move={move} showAll={stage => apply({ view: "table", stage })}/>}
       </div>
     </>}
@@ -161,10 +172,7 @@ export default function OnboardingScreen({ section }: {section?: string}) {
             await save({ type: "update", id, version, input }, files);
           }
         }}
-        onArchive={async () => {
-          if (!detail) return;
-          await save({ type: "archive", id: detail.listing.id, version: detail.listing.version, archived: !detail.listing.archived });
-        }}
+        onAction={applyAction}
         onLog={async (kind, text) => { if (id) await save({type:"log", id, kind, text}); }}/>}
   </section>;
 }

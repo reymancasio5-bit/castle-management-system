@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { AlarmClock, ArrowRight, BedDouble, Building, Building2, ChevronLeft, ChevronRight, CircleAlert, House, Hotel, TreePine, UserRound } from "lucide-react";
+import { faEllipsis } from "@fortawesome/free-solid-svg-icons";
+import { AlarmClock, ArrowRight, BedDouble, Building, Building2, ChevronLeft, ChevronRight, CircleAlert, House, Hotel, TreePine, UserRound, X } from "lucide-react";
 import { activeChecks, stageProgress, deadline } from "@/lib/onboarding-plan";
 import { Risk } from "./workflow";
 import { followUpDue, nextFollowUp, pageSize, stages, type Listing, type PropertyType, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
 import { formatDay } from "../work/work-logic";
+import { Menu } from "../boards/ui";
+import { ListingActions, ListingConfirmation, type ApplyListingAction, type ListingTarget } from "./listing-actions";
 import s from "./screen.module.css";
 
 type ViewProps = {
@@ -57,47 +60,85 @@ function FollowUp({ item, today }: {item: Listing; today: string}) {
   </span>;
 }
 
-export function ListingTable({ data, open, today, page, changePage, total }: ViewProps & {
+export function ListingTable({ data, open, today, page, changePage, total, pending, onAction }: ViewProps & {
   page: number; total: number; changePage: (page: number) => void;
+  pending: boolean; onAction: ApplyListingAction;
 }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [target, setTarget] = useState<ListingTarget>();
+  const chosen = data.listings.filter(item => selected.includes(item.id));
+  const all = chosen.length === data.listings.length;
   const people = new Map(data.people.map(p => [p.id, p]));
   const start = (page - 1) * pageSize;
-  return <div className={s.surface}>
-    <table className={s.table} aria-label="Onboarding listings">
-      <thead><tr>
-        <th>Listing</th><th>Stage</th><th>Specialist</th><th>Progress</th>
-        <th>Follow-up</th><th>Target Launch</th><th className={s.contact}>Primary Contact</th><th aria-label="Open"/>
-      </tr></thead>
-      <tbody>{data.listings.map(item => <tr key={item.id} onClick={() => open(item.id)}>
-        <td><button className={s.property} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
-          aria-label={"Open " + item.name} title={item.name + " · " + item.address}>
-          <Property item={item}/>
-        </button></td>
-        <td><div className={s.stageCell}>
-          <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
-          {!item.archived && <Risk listing={item} today={today}/>}
-          {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
-        </div></td>
-        <td><Assignee person={people.get(item.assigneeId)}/></td>
-        <td><Progress item={item}/></td>
-        <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>
-        <td><span className={s.mobileLabel}>Target Launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
-        <td className={s.contact}><span className={s.lines}>
-          <span title={item.contactName}>{item.contactName || "—"}</span>
-          <small title={item.contactEmail || item.contactPhone}>{item.contactEmail || item.contactPhone}</small>
-        </span></td>
-        <td><ChevronRight size={16} aria-hidden/></td>
-      </tr>)}</tbody>
-    </table>
-    {total > pageSize && <footer className={s.pagination}>
-      <span aria-live="polite">{start + 1}–{Math.min(total, start + pageSize)} of {total} listings</span>
-      <div>
-        <button aria-label="Previous page" disabled={page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft size={16}/></button>
-        {page} / {Math.ceil(total / pageSize)}
-        <button aria-label="Next page" disabled={start + pageSize >= total} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
+  return <>
+    {!pending && chosen.length > 0 && <div className={"bd-bulk " + s.bulk} role="group" aria-label="Selection actions">
+      <strong aria-live="polite" aria-atomic="true"><span>{chosen.length}</span> {chosen.length === 1 ? "listing" : "listings"} selected</strong>
+      <div className="bd-bulk-actions">
+        <ListingActions archived={chosen[0].archived} onChoose={action => setTarget({ action, listings: chosen })}/>
       </div>
-    </footer>}
-  </div>;
+      <button type="button" aria-label="Clear selection" title="Clear selection" onClick={() => setSelected([])}><X size={17}/></button>
+    </div>}
+    <div className={s.surface}>
+      <table className={s.table} aria-label="Onboarding listings">
+        <thead><tr>
+          <th><label className={s.selectPage} title="Select all listings on this page">
+            <input type="checkbox" aria-label="Select all listings on this page" checked={all} disabled={pending}
+              ref={box => { if (box) box.indeterminate = !all && chosen.length > 0; }}
+              onChange={e => setSelected(e.target.checked ? data.listings.map(item => item.id) : [])}/>
+            <span>Listing</span><span className={s.mobileLabel}>Select all on page</span>
+          </label></th><th>Stage</th><th>Specialist</th><th>Progress</th>
+          <th>Follow-up</th><th>Target Launch</th><th className={s.contact}>Primary Contact</th><th aria-label="Actions"/>
+        </tr></thead>
+        <tbody>{data.listings.map(item => <tr key={item.id} data-selected={selected.includes(item.id)} onClick={() => open(item.id)}>
+          <td><div className={s.listingCell}>
+            <label className={s.selectRow} onClick={e => e.stopPropagation()}>
+              <input type="checkbox" aria-label={"Select " + item.name} checked={selected.includes(item.id)} disabled={pending}
+                onChange={e => setSelected(e.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))}/>
+            </label>
+            <button className={s.property} type="button" onClick={e => { e.stopPropagation(); open(item.id); }}
+              aria-label={"Open " + item.name} title={item.name + " · " + item.address}>
+              <Property item={item}/>
+            </button>
+          </div></td>
+          <td><div className={s.stageCell}>
+            <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
+            {!item.archived && <Risk listing={item} today={today}/>}
+            {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
+          </div></td>
+          <td><Assignee person={people.get(item.assigneeId)}/></td>
+          <td><Progress item={item}/></td>
+          <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>
+          <td><span className={s.mobileLabel}>Target Launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
+          <td className={s.contact}><span className={s.lines}>
+            <span title={item.contactName}>{item.contactName || "—"}</span>
+            <small title={item.contactEmail || item.contactPhone}>{item.contactEmail || item.contactPhone}</small>
+          </span></td>
+          <td onClick={e => e.stopPropagation()}>
+            <Menu compact icon={faEllipsis} label={"Actions for " + item.name} disabled={pending}>
+              {close => <ListingActions archived={item.archived} onChoose={action => {
+                close();
+                setTarget({ action, listings: [item] });
+              }}/>}
+            </Menu>
+          </td>
+        </tr>)}</tbody>
+      </table>
+      {total > pageSize && <footer className={s.pagination}>
+        <span aria-live="polite">{start + 1}–{Math.min(total, start + pageSize)} of {total} listings</span>
+        <div>
+          <button aria-label="Previous page" disabled={page <= 1} onClick={() => changePage(page - 1)}><ChevronLeft size={16}/></button>
+          {page} / {Math.ceil(total / pageSize)}
+          <button aria-label="Next page" disabled={start + pageSize >= total} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
+        </div>
+      </footer>}
+    </div>
+    {target && <ListingConfirmation target={target} current={data.listings} onCancel={() => setTarget(undefined)}
+      onConfirm={async selection => {
+        await onAction(selection);
+        setTarget(undefined);
+        setSelected([]);
+      }}/>}
+  </>;
 }
 
 export function Pipeline({ data, open, today, move, showAll }: ViewProps & {

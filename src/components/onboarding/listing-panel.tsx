@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
-  Activity, Archive, ArchiveRestore, ArrowUpRight, Bath, BedDouble, CalendarDays,
+  Activity, ArrowUpRight, Bath, BedDouble, CalendarDays,
   Check, CircleAlert, ClipboardCheck, Clock3, House, Mail, MapPin, MessageSquare,
   Paperclip, Pencil, Phone, Users, UserRound,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import {
   type ContactKind, type Listing, type ListingEvent, type ListingInput, type Stage, type TeamMember,
 } from "@/lib/onboarding";
 import { AttachmentPicker, ListingAttachments } from "./listing-attachments";
+import { ListingActions, ListingConfirmation, type ApplyListingAction, type ListingTarget } from "./listing-actions";
 import s from "./listing-panel.module.css";
 
 interface PanelProps {
@@ -33,12 +34,12 @@ interface PanelProps {
   onRemoveFile: (fileId: string) => Promise<void>;
   onDownloadFile: (file: ListingFile) => Promise<void>;
   onLog: (kind: ContactKind, text: string) => Promise<void>;
-  onArchive: () => Promise<void>;
+  onAction: ApplyListingAction;
 }
 
 type Draft = { original: ListingInput; input: ListingInput; version?: number; files: File[] };
 type ExitAction = "close" | "cancel" | "reload";
-type Confirmation = ExitAction | { version: number; restoring: boolean };
+type Confirmation = ExitAction | ListingTarget;
 type Change = (patch: Partial<ListingInput>) => void;
 
 // Keep the original revision for the entire edit, even if the listing refreshes.
@@ -166,8 +167,8 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
   </form>;
 }
 
-function ListingDetails({ listing, people, change, confirmArchive }: {
-  listing: Listing; people: TeamMember[]; change: Change; confirmArchive: () => void;
+function ListingDetails({ listing, people, change, confirmAction }: {
+  listing: Listing; people: TeamMember[]; change: Change; confirmAction: (action: ListingTarget["action"]) => void;
 }) {
   const { contactName, contactEmail, contactPhone, targetDate, archived, stage } = listing;
   const followUp = nextFollowUp(listing);
@@ -221,9 +222,7 @@ function ListingDetails({ listing, people, change, confirmArchive }: {
     </section>
     <div className={s.row}>
       <small className={s.hint}>Added {new Date(listing.createdAt).toLocaleDateString()}</small>
-      <button type="button" className={s.button} onClick={confirmArchive}>
-        {archived ? <><ArchiveRestore size={15}/> Restore Listing</> : <><Archive size={15}/> Archive Listing</>}
-      </button>
+      <ListingActions panel archived={archived} onChoose={confirmAction}/>
     </div>
   </>;
 }
@@ -270,7 +269,7 @@ function LoadingListing() {
 }
 
 export function ListingPanel({
-  listing, onClose, onSave, onLog, onArchive, people, events, moreEvents, loadEvents,
+  listing, onClose, onSave, onLog, onAction, people, events, moreEvents, loadEvents,
   files, onAttach, onRemoveFile, onDownloadFile, loading, loadError, onRetry,
 }: PanelProps) {
   const { employee } = useCastle();
@@ -295,9 +294,6 @@ export function ListingPanel({
   const dirty = !!draft && (draft.files.length > 0 || JSON.stringify(draft.input) !== JSON.stringify(draft.original));
   const unsaved = dirty || !!note.trim();
   const stale = !!draft && draft.version !== listing?.version;
-  const archive = confirm && typeof confirm === "object" ? confirm : null;
-  const restoring = archive?.restoring;
-  const staleArchive = archive && listing?.version !== archive.version;
 
   // Keep the route and its data mounted until Radix finishes the exit animation.
   useEffect(() => {
@@ -414,7 +410,7 @@ export function ListingPanel({
       </div>}
       {stale ? <div className={s.alert} role="alert">This listing changed while you were editing.
         <button type="button" onClick={() => requestExit("reload")}>Reload Latest</button>
-      </div> : error && !archive && <div className={s.alert} role="alert">{error}</div>}
+      </div> : error && <div className={s.alert} role="alert">{error}</div>}
       {draft ? <Editor input={draft.input} files={draft.files} setFiles={next => {
         setError("");
         setDraft({ ...draft, files: next });
@@ -460,35 +456,23 @@ export function ListingPanel({
               <Timeline events={events} moreEvents={moreEvents} load={() => void run(loadEvents)}/>
             </> : <ListingDetails listing={quickEdit ? { ...listing, ...quickEdit } : listing} people={people}
               change={patch => save({ ...listingInput(listing), ...patch }, listing.version, undefined, patch)}
-              confirmArchive={() => { setError(""); setConfirm({ version: listing.version, restoring: listing.archived }); }}/>}
+              confirmAction={action => { setError(""); setConfirm({ action, listings: [listing] }); }}/>}
           </fieldset>
         </div>}
       </>}
-      {confirm && <Dialog open onOpenChange={open => {
-        if (!open && !busy) { setConfirm(null); setError(""); }
-      }}>
+      {confirm && typeof confirm === "object" && <ListingConfirmation target={confirm} current={listing ? [listing] : []}
+        unsavedNote={!!note.trim()} onCancel={() => setConfirm(null)}
+        onConfirm={async target => { await onAction(target); exit("close"); }}/>}
+      {typeof confirm === "string" && <Dialog open onOpenChange={open => { if (!open) setConfirm(null); }}>
         <DialogContent className={s.confirm}>
-          <DialogTitle>{archive ? restoring ? "Restore listing?" : "Archive listing?" : "Discard changes?"}</DialogTitle>
+          <DialogTitle>Discard changes?</DialogTitle>
           <DialogDescription>
-            {archive ? restoring ? "This listing will return to the active pipeline."
-              : "This listing will move to the archive. Its history will be preserved."
-              : confirm === "reload" ? "Reloading the latest listing will discard your edits."
+            {confirm === "reload" ? "Reloading the latest listing will discard your edits."
               : "Your unsaved changes will be lost."}
-            {archive && note.trim() && " Your unsaved note will be discarded."}
           </DialogDescription>
-          {staleArchive ? <div role="alert" className={s.alert}>This listing changed. Cancel and review the latest details.</div>
-            : archive && error && <div role="alert" className={s.alert}>{error}</div>}
           <div className={s.actions}>
-            <button type="button" disabled={busy} className={s.button} onClick={() => { setConfirm(null); setError(""); }}>
-              {archive ? "Cancel" : "Keep Editing"}
-            </button>
-            <button type="button" disabled={busy || !!staleArchive} className={s.primary}
-              onClick={() => typeof confirm === "object" ? void run(async () => {
-                await onArchive();
-                exit("close");
-              }) : exit(confirm)}>
-              {archive ? restoring ? "Confirm Restore" : "Confirm Archive" : "Discard Changes"}
-            </button>
+            <button type="button" className={s.button} onClick={() => setConfirm(null)}>Keep Editing</button>
+            <button type="button" className={s.primary} onClick={() => exit(confirm)}>Discard Changes</button>
           </div>
         </DialogContent>
       </Dialog>}

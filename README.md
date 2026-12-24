@@ -124,7 +124,10 @@ Administrators can always see the entire pipeline. To grant access without movin
 4. Select a task’s status to record progress. Each waiting status keeps the original owner and requires a reason, expected date and follow-up date. Document approval for holds. Log calls, notes, emails and meetings in **Activity**. The notification bell shows upcoming deadlines and inactivity in yellow. Overdue tasks and missed follow-ups notify the responsible person and the lead. Significant issues and tasks more than two business days overdue escalate to the lead.
 5. Use **Report issue** to document cause, actions, proposed steps, assistance needs, owner and estimated resolution. Resolve critical issues before launch and major issues before check-in. Minor issues need approval to carry over. Resolve each report and formally close it. Keep supporting evidence in **Files**.
 6. Assign a Listing Team contact in **Edit Listing**. Reyman or an administrator-designated reviewer verifies the listing and can return it for correction. Complete handover on the approval date, including outstanding owners and due dates. Publishing to booking channels and contacting owners happen outside Castle.
-7. Archive a listing to retain its contact and activity history under **Archived**. Restore it there to resume editing. Migration `013_onboarding_stages.sql` preserves previous stage progress, checks and finished handovers.
+7. Open a listing or use its **…** menu to **Archive** or **Delete** it. For bulk actions, check individual rows or use the header checkbox to select the current page of filtered results, up to 20 listings. Review the names and addresses before confirming.
+8. **Archive** keeps contacts, files and activity history. In **Archived**, restore or delete one or more listings. **Delete** permanently removes the selected records, their files and their activity history for everyone in the workspace.
+
+Migration `013_onboarding_stages.sql` preserves previous stage progress, checks and finished handovers.
 
 To remove access, assign the person to another team or choose **Unassigned** and save. The server checks membership on each request. Use the **Unassigned** filter to find listings that need a new assignee. Administrator access remains available regardless of team.
 
