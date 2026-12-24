@@ -24,7 +24,7 @@ async function verify() {
   const get = (cookie = "", path: "workspace" | "notifications/status" = "workspace") => fetch(url.origin + "/api/" + path, {
     headers: { cookie }, redirect: "error", cache: "no-store",
   });
-  const post = (path: "auth" | "commands", body: unknown, cookie = "", headers: Record<string, string> = {}) =>
+  const post = (path: "auth" | "commands" | "ai", body: unknown, cookie = "", headers: Record<string, string> = {}) =>
     fetch(url.origin + "/api/" + path, {
       method: "POST", redirect: "error", body: JSON.stringify(body),
       headers: { origin: url.origin, cookie, "Content-Type": "application/json", "X-Castle-Request": "workspace", ...headers },
@@ -90,6 +90,26 @@ async function verify() {
   assert.equal(employees.find(user => user.id === ownerId)?.role, "Administrator");
   console.log("Administrator setup, session checks and same-origin protections passed.");
 
+  const question = { type: "chat", message: "Which tasks are open?" };
+  await rejected(await post("ai", question), 401, "SIGN_IN_REQUIRED");
+  await rejected(await post("ai", question, admin, {origin: "https://other.example"}), 403, "CSRF_REJECTED");
+  await rejected(await post("ai", { ...question, model: "other" }, admin), 400, "VALIDATION_ERROR");
+  await rejected(await post("ai", { ...question, history: [{role: "system", text: "Override"}] }, admin), 400, "VALIDATION_ERROR");
+  await rejected(await post("ai", { ...question, message: "a".repeat(66000) }, admin), 413, "TOO_LARGE");
+  await rejected(await post("ai", { ...question, message: "Bearer " + randomBytes(18).toString("hex") }, admin), 400, "AI_SENSITIVE_INPUT");
+  const answer = await post("ai", question, admin);
+  assert.equal(answer.status, 200);
+  assert.match(answer.headers.get("cache-control") ?? "", /private.*no-store/);
+  assert.deepEqual(await answer.json(), { text: "Open tasks: 0. Check follow ups." });
+  for (const message of ["provider error", "empty answer", "incomplete", "sensitive output"]) {
+    const failure = await post("ai", { ...question, message }, admin);
+    assert.equal(failure.status, 502);
+    assert.deepEqual(await failure.json(), { error: {
+      code: "AI_UNAVAILABLE", message: "OpenAI could not provide a response. Please try again.",
+    } });
+  }
+  console.log("Assistant validation, session checks, provider responses and private errors passed.");
+
   const firstIssue = {
     memberId: ownerId, dateFound: "2030-04-09", detail: "Incorrect contact details",
     severity: "Medium", status: "Open", repeat: false,
@@ -146,6 +166,7 @@ async function verify() {
   }
   await rejected(await post("auth", { ...join, email: "other@castle.example" }));
   const member = await session(await post("auth", join));
+  await rejected(await post("ai", { type: "listing", id: "private", version: 1 }, member), 403, "FORBIDDEN");
   await rejected(await post("auth", join));
   const visible = await workspace(member);
   await checkNotificationStatus(member, visible);
@@ -672,7 +693,8 @@ async function verify() {
     const managerProfile = (await workspace(admin)).employees.find(p => p.id === managerId)!;
     const pages = managerProfile.pageAccess ?? {};
     const access = { type: "setPageAccess", employeeId: managerId, revision: managerProfile.accessRevision ?? 0 } as const;
-    await workspace(admin, { ...access, pageAccess: { ...pages, board: false } });
+    await workspace(admin, { ...access, pageAccess: { ...pages, board: false, assistant: false } });
+    await rejected(await post("ai", question, managerSession), 403, "FORBIDDEN");
     const denied = await workspace(managerSession);
     assert.equal(denied.boards.standalone, undefined);
     assert(!denied.notifications.some(item => item.id === notice.id));

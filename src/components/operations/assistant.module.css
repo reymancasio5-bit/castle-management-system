@@ -1,0 +1,69 @@
+.anchor { display: flex; flex: none; }
+.trigger {
+  display: grid; place-items: center; width: 38px; height: 38px;
+  border-radius: 50%; color: var(--secondary);
+}
+.trigger:hover { background: var(--active); }
+.trigger[aria-expanded=true] { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
+.anchor .panel {
+  --op-line: var(--line);
+  --op-paper: var(--panel);
+  --op-green: var(--green);
+  --op-muted: var(--muted);
+  --gutter: 18px;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 18px;
+  gap: 0;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(590px, calc(100dvh - var(--header-h) - 16px - env(safe-area-inset-bottom)));
+  overflow: hidden;
+  background: var(--panel);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 54px #0e21421f, 0 3px 10px #0e21420d;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+:global([data-theme=dark]) .panel { box-shadow: 0 16px 52px #04061966; }
+.panel button:focus-visible { outline-offset: -2px; }
+.heading {
+  display: flex; align-items: center; gap: 4px; flex: none;
+  padding: 12px calc(var(--gutter) - 6px) 12px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.heading > svg { color: var(--green); margin-right: 5px; }
+.panel .heading h2 { margin-right: auto; letter-spacing: -.035em; font-size: 19px; font-weight: 665; }
+.heading button {
+  display: grid; place-items: center; width: 34px; height: 34px;
+  color: var(--secondary); border-radius: 9px;
+}
+.heading button:enabled:hover { background: var(--active); color: var(--ink); }
+.body {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: var(--gutter); overflow-wrap: anywhere;
+}
+.welcome h3 { font-weight: 620; font-size: 17px; letter-spacing: -.02em; }
+.welcome p { margin-top: 4px; font-size: 14px; color: var(--secondary); }
+.waiting { color: var(--muted); font-size: 13px; }
+.footer { flex: none; padding: 0 var(--gutter) 14px; }
+.panel .footer textarea:focus { outline: none; box-shadow: none; }
+.footer small { display: block; margin-top: 9px; font-size: 12px; line-height: 1.4; }
+@media (max-width: 1100px) {
+  .anchor .panel { right: 12px; }
+}
+@media (max-width: 600px) {
+  .anchor .panel { --gutter: 14px; }
+  .trigger, .heading button { width: 40px; height: 40px; }
+  .footer textarea { font-size: 16px; }
+}
+@media (max-height: 420px) {
+  .heading { padding-block: 5px; }
+  .footer { padding-bottom: 6px; }
+  .footer textarea { height: 38px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel { transform-origin: top right; animation: appear 165ms var(--flow); }
+  @keyframes appear { from { opacity: 0; transform: translateY(-5px) scale(.985); } }
+}

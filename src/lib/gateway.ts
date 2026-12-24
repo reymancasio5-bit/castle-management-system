@@ -87,9 +87,9 @@ export async function boundedBody(request: NextRequest, maxBytes: number) {
   return Buffer.concat(chunks);
 }
 
-export async function mutationBody(request: NextRequest) {
+export async function mutationBody(request: NextRequest, maxBytes = 2 * 1024 * 1024) {
   requireMutation(request, "application/json");
-  const body = await boundedBody(request, 2 * 1024 * 1024);
+  const body = await boundedBody(request, maxBytes);
   try { return JSON.parse(body.toString("utf8")) as unknown; }
   catch { throw new CastleError("The request contains invalid JSON.", "INVALID_JSON"); }
 }

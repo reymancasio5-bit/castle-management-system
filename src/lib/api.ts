@@ -5,6 +5,7 @@ import {
 import { MockCastleApi } from "./mock-api";
 import type { ListingRequest } from "./onboarding";
 import type { AlertAction } from "./listing-alert-reads";
+import type { AiRequest } from "./ai";
 
 type AuthRequest =
   | { type: "setup"; name: string; code: string; email: string; password: string }
@@ -16,23 +17,24 @@ type AuthRequest =
 type AuthAction = AuthRequest | { type: "invitationLink"; invitationId: string }
   | { type: "forgotPassword"; email: string }
   | { type: "setMemberPassword"; employeeId: string; revision: number; password: string };
-type RequestBody = Command | AuthAction | ListingRequest | AccessQuery | AlertAction;
+type RequestBody = Command | AuthAction | ListingRequest | AccessQuery | AlertAction | AiRequest;
 
-export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access", body?: RequestBody) {
+export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access" | "/api/ai", body?: RequestBody, signal?: AbortSignal) {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+      method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error", signal,
       headers: body ? { "Content-Type": "application/json", "X-Castle-Request": "workspace" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
+    signal?.throwIfAborted();
     throw new CastleError("Castle could not reach the workspace. Check your connection and retry.", "UNREACHABLE", 503);
   }
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = errorEnvelope.safeParse(data);
-    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" ||
+    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" || path === "/api/ai" ||
       body?.type === "invitationLink" || body?.type === "setMemberPassword" || body?.type === "changePassword";
     if (needsSession && response.status === 401 && failure.data?.error.code === "SIGN_IN_REQUIRED" && typeof window !== "undefined") {
       window.location.reload();

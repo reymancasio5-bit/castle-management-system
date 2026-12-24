@@ -1,12 +1,16 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity, ArrowUpRight, Bath, BedDouble, CalendarDays,
   Check, CircleAlert, ClipboardCheck, Clock3, House, Mail, MapPin, MessageSquare,
-  Paperclip, Pencil, Phone, Users, UserRound,
+  Paperclip, Pencil, Phone, Sparkles, Users, UserRound,
 } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { analyzeListing } from "@/lib/ai-client";
+import { CastleError } from "@/lib/domain";
 import { deadline, onboardingToday } from "@/lib/onboarding-plan";
+import { hasPage } from "@/lib/page-access";
 import { PlanFields, Workflow, IssueReports } from "./workflow";
 import { formatDay } from "@/components/work/work-logic";
 import type { ListingFile } from "@/lib/listing-files";
@@ -170,6 +174,35 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
   </form>;
 }
 
+function NextStep({ listing, today }: { listing: Listing; today: string }) {
+  const { employee, localAuth, mode } = useCastle();
+  const { id, version, nextStep } = listing;
+  const enabled = localAuth && hasPage(employee, "assistant") && !listing.archived && listing.stage !== "Live";
+  const analysis = useQuery({
+    queryKey: ["onboarding", mode, employee.id, "analysis", id, version, today],
+    queryFn: ({ signal }) => analyzeListing(id, version, signal),
+    enabled, staleTime: 10 * 60_000, gcTime: 10 * 60_000,
+    retry: false, retryOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  const error = analysis.error instanceof CastleError ? analysis.error : null;
+  const needsSetup = error?.code === "AI_NOT_CONFIGURED";
+  const denied = error && [401, 403, 404].includes(error.status);
+  const showAnalysis = enabled && !denied && (!needsSetup || employee.role === "Administrator");
+  return <>
+    {(nextStep || !showAnalysis) && <div><span>Next Step</span><p>{nextStep || "No next step recorded."}</p></div>}
+    {showAnalysis && <div className={s.analysis}>
+      <span><Sparkles size={14} aria-hidden/> AI Analysis</span>
+      <p role="status" className={analysis.isSuccess ? undefined : s.hint}>
+        {analysis.isPending ? "Reviewing listing progress…" : analysis.isSuccess ? analysis.data :
+          needsSetup ? "Set up AI on the server to enable listing analysis." :
+          error?.status === 409 ? "Reopen the listing to review the latest changes." : "Analysis is temporarily unavailable."}
+      </p>
+      {analysis.isError && !needsSetup && error?.status !== 409 &&
+        <button type="button" onClick={() => void analysis.refetch()}>Retry analysis</button>}
+    </div>}
+  </>;
+}
+
 function ListingDetails({ listing, people, change, confirmAction }: {
   listing: Listing; people: TeamMember[]; change: Change; confirmAction: (action: ListingTarget["action"]) => void;
 }) {
@@ -194,7 +227,7 @@ function ListingDetails({ listing, people, change, confirmAction }: {
               <strong>{targetDate ? formatDay(targetDate) : "Not Scheduled"}</strong>
             </div>
           </div>
-          <div><span>Next Step</span><p>{listing.nextStep || "No next step recorded."}</p></div>
+          <NextStep listing={listing} today={today}/>
           {listing.blocker && <div className={s.blocker}>
             <span><CircleAlert size={14}/> Blocker</span><p>{listing.blocker}</p>
           </div>}

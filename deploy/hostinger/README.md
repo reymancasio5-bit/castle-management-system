@@ -4,6 +4,30 @@ The repository owner can open [Deploy to Hostinger VPS](https://github.com/reyma
 
 Wait for **Check Castle**, **Back up, migrate and deploy**, and **Verify the live website** to turn green. Open [Castle](https://castle.srv2303194.hstgr.cloud), sign in and check the feature that changed. App replacement may briefly interrupt requests. A repeat run of an already healthy revision skips the database and app changes.
 
+## Configure OpenAI
+
+Castle reads a Docker secret from `/run/secrets/openai_api_key` in the web container. Keep the actual key on the VPS only. The release workflow sends a commit ID to the server and needs no additional GitHub secret. The migration container reads `/docker/castle/.env`, so keep the AI credential out of that file as well.
+
+1. Create a dedicated Castle project key on the [OpenAI API keys page](https://platform.openai.com/api-keys). Restrict it to creating Responses with access to GPT-5.4 mini. Set usage alerts and rotate it if disclosed. Review [OpenAI's key safety practices](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+2. In Hostinger open **VPS → Manage → Overview → Web Console**. Sign in as root. Wait for any deployment to finish.
+3. Open [setup-openai.sh](setup-openai.sh), copy the complete file, paste it into the root Bash terminal and press Enter. Alternatively transfer the file without editing it and run `bash setup-openai.sh`. The script has no embedded key. Wait until **Paste your OpenAI project key here** appears. Paste the key only at this hidden prompt and press Enter. This briefly recreates the web container. The script checks that the service can read the file without printing it or calling OpenAI.
+4. Once the AI changes are on `main`, run **Deploy to Hostinger VPS** as usual. Future releases reuse the secret. To rotate it, repeat step 3 with a new key, verify it works and revoke the old key. A repeat deployment of the same commit alone does not reload credentials.
+5. Sign in with Assistant access. Ask a question with the sparkle button beside Messages and open an active listing with Onboarding Team access. Both actions use the OpenAI API and may incur charges. A configuration or provider error is displayed without a made-up response.
+
+The helper creates a directory accessible only to root at `/etc/castle-secrets` and a mode 0400 file named `openai_api_key` readable by the container's web user. It adds a [Compose secret](https://docs.docker.com/compose/how-tos/use-secrets/) in `/docker/castle/docker-compose.override.yml`, checks the combined configuration, and uses the release lock. Keep the VPS, Docker administrator accounts and backups private. Anyone with root or Docker control could still read the secret.
+
+If there is already a custom Compose override, the helper stops before requesting a key. Have a VPS administrator merge the following into the existing configuration, install the secret at the same protected path with the web user's numeric UID and mode 0400, and recreate only `web`. Preserve the existing release image line. Never paste the key into YAML or display the full resolved Compose configuration.
+
+```yaml
+services:
+  web:
+    secrets:
+      - openai_api_key
+secrets:
+  openai_api_key:
+    file: /etc/castle-secrets/openai_api_key
+```
+
 ## Before releasing
 
 - Work from the current main branch. Keep credentials, real records, and database backups out of this public repository.

@@ -11,6 +11,7 @@ import { ThemePicker } from "./appearance";
 import { hasPage } from "@/lib/page-access";
 import { useCastle, type Screen } from "./castle-context";
 import { NotificationBell } from "./notifications/notification-bell";
+import { Assistant } from "./operations/assistant";
 import { MessengerTrigger } from "./messenger/screen";
 import { SignOutButton } from "./sign-out-button";
 import { PersonPanel } from "./work/team-screen";
@@ -120,6 +121,7 @@ export function WorkspaceHeader({navigationOpen, openNavigation}: {navigationOpe
       <ChevronRight size={14}/><span>{teamLabel(employee.team)}</span>
     </div>
     {mode === "demo" && <small>Demo</small>}
+    {hasPage(employee, "assistant") && <Assistant key={employee.id + ":" + employee.role + ":" + (employee.accessRevision ?? 0)}/>}
     <MessengerTrigger/>
     <NotificationBell key={employee.id}/>
     <ProfileMenu/>

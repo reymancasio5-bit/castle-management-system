@@ -3,12 +3,6 @@ import { fullPage, hasPage } from "@/lib/page-access";
 import { workScope } from "@/lib/work-access";
 import { accessibleProjects, memberTasks } from "../work/work-logic";
 
-export const prompts = [
-  "Summarize this week’s progress",
-  "Show overdue tasks",
-  "Assign a supplier review to Joey for Friday",
-] as const;
-
 export function dateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
@@ -17,10 +11,6 @@ export function dayOffset(days: number, from = new Date()) {
   const date = new Date(from);
   date.setDate(date.getDate() + days);
   return dateKey(date);
-}
-
-export function nextFriday(from = new Date()) {
-  return dayOffset((5 - from.getDay() + 7) % 7, from);
 }
 
 export function prettyDate(value: string) {

@@ -2,6 +2,15 @@
 
 Castle uses a role-scoped workspace snapshot and a fixed set of typed commands. The Next.js routes serve a built-in PostgreSQL backend, an optional upstream API or a browser demo. The source of truth for fields, enum values, lengths and required properties is [src/lib/domain.ts](src/lib/domain.ts).
 
+## AI Assistant
+
+`POST /api/ai` requires PostgreSQL mode, the same session, origin and workspace headers as commands, and Assistant permission. The request is limited to 64 KiB. It accepts one of the following JSON bodies.
+
+- `{type:"chat", message, history?}` takes a question up to 2,000 characters and at most six previous `{role:"user"|"assistant", text}` messages. Each prior message is limited to 2,400 characters. The server derives visible work from the authenticated user's scoped workspace.
+- `{type:"listing", id, version}` also requires Onboarding Team access. The server reads the current listing and derives selected status fields. Archived, closed or stale versions return 409.
+
+The only success payload is `{text}`, returned as private and noncacheable. The fixed OpenAI Responses request uses `gpt-5.4-mini`, no tools, no redirects, a 25 second timeout, bounded output and `store: false`. Only completed assistant text is accepted. The server checks credentials and permissions again before returning the response. PostgreSQL limits requests per five minutes to 12 chat requests and 24 analyses per user and 120 combined across the workspace. Normal error envelopes include HTTP 429 for throttling, 503 for missing configuration and 502 for an unusable OpenAI response. The server never forwards provider error bodies or authentication headers to the browser.
+
 ## Built-in PostgreSQL backend
 
 `CASTLE_DATA_MODE=postgres` uses the server-only `DATABASE_URL`. Both workspace endpoints return `{ mode: "api", localAuth: true, workspace }`. Workspace reads before setup return HTTP 401 with `SETUP_REQUIRED`. After setup, unauthenticated reads return HTTP 401 with `SIGN_IN_REQUIRED`. Writes require an exact same-origin `Origin` and `X-Castle-Request: workspace`. JSON bodies are limited to 2 MiB.

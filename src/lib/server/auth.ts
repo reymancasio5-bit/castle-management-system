@@ -55,9 +55,9 @@ async function verify(password: string, stored?: string) {
   return version === "scrypt-v1" && timingSafeEqual(actual, Buffer.from(expected, "hex"));
 }
 
-async function limitAttempts(key: string, limit: number) {
-  // Count attempts outside the login transaction so failures cannot roll back the throttle.
-  const result = await database().query(`INSERT INTO auth_attempts(key_hash, attempts, expires_at)
+export async function limitAttempts(key: string, limit: number, db: Pick<PoolClient, "query"> = database()) {
+  // Login attempts run outside the login transaction so failures cannot roll back the throttle.
+  const result = await db.query(`INSERT INTO auth_attempts(key_hash, attempts, expires_at)
     VALUES ($1, 1, now() + interval '5 minutes') ON CONFLICT (key_hash) DO UPDATE SET
       attempts = CASE WHEN auth_attempts.expires_at <= now() THEN 1 ELSE auth_attempts.attempts + 1 END,
       expires_at = CASE WHEN auth_attempts.expires_at <= now() THEN EXCLUDED.expires_at ELSE auth_attempts.expires_at END
@@ -67,7 +67,7 @@ async function limitAttempts(key: string, limit: number) {
   }
 }
 
-export async function sessionViewer(db: PoolClient, session: string, page?: PageId) {
+export async function sessionViewer(db: PoolClient, session: string, ...pages: PageId[]) {
   if (session) {
     // Workspace writers take the workspace lock first. Other routes only need
     // the viewer row to stay active for the duration of this transaction.
@@ -80,7 +80,7 @@ export async function sessionViewer(db: PoolClient, session: string, page?: Page
       if (viewer.restricted) {
         throw new CastleError("Choose a new password to continue.", "PASSWORD_CHANGE_REQUIRED", 401);
       }
-      if (page && !hasPage(viewer.data, page)) {
+      if (pages.some(page => !hasPage(viewer.data, page))) {
         throw new CastleError("This page is unavailable for your account.", "FORBIDDEN", 403);
       }
       return viewer.employee_id as string;

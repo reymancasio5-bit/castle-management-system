@@ -26,6 +26,8 @@ async function check(db, test) {
     ...process.env, CASTLE_DATA_MODE: "postgres", DATABASE_URL: url.href, CASTLE_POSTGRES_TUNNEL: "",
     CASTLE_SETUP_CODE: randomBytes(24).toString("hex"), CASTLE_ICE_SERVERS: "[]", CASTLE_TURN_SECRET: "",
     CASTLE_TEST_URL: "http://127.0.0.1:" + port,
+    // Never run provider calls with a developer's credentials.
+    OPENAI_API_KEY: "",
     // Never use the real SMTP account, even if it is configured in .env.local.
     CASTLE_SMTP_HOST: "127.0.0.1", CASTLE_SMTP_PORT: await freePort(),
     CASTLE_SMTP_USER: "", CASTLE_SMTP_PASSWORD: "", CASTLE_SMTP_FROM: "sender@castle.example",
@@ -43,7 +45,7 @@ async function check(db, test) {
       await probe.end();
     }
     await migrate(url.href);
-    server = run(["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", port]);
+    server = run(["--import", "./tests/ai-transport.mjs", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", port]);
     for (let i = 0; ; i++) {
       if (i >= 80 || server.exitCode !== null) throw new Error("Test server did not start.");
       const response = await fetch(env.CASTLE_TEST_URL + "/api/workspace").catch(() => null);

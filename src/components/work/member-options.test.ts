@@ -5,8 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createSeed } from "../../lib/seed";
 import { defaultOptions, planImport } from "../boards/import-plan";
 import { structureSheet } from "../boards/import-structure";
-import { simulateReply } from "../operations/assistant-logic";
-import { prompts } from "../operations/metrics";
 import { MemberOptions } from "./member-options";
 
 for (const accessStatus of ["deactivated", "removed"] as const) {
@@ -30,9 +28,8 @@ for (const accessStatus of ["deactivated", "removed"] as const) {
     assert.match(option, /inactive/);
   });
 
-  test(`${accessStatus} employees remain plain names in imports and cannot receive assistant assignments`, () => {
+  test(`${accessStatus} employees remain plain names in imports`, () => {
     const workspace = createSeed();
-    const manager = workspace.employees.find(p => p.role === "Manager")!;
     const former = workspace.employees.find(p => p.name === "Joey")!;
     former.accessStatus = accessStatus;
     const sheet = structureSheet([{ name: "Audit", rows: [
@@ -42,6 +39,5 @@ for (const accessStatus of ["deactivated", "removed"] as const) {
     assert.equal(command.type, "importBoard");
     assert.deepEqual(command.columns.map(column => column.type), ["text", "email", "text", "text"]);
     assert.deepEqual(Object.values(command.rows[0].cells), ["Audit", former.email, former.name, former.id]);
-    assert.equal(simulateReply(prompts[2], workspace, manager, manager.role).proposal, undefined);
   });
 }

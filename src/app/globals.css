@@ -50,10 +50,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .sidebar-bottom {margin-top:auto;flex-shrink:0;padding:calc(3 * var(--u)) 0 calc(26 * var(--u))}
 .copyright {text-align:center;font-size:12px;line-height:1.5;color:var(--muted)}
 .eyebrow {font-size:calc(15 * var(--u));line-height:1.3;font-weight:650;letter-spacing:.075em;text-transform:uppercase;color:var(--accent);margin:0}
-.help-float {position:fixed;bottom:calc(37 * var(--u));right:calc(43 * var(--u));z-index:12;display:flex;align-items:flex-end;flex-direction:column;gap:calc(16 * var(--u))}
-.help-float>i {position:relative;display:grid;place-items:center;width:calc(82 * var(--u));height:calc(82 * var(--u));border:2px solid #111723;border-radius:50%;background:white;box-shadow:0 12px 40px #13273c30}
-.help-float img {border-radius:50%;object-fit:contain;width:76%;height:76%}
-.help-float b {position:absolute;right:0;top:0;width:24%;height:24%;border:3px solid #a4d6ba;background:#31a572;border-radius:50%}
 .dialog-shade {position:fixed;inset:0;background:linear-gradient(124deg,#101d305a,#16243a72);z-index:50}
 .castle-dialog {position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(540px,calc(100vw - 32px));max-height:88svh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:23px;box-shadow:0 30px 110px #12213e32;padding:32px;z-index:51}
 .castle-dialog h2 {font-size:27px;font-weight:680;letter-spacing:-.04em;margin:10px 30px 8px 0;line-height:1.2}
@@ -221,8 +217,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .mobile-sidebar .side-brand {padding-top:10px}
   .mobile-sidebar .nav-group button {font-size:16px;min-height:36px}
   .mobile-sidebar .sidebar-bottom {padding-bottom:0}
-  .help-float {bottom:15px;right:15px}
-  .help-float i {width:52px;height:52px}
   .castle-dialog:not(.mobile-sidebar) {padding:24px}
   .toast-area {bottom:16px;width:max-content;max-width:90vw}
 }
@@ -280,7 +274,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     .cw-surface, .cw-dialog, .cw-switch, .cw-panel-head) {
     transition: background-color 220ms ease, border-color 220ms ease, color 180ms ease;
   }
-  button > svg, .cw-person-card .cw-between svg, .project-glyph, .help-float > i {
+  button > svg, .cw-person-card .cw-between svg, .project-glyph {
     transition: scale 160ms var(--flow), transform 240ms var(--flow), color 180ms ease;
   }
   :where(button:enabled, a[href], summary):active {
@@ -385,8 +379,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     }
 
     button:enabled:hover:not(:active, [data-icon-resting]) > :is(svg, .project-glyph),
-    .cw-person-card:hover:not(:active, [data-icon-resting]) .cw-between svg,
-    .help-float:hover:not(:active, [data-icon-resting]) > i {
+    .cw-person-card:hover:not(:active, [data-icon-resting]) .cw-between svg {
       scale: 1.06;
     }
 

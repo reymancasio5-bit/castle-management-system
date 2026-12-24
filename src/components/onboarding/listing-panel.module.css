@@ -279,6 +279,10 @@
 }
 .plan span { font-size: 12px; font-weight: 570; color: var(--secondary); margin-bottom: 4px; }
 .plan > div + div { border-top: 1px solid color-mix(in srgb, var(--link) 12%, transparent); padding-top: 11px; }
+.analysis span, .analysis button { color: var(--link); }
+.analysis p { line-height: 1.55; }
+.analysis button { margin-top: 4px; font-size: 12px; font-weight: 600; }
+.analysis button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .plan .blocker span, .overdue, .alert { color: var(--warn); }
 .section progress {
   width: 100%;

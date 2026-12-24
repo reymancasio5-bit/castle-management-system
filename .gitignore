@@ -4,6 +4,8 @@ node_modules/
 out/
 .env*
 !.env.example
+openai_api_key
+openai_api_key.*
 *.tsbuildinfo
 next-env.d.ts
 test-results/

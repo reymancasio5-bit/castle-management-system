@@ -128,6 +128,14 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.equal(created.events[0].actorId, employee.id);
     assert.equal(created.listing.version, 1);
     assert.equal(created.listing.notes, input.notes);
+    const analyze = (version: number) => fetch(origin + "/api/ai", {
+      method: "POST", redirect: "error", body: JSON.stringify({ type: "listing", id, version }),
+      headers: { origin, cookie: member, "X-Castle-Request": "workspace", "Content-Type": "application/json" },
+    });
+    const analysis = await analyze(1);
+    assert.equal(analysis.status, 200);
+    assert.deepEqual(await analysis.json(), { text: "Intake, review the first open item." });
+    await rejected(await analyze(2), 409, "STALE_LISTING");
     await rejected(await post(admin, { type: "create", input: { ...input, address: "41  MAPLE Lane, Unit 2" } }),
       409, "DUPLICATE_ADDRESS");
     const intakeChecks = checklist.filter(step => step.phase === 0).map(step => step.id);

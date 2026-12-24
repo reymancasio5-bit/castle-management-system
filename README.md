@@ -38,11 +38,11 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | User access | Administrators can invite people, manage page access, roles and teams, transfer open work and review access history. |
 | Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open a linked task, project or board mention, mark a notification read or unread, or mark all as read. |
-| Assistant | Ask about progress and overdue work. Answers are calculated from visible records. The supplier assignment example is available in demo mode. |
+| AI Assistant | Use the sparkle button next to Messages for answers about your visible work. Signed-in PostgreSQL accounts with Assistant access can use it when OpenAI is configured. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
 | Settings | Choose Light or Dark, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
 
-Workspace screens have shareable hash links such as `/#castle/work`, `/#castle/assistant` and `/#castle/reports`. Browser back and forward navigate between screens.
+Workspace screens have shareable hash links such as `/#castle/work` and `/#castle/reports`. Browser back and forward navigate between screens. The former `/#castle/assistant` bookmark opens the assistant panel.
 
 The bell replaces the Inbox page and keeps your current screen in place. In PostgreSQL mode, Castle checks for new notifications every 30 seconds while the tab is active and whenever you open the panel.
 
@@ -71,6 +71,14 @@ Anyone with **Board** access can see every [workspace board](#board) and work on
 - **Removed Users → Delete User** permanently deletes the selected account after you confirm the email address. This clears sign-in credentials, sessions, invitations and personal notifications. The email can receive a new invitation, which creates a separate account with no access to the previous account’s chats. Shared work, files and conversations remain available to authorized members. Access history shows **Deleted user** instead of the former member’s name and email. Deletion leaves the contents of shared messages and notes intact.
 
 Check **Pending invitations** for outstanding links and **Access history** to see who changed access and when. Run `npm run db:migrate` before updating an existing PostgreSQL installation. Migration `008_access_history.sql` imports each existing invitation’s original creation date and last known status. Earlier status changes have no recorded dates.
+
+### AI Assistant and automatic listing analysis
+
+Use the sparkle button in the top right corner. Castle sends the question, up to six previous messages and a limited summary of visible tasks and projects to OpenAI. Task and project titles may contain sensitive information. Leave credentials and confidential details out of titles and chat. Clear the conversation with the trash button. Chat stays in the current browser session's memory. The assistant cannot edit records.
+
+Opening an active listing automatically requests a brief analysis in the Next Step area for users with both Onboarding Team and Assistant access. The analysis uses stage, checklist progress, risk, issue counts and dates. It excludes the address, contact details, files, property notes and other free text. Manual next steps stay separate. The browser can reuse a result for ten minutes for that viewer, listing revision and day.
+
+For production, follow [OpenAI setup on the Hostinger VPS](deploy/hostinger/README.md#configure-openai). For local Windows testing with PostgreSQL, run `npm run build` and then `.\scripts\start-ai.ps1` in PowerShell. Enter the key at the masked prompt. The launcher gives the key only to the local server process. Keep it out of the project folder, GitHub, command arguments, chat, screenshots and all `NEXT_PUBLIC_` variables. Without the service, Castle shows availability information and never generates a simulated answer.
 
 ### Passwords and recovery email
 
@@ -232,7 +240,7 @@ For a sample from your own exports, run `npm run build` and then `npm run demo:i
 
 - The persistent **Demo** label and role selector identify the simulation. The initial dataset contains seven employees, two projects and three tasks, with dates relative to the first visit. The selector changes the synthetic viewer.
 - Task edits, discussions, settings, submissions and notification read status persist in the current browser. Remove the `castle.synthetic-workspace.v2` local storage entry to reset the dataset.
-- The assistant uses deterministic responses derived from the workspace. A proposed assignment changes the dataset only after confirmation.
+- AI requests are disabled in the demo. The assistant requires an authenticated PostgreSQL workspace.
 - Files in demo updates use browser-local IndexedDB. The n8n and Plaky entries display **Not connected**. Notifications stay inside the app.
 
 ## Architecture and API mode

@@ -16,21 +16,14 @@ test("dashboard and organization settings track the selected demo role", async (
   await expect(page.getByRole("button", { name: "Organization", exact: true })).toBeVisible();
 });
 
-test("a supplier assignment can be cancelled or confirmed before it appears in shared work", async ({ page }) => {
+test("old assistant bookmarks open the header panel without simulated answers in demo mode", async ({ page }) => {
   await page.goto("/#castle/assistant");
-  const suggest = page.getByRole("button", { name: "Assign a supplier review to Joey for Friday" });
-  await suggest.click();
-  const proposal = page.locator(".ops-proposal").last();
-  await expect(proposal).toContainText("Joey");
-  await expect(proposal.getByRole("listitem")).toHaveCount(3);
-  await proposal.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(proposal).toContainText("Assignment Cancelled");
-  await suggest.click();
-  await proposal.getByRole("button", { name: "Confirm Assignment" }).click();
-  await expect(proposal).toContainText("Task Added to the Project");
-  await page.goto("/#castle/work");
-  await page.getByRole("textbox", {name:"Search tasks"}).fill("Supplier review");
-  await expect(page.getByText("Supplier review", { exact:true })).toHaveCount(1);
+  const panel = page.getByRole("dialog", { name: "AI Assistant" });
+  await expect(panel.getByRole("status")).toContainText("signed-in Castle workspace");
+  await expect(panel.getByRole("textbox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole("button", { name: "AI Assistant", exact: true })).toBeFocused();
 });
 
 test("report downloads contain the selected team's matching tasks", async ({ page }) => {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Castle, Check, X } from "lucide-react";
@@ -15,7 +14,7 @@ import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
 import { MessengerProvider } from "./messenger/context";
 import { MessengerDock, MessagesScreen } from "./messenger/screen";
-import { AssistantScreen, DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
+import { DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
 import { TeamScreen, WorkScreen } from "./work";
 import { memberTasks, projectAccess } from "./work/work-logic";
 import { TaskUpdatesPanel, ProjectUpdatesPanel } from "./work/updates";
@@ -30,7 +29,8 @@ const StandaloneBoards = dynamic(() => import("./boards/standalone-board"), {
 const SopScreen = dynamic(() => import("./sop/screen"), {
   loading: () => <p role="status">Loading procedures…</p>,
 });
-const screens = [...pageIds, "settings", "access"];
+const pages = pageIds.filter(page => page !== "assistant");
+const screens = [...pages, "settings", "access"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
   return ()=>window.removeEventListener("hashchange",callback);
@@ -61,7 +61,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,assistant:AssistantScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
+const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
 
 // Keep bookmarked project conversations reachable after removing the old page.
 function projectBookmark(hash:string) {
@@ -80,7 +80,7 @@ function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
   const [area,slug,section]=hash.split("/");
   const bookmark=projectBookmark(hash);
-  const requested=(bookmark ? "projects" : area==="castle" && screens.includes(slug)?slug:"dashboard") as Screen;
+  const requested=(bookmark ? "projects" : area==="castle" && screens.includes(slug)?slug:"dashboard") as Exclude<Screen, "assistant">;
   useEffect(()=>{
     if (area==="portfolio") window.location.replace("#castle/dashboard");
   },[area]);
@@ -149,9 +149,9 @@ function WorkspaceApp() {
   const employee=workspace?.employees.find(e=>e.id===workspace.viewerId);
   const mode=castleApi.getMode();
   const allowed = (page: Screen) => !!employee && canOpenScreen(page, employee, localAuth, mode);
-  const screen = allowed(requested) ? requested : pageIds.find(allowed) ?? "settings";
+  const screen = allowed(requested) ? requested : pages.find(allowed) ?? "settings";
   const linked = linkedUpdates(hash);
-  const redirect = requested !== screen || !!bookmark;
+  const redirect = requested !== screen || !!bookmark || (slug === "assistant" && !allowed("assistant"));
   useLayoutEffect(() => {
     // Drop inaccessible deep links so a later permission or account change
     // cannot unexpectedly reopen a stale drawer.
@@ -224,7 +224,6 @@ function WorkspaceApp() {
       <Display key={employee.id + ":" + (employee.accessRevision ?? 0)} section={activeSection}
         {...(screen==="board" && !redirect ? {boardUpdates:linkedBoardUpdates(hash)} : {})}/>
     </main>
-    {allowed("assistant") && !["assistant","board","work","projects","onboarding","messages","access","sop","dashboard"].includes(screen) && <button className="help-float" onClick={()=>navigate("assistant")} aria-label={localAuth ? "Open workspace assistant" : "How can I help? Open Castle AI Assistant"}><i><Image src="/icon.png" alt="" width={82} height={82}/><b/></i></button>}
     {messaging && screen!=="messages" && <MessengerDock/>}
     {panel?.board==="tasks" && <TaskUpdatesPanel key={employee.id+":"+hash+":"+panel.rowId}
       rowId={panel.rowId} updateId={linked?.updateId} onClose={closeUpdates}/>}

@@ -1,11 +1,77 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { emptyListing } from "../src/lib/onboarding";
+import { demoResults } from "../src/lib/onboarding-demo";
 import { checklist, milestones, phases } from "../src/lib/onboarding-plan";
+import { createSeed } from "../src/lib/seed";
 
 const route = "/#castle/onboarding";
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 const intake = checklist.filter(step => step.phase === 0);
 const firstStep = intake[0].label;
+
+test("listing analysis loads automatically, preserves manual steps and respects assistant access", async ({ page }, info) => {
+  const workspace = createSeed();
+  const createdAt = new Date().toISOString();
+  const listing = {
+    ...emptyListing(workspace.viewerId), name: "Grove House", address: "5 Grove Road", id: "grove",
+    version: 1, archived: false, createdAt, updatedAt: createdAt,
+  };
+  const requests: unknown[] = [];
+  const answer = "Confirm the signed agreement and schedule the first owner call.";
+  const response = Promise.withResolvers<void>();
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/workspace") return route.fulfill({ json: { mode: "api", localAuth: true, workspace } });
+    if (path === "/api/onboarding") {
+      const body = route.request().postDataJSON();
+      if (body.type === "list") return route.fulfill({ json: demoResults([listing], workspace.employees, body) });
+      if (body.type === "update") {
+        listing.nextStep = body.input.nextStep;
+        listing.version++;
+      }
+      return route.fulfill({ json: { listing, events: [], more: false, files: [] } });
+    }
+    if (path !== "/api/ai") return route.abort();
+    requests.push(route.request().postDataJSON());
+    if (listing.version === 1) {
+      await response.promise;
+      return route.fulfill({ json: { text: answer } });
+    }
+    return route.fulfill({ status: 503, json: { error: { code: "AI_NOT_CONFIGURED", message: "AI unavailable." } } });
+  });
+  await page.goto(route);
+  await button(page, "Open Grove House").click();
+  const detail = dialog(page, listing.name);
+  try {
+    await expect(detail.getByText("Reviewing listing progress…")).toBeVisible();
+  } finally { response.resolve(); }
+  await expect(detail.getByText(answer)).toBeVisible();
+  await expect(detail).not.toContainText("No next step recorded.");
+  await page.screenshot({ path: info.outputPath("listing-analysis.png"), animations: "disabled" });
+  await button(detail, "Activity").click();
+  await button(detail, "Onboarding").click();
+  await expect(detail.getByText(answer)).toBeVisible();
+  expect(requests).toEqual([{ type: "listing", id: listing.id, version: 1 }]);
+
+  await button(detail, "Edit listing").click();
+  const editor = dialog(page, "Edit Listing");
+  await expect(editor.getByLabel("Next Step")).toHaveValue("");
+  await editor.getByLabel("Next Step").fill("Call the owner on Tuesday.");
+  await button(editor, "Save Changes").click();
+  await expect(detail).toContainText("Set up AI on the server");
+  await expect(detail).toContainText("Call the owner on Tuesday.");
+  await expect(detail).not.toContainText(answer);
+  expect(requests[1]).toEqual({ type: "listing", id: listing.id, version: 2 });
+
+  const specialist = workspace.employees.find(person => person.id === "e6")!;
+  specialist.pageAccess = { assistant: false };
+  workspace.viewerId = specialist.id;
+  await page.reload();
+  await expect(detail).toContainText("Call the owner on Tuesday.");
+  await expect(detail).not.toContainText("AI Analysis");
+  expect(requests).toHaveLength(2);
+});
 
 test("listing stage shows a risk dot and explains its color on hover and keyboard focus", async ({ page }, info) => {
   await page.clock.setFixedTime(new Date("2030-04-01T16:00:00Z"));
