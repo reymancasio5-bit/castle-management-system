@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { Archive, ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronRight, Columns3, CornerDownRight, Copy,
-  Download, Ellipsis, FolderPlus, GripVertical, Kanban, LockKeyhole, MessageCircle, MoveRight, Pencil, Plus,
+  Download, Ellipsis, FolderPlus, GripVertical, Kanban, MessageCircle, MoveRight, Pencil, Plus,
   Search, Table2, Trash2, Users } from "lucide-react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowDownShortWide, faArrowRight, faBoxArchive, faClone, faEllipsis, faEyeSlash,
@@ -264,8 +264,8 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
       <SavedBoardViews storageKey={pref+".saved"} current={{mode,field,filter,filterMode,search,sort,grouping:by,hidden,viewColumn:viewColumn?.field}}
         apply={applyView}/>
       <span className={styles.count}>{matching.length!==activeRows.length && matching.length+" / "}{activeRows.length} {activeRows.length===1 ? "item":"items"}</span>
-      <span className={styles.access} title={board.shared ? "Workspace members with Board access can edit items" : "Only the owner and administrators can access this board"}>
-        {board.shared ? <><Users size={14}/>Workspace</> : <><LockKeyhole size={14}/>Private</>}
+      <span className={styles.access} title="Workspace members with Board access can view and edit items">
+        <Users size={14}/>Workspace
       </span>
     </div>
     <PeopleList id="board-people"/>

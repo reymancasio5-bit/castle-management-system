@@ -5,7 +5,7 @@ import {
 import { applyChange, setViewer } from "./workspace-commands";
 import { visibleStandaloneBoards } from "./board-import";
 import { packList, readList } from "./workspace-lists";
-import { canUseProject, commandActor, workScope } from "./work-access";
+import { canManageMistake, canUseProject, commandActor, workScope } from "./work-access";
 import { hasPage, pageRole } from "./page-access";
 import { isActiveMember } from "./teams";
 
@@ -98,7 +98,10 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
   const viewer = member(state, viewerId);
   const scope = visibility(state, viewer);
   const boards = visibleStandaloneBoards(state, viewer);
-  const employees = state.employees.filter(p => scope.active.teammates.has(p.id)).map(person => {
+  const mistakes = state.mistakes.filter(m => canManageMistake(viewer, m.memberId, m.team));
+  const mistakeMembers = new Set(mistakes.map(m => m.memberId));
+  const employees = state.employees.filter(p => scope.active.teammates.has(p.id) || mistakeMembers.has(p.id) ||
+    (isActiveMember(p) && canManageMistake(viewer, p.id, p.team))).map(person => {
     if (person.id === viewerId) return person;
     const profile = { ...person };
     delete profile.emailNotifications;
@@ -121,13 +124,12 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
     row.updates?.length ? {...row, updates:row.updates.map(visibleFeedback)} : row)}));
   const result: Workspace = {
     viewerId, employees, settings: { ...state.settings },
-    ...(standalone?.some(b=>b.shared) ? {boardMentionIds: state.employees.filter(p=>
+    ...(standalone?.length ? {boardMentionIds: state.employees.filter(p=>
       scope.active.teammates.has(p.id) && hasPage(p,"board")).map(p=>p.id)} : {}),
     invitations: viewer.role === "Administrator" ? state.invitations : [],
     projects: scope.projectList,
     tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),
-    mistakes: hasPage(viewer, "dashboard") ? state.mistakes.filter(m =>
-      scope.canRead(m) && (pageRole(viewer, "dashboard") !== "Employee" || m.memberId === viewerId)) : [],
+    mistakes,
     threads: state.threads.filter(t => scope.projectRows.has(t.projectId)).map(visibleFeedback),
     notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),
     // Workspace-wide deletion totals have no surviving project to scope them to.

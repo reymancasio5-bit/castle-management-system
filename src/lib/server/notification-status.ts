@@ -10,6 +10,7 @@ import { databaseFailure, sessionCookie } from "./routes";
 
 type Item = Pick<Notification, "id" | "createdAt" | "read" | "kind"> & {
   projectId: string | null; taskId: string | null; boardId: string | null; rowId: string | null;
+  listingId: string | null;
 };
 type Snapshot = {
   accessRevision: number | null;
@@ -17,7 +18,7 @@ type Snapshot = {
   notifications: Item[];
   tasks: (Pick<Task, "id" | "projectId" | "assigneeId"> & { standaloneOwnerId: string | null })[];
   projects: Pick<Project, "id" | "ownerId" | "memberIds">[];
-  boards: { id:string; ownerId:string; shared:boolean; rows:{id:string}[] }[];
+  boards: { id:string; rows:{id:string}[] }[];
 };
 
 async function readStatus(db: PoolClient, viewerId: string) {
@@ -26,7 +27,7 @@ async function readStatus(db: PoolClient, viewerId: string) {
   const { rows: [snapshot] } = await db.query<Snapshot>(`
     WITH recipient_items AS (
       SELECT id, project_id AS "projectId", task_id AS "taskId",
-        data->>'boardId' AS "boardId", data->>'rowId' AS "rowId",
+        data->>'boardId' AS "boardId", data->>'rowId' AS "rowId", data->>'listingId' AS "listingId",
         data->>'kind' AS kind, data->>'createdAt' AS "createdAt", (data->>'read')::boolean AS "read"
       FROM notifications WHERE recipient_id = $1
     ), linked_tasks AS (
@@ -46,7 +47,7 @@ async function readStatus(db: PoolClient, viewerId: string) {
       COALESCE((SELECT json_agg(p) FROM linked_projects p), '[]') AS projects,
       CASE WHEN EXISTS(SELECT FROM recipient_items WHERE "boardId" IS NOT NULL) THEN (
         SELECT COALESCE(json_agg(json_build_object(
-          'id', b->>'id', 'ownerId', b->>'ownerId', 'shared', b->'shared',
+          'id', b->>'id',
           'rows', (SELECT COALESCE(json_agg(json_build_object('id', r->>'id')), '[]')
             FROM jsonb_array_elements(b->'rows') r
             WHERE r->>'archived' IS DISTINCT FROM 'true'

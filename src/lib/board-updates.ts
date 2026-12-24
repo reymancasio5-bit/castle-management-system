@@ -1,6 +1,6 @@
 import { CastleError, hasMention, standaloneUpdateId, type Attachment, type Command, type Employee,
   type StandaloneBoard, type StandaloneRow, type Workspace } from "./domain";
-import { canReadBoard } from "./work-access";
+import { hasPage } from "./page-access";
 
 type Message = NonNullable<StandaloneRow["updates"]>[number];
 type UpdateCommand = Extract<Command,{type:"postUpdate"|"toggleUpdateLike"|"seeUpdates"}>;
@@ -24,7 +24,7 @@ export function postBoardUpdate(state:Workspace, board:StandaloneBoard, row:Stan
   if (!body.includes("@")) return;
   const updateId = parentIndex===undefined ? id : standaloneUpdateId(posts[parentIndex],parentIndex);
   for (const person of state.employees) {
-    if (person.id===actor.id || !canReadBoard(person,board) || !hasMention(body,person)) continue;
+    if (person.id===actor.id || !hasPage(person,"board") || !hasMention(body,person)) continue;
     state.notifications.unshift({
       id:crypto.randomUUID(),recipientId:person.id,kind:"Mention",createdAt,read:false,
       title:actor.name.slice(0,165).replace(/[\uD800-\uDBFF]$/,"")+" mentioned you",
@@ -37,9 +37,9 @@ export function postBoardUpdate(state:Workspace, board:StandaloneBoard, row:Stan
 // Feedback is an independent operation on a post. Merely reading the panel
 // must not invalidate another member's item editing session.
 export function changeBoardDiscussion(state:Workspace,actor:Employee,command:UpdateCommand,now:string) {
-  const board = state.boards.standalone?.find(b=>b.id===command.boardId && canReadBoard(actor,b));
+  const board = state.boards.standalone?.find(b=>b.id===command.boardId);
   const row = board?.rows.find(r=>r.id===command.rowId);
-  if (!board || !row) throw new CastleError("Board item could not be found.", "NOT_FOUND",404);
+  if (!hasPage(actor,"board") || !board || !row) throw new CastleError("Board item could not be found.", "NOT_FOUND",404);
   if (row.archived) throw new CastleError("Restore the archived item before editing it.", "ARCHIVED",409);
   const roots = new Map<string,{message:Message;index:number}>();
   row.updates?.forEach((message,index)=>{

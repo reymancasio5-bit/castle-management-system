@@ -1,13 +1,5 @@
-import type { Employee, Mistake, Project, Task } from "@/lib/domain";
-import { hasPage, pageRole } from "@/lib/page-access";
+import type { Task } from "@/lib/domain";
 import { dateKey, dayOffset } from "./metrics";
-
-export function visibleMistakes(mistakes: Mistake[], projects: Project[], viewer: Employee) {
-  if (!hasPage(viewer,"dashboard") || !hasPage(viewer,"projects")) return [];
-  const visible = new Set(projects.map(project => project.id));
-  return mistakes.filter(item => visible.has(item.projectId) &&
-    (pageRole(viewer,"dashboard") !== "Employee" || item.memberId === viewer.id));
-}
 
 export function registerOrder(a: Task, b: Task) {
   return Number(a.status === "Done") - Number(b.status === "Done") ||

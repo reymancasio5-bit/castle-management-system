@@ -6,10 +6,12 @@ import {
 } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { formatDay, localDay } from "@/components/work/work-logic";
+import { deadline, onboardingToday } from "@/lib/onboarding-plan";
+import { PlanFields, Workflow, IssueReports } from "./workflow";
+import { formatDay } from "@/components/work/work-logic";
 import type { ListingFile } from "@/lib/listing-files";
 import {
-  channels, checklist, contactKinds, emptyListing, followUpDue, listingInput, listingInputSchema, propertyTypes, stages,
+  channels, checklist, contactKinds, emptyListing, followUpDue, listingInput, listingInputSchema, nextFollowUp, propertyTypes, stages,
   type ContactKind, type Listing, type ListingEvent, type ListingInput, type Stage, type TeamMember,
 } from "@/lib/onboarding";
 import { AttachmentPicker, ListingAttachments } from "./listing-attachments";
@@ -49,50 +51,31 @@ function toggle<T>(values: T[], value: T) {
   return values.includes(value) ? values.filter(item => item !== value) : [...values, value];
 }
 
-function Routing({ input, change, people }: { input: ListingInput; change: Change; people: TeamMember[] }) {
+function Routing({ input, change, people, creating }: { input: ListingInput; change: Change; people: TeamMember[]; creating?: boolean }) {
   const member = people.find(person => person.id === input.assigneeId);
   return <div className={s.pair}>
     <label className={s.field}>
       Stage
       <span className={s.stage} data-stage={input.stage}>
-        <select name="stage" aria-label="Stage" value={input.stage}
+        <select name="stage" aria-label="Stage" value={input.stage} disabled={creating}
           onChange={event => change({ stage: event.target.value as Stage })}>
           {stages.map(stage => <option key={stage}>{stage}</option>)}
         </select>
       </span>
     </label>
     <label className={s.field}>
-      Assigned To
+      Onboarding Specialist
       <span className={s.person}>
         {member ? <i aria-hidden="true" style={{ background: member.color }}>{member.initials}</i> : <UserRound size={16}/>}
         <select name="assigneeId" aria-label="Assigned to" value={input.assigneeId}
           onChange={event => change({ assigneeId: event.target.value })}>
-          <option value="">Unassigned</option>
+          {!input.assigneeId && <option value="" disabled>Choose a specialist</option>}
           {!member && input.assigneeId && <option value={input.assigneeId} disabled>Former Member</option>}
           {people.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
         </select>
       </span>
     </label>
   </div>;
-}
-
-function Checklist({ input, change, locked }: { input: ListingInput; change: Change; locked?: boolean }) {
-  const count = input.checklist.length;
-  return <section className={s.section} data-complete={count === checklist.length}>
-    <div className={s.row}>
-      <h3>Launch Checklist</h3>
-      <span className={s.count}>{count} / {checklist.length} complete</span>
-    </div>
-    <progress aria-label="Launch checklist progress" value={count} max={checklist.length}/>
-    <div className={s.checks}>
-      {checklist.map(item => <label key={item.id}>
-        <input type="checkbox" name="checklist" disabled={locked} checked={input.checklist.includes(item.id)}
-          onChange={() => change({ checklist: toggle(input.checklist, item.id) })}/>
-        <span>{item.label}</span>
-      </label>)}
-    </div>
-    {locked && <p className={s.hint}>Move the listing out of Live to reopen a checklist item.</p>}
-  </section>;
 }
 
 function Editor({ input, change, people, creating, busy, stale, save, cancel, files, setFiles }: {
@@ -114,7 +97,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
           <label className={s.field}>Property Address
             <input required {...text("address", 320)} placeholder="Street, unit, city, postal code"/>
           </label>
-          <Routing input={input} change={change} people={people}/>
+          <Routing input={input} change={change} people={people} creating={creating}/>
         </section>
         <section className={s.section}>
           <h3>Primary Contact</h3>
@@ -132,9 +115,10 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
         </section>
         <section className={s.section}>
           <h3>Onboarding Plan</h3>
+          <PlanFields input={input} people={people} change={change}/>
           <div className={s.pair}>
             <label className={s.field}>Follow-up Date<input type="date" {...text("followUp")}/></label>
-            <label className={s.field}>Target Launch<input type="date" {...text("targetDate")}/></label>
+            <label className={s.field}>Target Launch<input type="date" {...text("targetDate")} value={input.targetDate || deadline(input.plan, 5)}/></label>
           </div>
           <label className={s.field}>Next Step
             <textarea rows={2} {...text("nextStep", 1000)} placeholder="What should the team do next?"/>
@@ -171,7 +155,6 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
             <input type="url" {...text("listingUrl", 2048)} placeholder="https://"/>
           </label>
         </section>
-        <Checklist input={input} change={change}/>
       </fieldset>
     </div>
     <footer className={s.actions}>
@@ -186,9 +169,10 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
 function ListingDetails({ listing, people, change, confirmArchive }: {
   listing: Listing; people: TeamMember[]; change: Change; confirmArchive: () => void;
 }) {
-  const { contactName, contactEmail, contactPhone, followUp, targetDate, archived, stage } = listing;
+  const { contactName, contactEmail, contactPhone, targetDate, archived, stage } = listing;
+  const followUp = nextFollowUp(listing);
   const phone = contactPhone.replace(/[^+0-9]/g, "");
-  const today = localDay();
+  const today = onboardingToday();
   const overdue = !archived && followUpDue(listing, today) && followUp < today;
   return <>
     <fieldset disabled={archived}>
@@ -212,8 +196,9 @@ function ListingDetails({ listing, people, change, confirmArchive }: {
           </div>}
         </div>
       </section>
-      <Checklist input={listing} change={change} locked={stage === "Live" && !archived}/>
     </fieldset>
+    <IssueReports input={listing} change={change} people={people} archived={archived}/>
+    <Workflow key={stage} input={listing} change={change} people={people} listing={listing}/>
     <section className={s.section}>
       <h3>Primary Contact</h3>
       {contactName && <strong>{contactName}</strong>}
@@ -279,7 +264,7 @@ function LoadingListing() {
       <div className={s.pair}><i/><i/></div>
       <i className={s.planPlaceholder}/>
       <i className={s.sectionPlaceholder}/>
-      {checklist.map(step => <div key={step.id}><i/><i/></div>)}
+      {checklist.slice(0, 6).map(step => <div key={step.id}><i/><i/></div>)}
     </div>
   </div>;
 }
@@ -403,7 +388,7 @@ export function ListingPanel({
         </DialogTitle>
         <DialogDescription className={loading ? s.addressPlaceholder : undefined} role={loadError ? "alert" : undefined}>
           {loading ? "Retrieving the latest property details." : loadError ||
-            (draft ? listing ? listing.name : "Only the listing name and address are required."
+            (draft ? listing ? listing.name : "Enter the name and address. You’re assigned as the specialist by default."
             : <><MapPin size={15}/>{listing?.address}</>)}
         </DialogDescription>
       </header>

@@ -48,7 +48,7 @@ test("only administrators may issue or revoke invitations, and accepting one req
 
 test("employees only receive their tasks and issues, private notifications and accessible project activity", () => {
   const mistake: MistakeInput = {
-    projectId: "p1", memberId: "e3", dateFound: "2026-12-10", detail: "Recheck totals",
+    memberId: "e3", dateFound: "2026-12-10", detail: "Recheck totals",
     severity: "Medium", status: "Open", repeat: false,
   };
   let state = apply(createSeed(), "e2", { type: "createMistake", input: mistake });

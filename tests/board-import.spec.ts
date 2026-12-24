@@ -41,7 +41,8 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await expect(dialog.getByLabel("Worksheet")).toHaveValue("0");
   await expect(dialog.getByLabel("Header Row")).toHaveValue("3");
   await expect(dialog.getByLabel("Board Name")).toHaveValue("房源进度");
-  await expect(dialog.getByLabel("Share With Workspace")).not.toBeChecked();
+  await expect(dialog.getByLabel("Share With Workspace")).toHaveCount(0);
+  await expect(dialog.getByText("Workspace members with Board access can view and edit imported items.")).toBeVisible();
   await expect(dialog.getByText("monday.com · 2 items",{exact:true})).toBeVisible();
   await expect(dialog.getByLabel("Map Task")).toHaveValue("name");
   await expect(dialog.getByLabel("Map 分组")).toHaveValue("new:label");

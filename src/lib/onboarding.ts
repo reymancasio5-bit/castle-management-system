@@ -1,20 +1,13 @@
 import { z } from "zod";
 import { CastleError } from "./domain";
 import { listingFileSchema } from "./listing-files";
+import { activeChecks, businessDate, checklist, deadline, defaultPlan, isWaiting, issueBlocker, lead, onboardingToday,
+  outstanding, phaseOwner, phases, planSchema, reviewerId, stages } from "./onboarding-plan";
 
-export const stages = ["Intake", "Collecting details", "Listing setup", "Review", "Live"] as const;
+export { checklist, stages };
 export const propertyTypes = ["Unspecified", "Apartment", "House", "Condo", "Townhouse", "Villa", "Cabin", "Room", "Other"] as const;
 export const channels = ["Airbnb", "Vrbo", "Booking.com", "Direct", "Other"] as const;
 export const contactKinds = ["Note", "Call", "Email", "Meeting"] as const;
-export const checklist = [
-  { id: "agreement", label: "Confirm owner agreement and contact details" },
-  { id: "property", label: "Verify address, amenities and sleeping arrangements" },
-  { id: "photos", label: "Approve listing copy and photography" },
-  { id: "operations", label: "Confirm check-in, cleaning and turnover procedures" },
-  { id: "rates", label: "Review rates, availability and house rules" },
-  { id: "channels", label: "Connect channels and test calendar sync" },
-  { id: "approval", label: "Complete final review and approve launch" },
-] as const;
 export type Stage = typeof stages[number];
 export type Channel = typeof channels[number];
 export type PropertyType = typeof propertyTypes[number];
@@ -35,6 +28,7 @@ const fields = z.strictObject({
   contactPhone: text(50), channels: z.array(z.enum(channels)).max(channels.length)
     .refine(items => new Set(items).size === items.length, "Choose each channel once."),
   assigneeId: text(120), targetDate: date, stage: z.enum(stages),
+  plan: planSchema,
   nextStep: text(1000), followUp: date, blocker: text(1000),
   listingUrl: text(2048).refine(value => {
     if (!value) return true;
@@ -48,32 +42,64 @@ const fields = z.strictObject({
   "Select valid checklist items."),
 });
 export const listingInputSchema = fields.superRefine((input, ctx) => {
+  const { plan } = input;
+  const problem = (message: string, path = "plan") => ctx.addIssue({ code: "custom", path: [path], message });
+  if (!input.assigneeId) problem("Assign an onboarding specialist.", "assigneeId");
+  if (plan.prepDeadline && (plan.prepDeadline < businessDate(plan.start, 1) || businessDate(plan.prepDeadline) !== plan.prepDeadline))
+    problem("Choose a business day on or after the start of preparation.");
+  if (new Set(plan.issues.map(i => i.id)).size !== plan.issues.length) problem("Each report must have its own ID.");
+  for (const issue of plan.issues) {
+    if (issue.status === "Approved after launch" && issue.severity !== "Minor") problem("Only minor issues can be approved for post-launch work.");
+  }
+  for (const [key, task] of Object.entries(plan.tasks)) {
+    if ((task.status === "Completed") !== input.checklist.includes(key)) problem("Task status and checklist must agree.");
+    if (isWaiting(task.status) && (!task.reason || !task.expected || !task.followUp))
+      problem("Enter a waiting reason, expected completion date and next follow-up date.");
+    if (task.status === "On Hold" && !task.reason) problem("Record the hold approval and reason.");
+  }
   if (input.stage !== "Live") return;
   if (input.blocker) ctx.addIssue({ code: "custom", path: ["blocker"], message: "Resolve the blocker before going live." });
-  if (!input.assigneeId) ctx.addIssue({ code: "custom", path: ["assigneeId"], message: "Assign a teammate before going live." });
-  if (input.checklist.length !== checklist.length) ctx.addIssue({ code: "custom", path: ["checklist"], message: "Complete the launch checklist before going live." });
+  if (!plan.priorHandover && activeChecks(plan).some(step => !input.checklist.includes(step.id))) problem("Complete the launch checklist before going live.", "checklist");
+  if (plan.correction) problem("Resubmit the corrected listing for verification.");
+  const blocked = issueBlocker(plan);
+  if (blocked) problem(blocked);
+  if (plan.licence === "Submitted" && !plan.licenceFollowUp) problem("Schedule a follow-up for the pending STR licence.");
 });
 export type ListingInput = z.infer<typeof listingInputSchema>;
 export function emptyListing(assigneeId: string): ListingInput {
   return {
     name: "", address: "", contactName: "", contactEmail: "", contactPhone: "", listingUrl: "",
     propertyType: "Unspecified", bedrooms: null, bathrooms: null, guests: null, channels: [],
-    stage: "Intake", assigneeId, targetDate: "", nextStep: "", followUp: "", blocker: "", checklist: [],
+    stage: "Intake", assigneeId, targetDate: "", nextStep: "", followUp: "", blocker: "", checklist: [], plan: defaultPlan(),
   };
 }
 export function listingInput(listing: Listing): ListingInput {
   return fields.strip().parse(listing);
 }
-export const listingSchema = fields.extend({
+const savedListing = fields.extend({
   id, version, createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), archived: z.boolean(),
+  lastContact: date.optional(), prepStarted: date.optional(), approvedOn: date.optional(), taskUpdates: z.record(id, date).optional(),
+  nextFollowUp: date.optional(),
 });
-export type Listing = z.infer<typeof listingSchema>;
+export type Listing = z.infer<typeof savedListing>;
+const oldStages: Record<string, Stage> = {
+  "Collecting details": "Listing Preparation", "Listing setup": "Listing Creation", Review: "Listing Verification",
+};
+export const listingSchema = z.preprocess(value => {
+  if (!value || typeof value !== "object" || "plan" in value) return value;
+  const previous = value as Partial<Listing>;
+  const created = new Date(previous.createdAt ?? "");
+  const plan = defaultPlan(Number.isNaN(created.getTime()) ? onboardingToday() : onboardingToday(created));
+  if (previous.stage === "Live") plan.priorHandover = true;
+  return { ...previous, stage: oldStages[previous.stage ?? ""] ?? previous.stage, plan };
+}, savedListing);
 export const eventSchema = z.strictObject({
   id, actorId: id, actorName: text(), createdAt: z.iso.datetime(),
   kind: z.enum([...contactKinds, "Activity"]), text: text(4000).min(1),
 });
 export type ListingEvent = z.infer<typeof eventSchema>;
-export const teamMemberSchema = z.object({ id, name: text(), initials: z.string(), color: z.string() });
+export const teamMemberSchema = z.object({ id, name: text(), initials: z.string(), color: z.string(),
+  role: z.enum(["Administrator", "Manager", "Employee"]).optional() });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
 export const filters = ["all", "active", "due", "blocked", "live", "archived"] as const;
@@ -107,14 +133,109 @@ export const detailSchema = z.object({
 });
 export type Results = z.infer<typeof resultsSchema>;
 export type Detail = z.infer<typeof detailSchema>;
+export function nextFollowUp(item: ListingInput) {
+  const { plan } = item;
+  const dates = [item.followUp, plan.licence === "Submitted" ? plan.licenceFollowUp : ""];
+  for (const step of activeChecks(plan)) {
+    const task = plan.tasks[step.id];
+    if (task && isWaiting(task.status)) dates.push(task.followUp);
+  }
+  return dates.filter(Boolean).sort()[0] ?? "";
+}
 export function followUpDue(item: Listing, today: string) {
-  return item.stage !== "Live" && !!item.followUp && item.followUp <= today;
+  const next = nextFollowUp(item);
+  return item.stage !== "Live" && !!next && next <= today;
 }
 export function duplicateAddress() {
   return new CastleError("An active listing already uses this address. Open it or include the unit number.", "DUPLICATE_ADDRESS", 409);
 }
 export function missingListing() {
   return new CastleError("This listing could not be found.", "NOT_FOUND", 404);
+}
+
+function advancePlan(input: ListingInput, previous: Listing | undefined, actor: TeamMember, people: TeamMember[]) {
+  const { plan } = input;
+  const old = previous?.plan;
+  const today = onboardingToday();
+  const before = previous ? stages.indexOf(previous.stage) : 0;
+  const approving = input.checklist.includes("approval") && !previous?.checklist.includes("approval");
+  // Approval starts same-day handover, even when verification finishes ahead of schedule.
+  if (approving && input.stage === "Listing Verification") input.stage = "Go-Live & Handover";
+  const after = stages.indexOf(input.stage);
+  const isLead = lead(people)?.id === actor.id;
+  const fail = (message: string): never => { throw new CastleError(message, "INVALID_PLAN", 400); };
+  const forbid = (message: string): never => { throw new CastleError(message, "FORBIDDEN", 403); };
+  const active = (id: string) => people.some(person => person.id === id);
+  if (plan.priorHandover && !old?.priorHandover) fail("A historical handover cannot be added to a new listing.");
+  if (input.stage !== "Live") delete plan.priorHandover;
+  if ((old?.reviewerId ?? "") !== plan.reviewerId && actor.role !== "Administrator")
+    forbid("Only an administrator can designate a reviewer.");
+  if (plan.checkpoints.includes(7) && !old?.checkpoints.includes(7) && !plan.extension &&
+      !plan.issues.some(outstanding) && activeChecks(plan).some(step => step.phase === 1 && !input.checklist.includes(step.id)))
+    fail("Report the outstanding preparation work or request a deadline extension before confirming Day 7.");
+  if ((old?.prepDeadline ?? "") !== plan.prepDeadline && !isLead)
+    forbid("Only the onboarding lead can change the preparation deadline.");
+  if (old && before > 0 && plan.start !== old.start && !isLead)
+    forbid("Only the onboarding lead can correct the start date after intake.");
+  if (old && plan.prepDeadline !== old.prepDeadline && input.targetDate === deadline(old, 5))
+    input.targetDate = deadline(plan, 5);
+  for (const id of [plan.listingOwnerId, plan.reviewerId]) {
+    if (id && !active(id)) fail("Choose a current onboarding team member.");
+  }
+  if (old?.issues.some(issue => !plan.issues.some(next => next.id === issue.id)))
+    fail("Close existing issue reports instead of removing them.");
+  for (const issue of plan.issues) {
+    const prior = old?.issues.find(i => i.id === issue.id);
+    if (outstanding(issue) && !active(issue.ownerId)) fail("Assign each outstanding issue to an active team member.");
+    if (prior?.status !== issue.status && issue.status === "Approved after launch" && !isLead)
+      forbid("Only the onboarding lead can approve minor issues for post-launch work.");
+    if (issue.status === "Closed" && prior?.status !== "Resolved" && prior?.status !== "Closed")
+      fail("Resolve the issue before formally closing it.");
+  }
+  const taskUpdates = { ...previous?.taskUpdates };
+  const reviewer = reviewerId(old ?? plan, people);
+  const verificationChanged = checklist.some(s => s.phase === 4 &&
+    input.checklist.includes(s.id) !== !!previous?.checklist.includes(s.id));
+  if ((verificationChanged || (plan.correction && plan.correction !== old?.correction)) && actor.id !== reviewer)
+    forbid("Only Reyman or the designated reviewer can verify or return a listing.");
+  if (verificationChanged && old && old.reviewerId !== plan.reviewerId)
+    fail("Save the designated reviewer before verification.");
+  if (old?.correction && !plan.correction && after !== 4) fail("Resubmit the corrected listing for verification.");
+  if (plan.correction && after > 3) fail("Return the listing to Listing Creation for corrections.");
+  for (const step of checklist) {
+    const task = plan.tasks[step.id];
+    const prior = old?.tasks[step.id];
+    if (task && isWaiting(task.status)) {
+      const owner = prior?.ownerId || phaseOwner(previous ?? input, step.phase, people);
+      if (active(owner) && task.ownerId && task.ownerId !== owner) fail("The original assignee remains responsible while waiting.");
+      task.ownerId = active(owner) ? owner : input.assigneeId;
+    }
+    if (task?.ownerId && !active(task.ownerId) && task.ownerId !== prior?.ownerId)
+      fail("Choose an active task owner.");
+    if (prior?.note !== task?.note && task?.note) taskUpdates[step.id] = today;
+  }
+  if (approving && (after < 4 || activeChecks(plan).some(s => s.phase <= 4 && !input.checklist.includes(s.id))))
+    fail("Finish the listing and verify its content and configuration before approval.");
+  if (after > before || approving) {
+    const missing = activeChecks(plan).find(s => s.phase < after && !input.checklist.includes(s.id));
+    if (missing) fail("Finish " + phases[missing.phase] + " first. " + missing.label + ".");
+    if (plan.licence === "To assess") fail("Confirm whether an STR licence is required.");
+    if (after >= 2 && plan.licence === "Required") fail("Submit the STR application before readiness review.");
+    if (after >= 3 && plan.issues.some(i => i.severity === "Critical" && outstanding(i)))
+      fail("Resolve critical issues before the Listing Team takes over.");
+    if (after >= 5) {
+      const message = issueBlocker(plan);
+      if (message) fail(message);
+      if (input.blocker) fail("Resolve the blocker before go-live and handover.");
+    }
+  }
+  if (after === 6 && before === 6 && !plan.priorHandover &&
+      (plan.licence === "To assess" || plan.licence === "Required")) fail("Confirm the licence status before handover.");
+  if (input.checklist.includes("published") && !input.checklist.includes("approval"))
+    fail("Verify and approve the listing before publication.");
+  const prepStarted = after < 1 ? "" : previous?.prepStarted || (before === 0 ? today : businessDate(plan.start, 1));
+  const approvedOn = approving ? today : input.checklist.includes("approval") ? previous?.approvedOn || "" : "";
+  return { taskUpdates, prepStarted, approvedOn, lastContact: previous?.lastContact ?? "", nextFollowUp: nextFollowUp(input) };
 }
 
 // Shared by demo storage and the authenticated transaction. Clients can submit
@@ -134,7 +255,7 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
     id: crypto.randomUUID(), actorId: actor.id, actorName: actor.name, createdAt: now, kind, text,
   });
   if (command.type === "log" && previous) {
-    return { listing: { ...previous, updatedAt: now }, event: event(command.text, command.kind) };
+    return { listing: { ...previous, updatedAt: now, lastContact: onboardingToday() }, event: event(command.text, command.kind) };
   }
   if (command.type === "archive" && previous) {
     if (previous.archived === command.archived) throw new CastleError("This listing already has that status.", "UNCHANGED", 409);
@@ -142,11 +263,13 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
       event: event(command.archived ? "Archived the listing" : "Restored the listing") };
   }
   if (!("input" in command)) throw missingListing();
-  const input = command.input;
+  const input = structuredClone(command.input);
   const assignee = people.find(person => person.id === input.assigneeId);
-  if (input.assigneeId && !assignee) throw new CastleError("Choose a current onboarding team member or administrator.", "INVALID_ASSIGNEE", 400);
+  if (!assignee) throw new CastleError("Choose a current onboarding team member or administrator.", "INVALID_ASSIGNEE", 400);
+  const workflow = advancePlan(input, previous, actor, people);
+  input.targetDate ||= deadline(input.plan, 5);
   const listing: Listing = { ...input, id: previous?.id ?? crypto.randomUUID(), version: (previous?.version ?? 0) + 1,
-    createdAt: previous?.createdAt ?? now, updatedAt: now, archived: false };
+    createdAt: previous?.createdAt ?? now, updatedAt: now, archived: false, ...workflow };
   const changes: string[] = [];
   if (!previous) changes.push("Created listing in " + input.stage);
   else {
@@ -154,11 +277,21 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
     if (previous.blocker !== input.blocker) changes.push(input.blocker ? "Updated blocker" : "Resolved blocker");
     if (previous.followUp !== input.followUp || previous.nextStep !== input.nextStep) changes.push("Updated follow-up");
     if (previous.targetDate !== input.targetDate) changes.push("Changed target launch");
+    if (previous.plan.prepDeadline !== input.plan.prepDeadline) changes.push("Changed preparation deadline");
+    if (previous.plan.extension !== input.plan.extension) changes.push(input.plan.extension ? "Requested preparation extension" : "Reviewed extension request");
+    if (previous.plan.correction !== input.plan.correction) changes.push(input.plan.correction ? "Returned for correction" : "Resubmitted for verification");
+    for (const day of input.plan.checkpoints) if (!previous.plan.checkpoints.includes(day)) changes.push("Confirmed preparation day " + day);
+    for (const issue of input.plan.issues) {
+      const old = previous.plan.issues.find(i => i.id === issue.id);
+      if (JSON.stringify(old) !== JSON.stringify(issue)) changes.push(issue.severity + " issue · " + issue.status + " · " + issue.cause.slice(0, 80));
+    }
     for (const step of checklist) {
       const done = input.checklist.includes(step.id);
       if (done !== previous.checklist.includes(step.id)) changes.push((done ? "Completed " : "Reopened ") + step.label);
+      else if (JSON.stringify(input.plan.tasks[step.id]) !== JSON.stringify(previous.plan.tasks[step.id]))
+        changes.push(step.label + " · " + (input.plan.tasks[step.id]?.status ?? "Not Started"));
     }
   }
   if ((previous?.assigneeId ?? "") !== input.assigneeId) changes.push(assignee ? "Assigned to " + assignee.name : "Removed assignment");
-  return { listing, event: event(changes.join(" · ") || "Updated listing details") };
+  return { listing, event: event(changes.join(" · ").slice(0, 4000) || "Updated listing details") };
 }

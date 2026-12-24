@@ -15,7 +15,7 @@
 .file input::file-selector-button { color:var(--bd-selected-text); background: var(--bd-selected); border-radius: 5px; cursor: pointer; padding: 5px 11px; margin-right: 10px }
 .controls { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(160px,100%), 1fr)); align-items: center }
 .controls:empty { display: none }
-.board { display: grid; gap: 8px 18px; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(180px, auto) }
+.board { display: grid; gap: 8px 18px; align-items: center; grid-template-columns: repeat(2,minmax(0,1fr)) }
 .board p { margin-top: 4px; font-size: 12px }
 .controls label:has(input[type=number]) { grid-template-columns: minmax(0, 1fr) }
 .summary { display: flex; gap: 5px 18px; align-items: center; flex-wrap: wrap; color: var(--bd-soft); font-size: 13px }

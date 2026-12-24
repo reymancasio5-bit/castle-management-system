@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import type { Command, Workspace } from "../src/lib/domain";
-import { detailSchema, emptyListing, resultsSchema, type ListingQuery, type ListingRequest } from "../src/lib/onboarding";
+import { alertResponse } from "../src/lib/listing-alert-reads";
+import { checklist, detailSchema, emptyListing, resultsSchema, type ListingQuery, type ListingRequest } from "../src/lib/onboarding";
+import { listingAlerts } from "../src/lib/onboarding-alerts";
+import { blankTask, businessDate, onboardingToday } from "../src/lib/onboarding-plan";
 import { ONBOARDING_TEAM } from "../src/lib/teams";
 
 type Upload = Extract<ListingRequest, { type: "create" | "update" }> | { type: "attach"; id: string };
@@ -74,12 +77,23 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     resultsSchema.parse(await ok(cookie, { ...query, ...overrides }));
   const detail = async (cookie: string, body: Exclude<ListingRequest, ListingQuery>) =>
     detailSchema.parse(await ok(cookie, body));
+  const notifications = (cookie: string) => fetch(origin + "/api/notifications/onboarding", {
+    headers: { cookie }, redirect: "error", cache: "no-store",
+  });
+  async function alerts(cookie: string) {
+    const response = await notifications(cookie);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
+    return alertResponse.parse(await response.json());
+  }
 
   await rejected(await post("", query), 401, "SIGN_IN_REQUIRED");
+  await rejected(await notifications(""), 401, "SIGN_IN_REQUIRED");
   await rejected(await post(admin, query, { origin: "https://other.example" }), 403, "CSRF_REJECTED");
   await rejected(await post(admin, query, { "X-Castle-Request": "" }), 403, "CSRF_REJECTED");
   await rejected(await post(member, assign(ONBOARDING_TEAM)), 403, "FORBIDDEN");
   await rejected(await post(member, query), 403, "FORBIDDEN");
+  await rejected(await notifications(member), 403, "FORBIDDEN");
   const initial = await list(admin);
   assert.deepEqual(initial.people.map(person => person.id), [ownerId]);
   assert.equal(initial.counts.all, 0);
@@ -100,29 +114,46 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   const granted = await workspace(admin, assign(ONBOARDING_TEAM));
   try {
     assert.equal(granted.employees.find(person => person.id === employee.id)?.role, "Employee");
-    assert.deepEqual((await list(member)).people.map(person => person.id), [ownerId, employee.id]);
+    const { people } = await list(member);
+    assert.deepEqual(people.map(person => person.id), [ownerId, employee.id]);
+    assert.deepEqual(await alerts(member), { viewerId: employee.id, alerts: [] });
     const created = await detail(member, create);
     id = created.listing.id;
     assert.equal(created.events[0].actorId, employee.id);
     assert.equal(created.listing.version, 1);
     await rejected(await post(admin, { type: "create", input: { ...input, address: "41  MAPLE Lane, Unit 2" } }),
       409, "DUPLICATE_ADDRESS");
+    const intakeChecks = checklist.filter(step => step.phase === 0).map(step => step.id);
     const update = { type: "update", id, version: 1, input: {
-      ...input, stage: "Review", blocker: "Owner approval", checklist: ["agreement"],
+      ...input, stage: "Listing Preparation", blocker: "Owner approval", checklist: intakeChecks,
+      followUp: "2030-04-20",
+      plan: { ...input.plan, licence: "Not required", tasks: {
+        supplies: { ...blankTask, status: "Waiting for Owner", reason: "Supplies", followUp: query.today, expected: "2030-04-12" },
+      } },
     } } satisfies ListingRequest;
+    await rejected(await post(member, { ...update, input: { ...update.input, checklist: ["agreement"] } }),
+      400, "INVALID_PLAN");
+    await rejected(await post(member, { ...update, input: { ...update.input,
+      plan: { ...update.input.plan, prepDeadline: businessDate(input.plan.start, 8) },
+    } }), 403, "FORBIDDEN");
     const updated = await detail(admin, update);
     assert.equal(updated.listing.version, 2);
+    for (const [cookie, viewerId] of [[member, employee.id], [admin, ownerId]]) {
+      const expected = listingAlerts([updated.listing], people, viewerId, onboardingToday());
+      assert.ok(expected.some(alert => alert.listingId === id && alert.body.includes("Launch blocked")));
+      assert.deepEqual(await alerts(cookie), { viewerId, alerts: expected });
+    }
     await rejected(await post(member, update), 409, "STALE_LISTING");
     const logged = await detail(member, { type: "log", id, kind: "Call", text: "Owner confirmed availability." });
     assert.equal(logged.events[0].actorId, employee.id);
     const saved = await detail(admin, { type: "detail", id });
     assert.deepEqual(saved.events.map(event => event.kind), ["Call", "Activity", "Activity"]);
-    assert.deepEqual(saved.listing.checklist, ["agreement"]);
+    assert.deepEqual(saved.listing.checklist, intakeChecks);
     const filtered = await list(member, {
-      view: "pipeline", filter: "due", stage: "Review", assigneeId: employee.id, search: "PROPERTY-OWNER", sort: "followUp",
+      view: "pipeline", filter: "due", stage: "Listing Preparation", assigneeId: employee.id, search: "PROPERTY-OWNER", sort: "followUp",
     });
     assert.equal(filtered.counts.blocked, 1);
-    assert.equal(filtered.byStage.Review, 1);
+    assert.equal(filtered.byStage["Listing Preparation"], 1);
     assert.deepEqual(filtered.listings.map(item => item.id), [id]);
     assert.equal((await list(member, { assigneeId: ownerId })).listings.length, 0);
     assert.equal((await list(member, { search: "not a match" })).listings.length, 0);
@@ -159,6 +190,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
 
     const archived = await detail(admin, { type: "archive", id, archived: true, version: saved.listing.version });
     assert.equal((await list(member)).listings.length, 0);
+    assert.deepEqual((await alerts(member)).alerts, []);
     assert.equal((await list(admin, { filter: "archived" })).listings[0].id, id);
     await rejected(await post(member, { type: "log", id, kind: "Note", text: "Closed" }), 409, "ARCHIVED");
     await checkBytes(await download(member, id, fileId), photo);
@@ -202,6 +234,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   }
 
   await rejected(await post(member, query), 403, "FORBIDDEN");
+  await rejected(await notifications(member), 403, "FORBIDDEN");
   await rejected(await post(member, { type: "detail", id }), 403, "FORBIDDEN");
   await rejected(await post(member, { type: "log", id, kind: "Note", text: "No access" }), 403, "FORBIDDEN");
   await rejected(await download(member, id, fileId), 403, "FORBIDDEN");
@@ -217,5 +250,5 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
       "Owner confirmed availability."].some(text => raw.includes(text)),
       "Listing data leaked into the ordinary workspace response");
   }
-  console.log("Listing onboarding access, filters, history, version checks, files, archiving and revocation passed.");
+  console.log("Listing onboarding access, alerts, filters, history, version checks, files, archiving and revocation passed.");
 }

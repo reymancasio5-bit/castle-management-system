@@ -55,7 +55,6 @@
 .list summary { font-weight: 500; list-style: none; gap: 6px }
 .list summary::-webkit-details-marker { display: none }
 .list details:not([open]) summary svg:first-child { transform: rotate(-90deg) }
-.list details + details { margin-top: 8px }
 .list a { margin-left: 20px; text-decoration: none; gap: 10px; margin-bottom: 2px }
 .list svg { flex-shrink: 0; color: var(--bd-soft) }
 .list p { padding: 10px; color: var(--bd-soft) }

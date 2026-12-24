@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { emptyListing } from "../src/lib/onboarding";
 import { createSeed } from "../src/lib/seed";
 
 test.use({ viewport: { width: 1907, height: 865 }, reducedMotion: "reduce" });
@@ -9,15 +10,26 @@ const bell = (page: Page) => page.getByRole("button", { name: /^Open notificatio
 const panel = (page: Page) => page.getByRole("dialog", { name: "Notifications", exact: true });
 const taskLinks = (page: Page) => panel(page).getByRole("button", { name: /^Open task\b/ });
 
-// Intercept the entire API for authenticated scenarios. Only these two
-// read-only endpoints use the test's in-memory workspace.
+// Intercept the entire API for authenticated scenarios. Track ordinary
+// notification sync separately from the scoped onboarding feed.
 async function mockSignedInWorkspace(page: Page) {
   const workspace = createSeed();
   workspace.notifications = workspace.notifications.filter(item => item.recipientId === workspace.viewerId);
-  const fixture = { workspace, signedIn: true, requests: [] as string[] };
+  const fixture = { workspace, signedIn: true, requests: [] as string[], alerts: [] as typeof workspace.notifications };
   await page.route("**/api/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === "/api/notifications/onboarding") {
+      if (!fixture.signedIn) return route.fulfill({ status: 401, json: {} });
+      if (request.method() === "POST") {
+        const action = request.postDataJSON();
+        for (const item of fixture.alerts) {
+          if (action.type === "markAllAlerts") item.read = true;
+          else if (item.id === action.id) item.read = action.read;
+        }
+      }
+      return route.fulfill({ json: { viewerId: workspace.viewerId, alerts: fixture.alerts } });
+    }
     if (request.method() !== "GET" || !["/api/workspace", "/api/notifications/status"].includes(path)) {
       return route.abort();
     }
@@ -38,6 +50,53 @@ async function mockSignedInWorkspace(page: Page) {
   fixture.requests.length = 0;
   return fixture;
 }
+
+test("the signed-in bell polls for onboarding alerts separately and removes resolved reminders", async ({ page }) => {
+  await page.clock.install();
+  const { workspace, alerts, requests } = await mockSignedInWorkspace(page);
+  alerts.push({
+    id: "ob:listing-1:yellow", listingId: "listing-1", kind: "Reminder", read: false,
+    recipientId: workspace.viewerId, title: "Preparation", body: "Review the listing", createdAt: new Date().toISOString(),
+  });
+  await page.clock.fastForward(31_000);
+  await expect(bell(page)).toHaveAccessibleName("Open notifications, 4 unread notifications");
+  await bell(page).click();
+  await panel(page).getByRole("button", { name: /^Mark as read.*Preparation/ }).click();
+  await expect(bell(page)).toHaveAccessibleName("Open notifications, 3 unread notifications");
+  expect(alerts[0].read).toBe(true);
+  alerts.length = 0;
+  await page.clock.fastForward(31_000);
+  await expect(panel(page).getByRole("button", { name: /^Open listing/ })).toHaveCount(0);
+  expect(requests).not.toContain("/api/workspace");
+});
+
+test("demo onboarding alerts persist read state and open the affected listing", async ({ page }) => {
+  const now = new Date().toISOString();
+  const listing = {
+    ...emptyListing("e1"), id: "alert-demo", name: "Overdue test listing", address: "1 Test Lane",
+    createdAt: now, updatedAt: now, version: 1, archived: false,
+  };
+  listing.plan.start = "2025-01-02";
+  await page.addInitScript(row => {
+    const key = "castle.demo-listings.v1";
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      listings: [row], history: { [row.id]: [] }, files: {},
+    }));
+  }, listing);
+  await page.goto(dashboard);
+  await bell(page).click();
+  const link = panel(page).getByRole("button", { name: /^Open listing.*Overdue test listing/ });
+  await expect(link).toHaveCount(1);
+  await button(panel(page), "Mark All As Read").click();
+  await expect(bell(page)).toHaveAccessibleName("Open notifications");
+  await page.reload();
+  await bell(page).click();
+  await panel(page).getByRole("button", { name: /^Mark as unread.*Overdue test listing/ }).click();
+  await expect(bell(page)).toHaveAccessibleName("Open notifications, 1 unread notification");
+  await link.click();
+  await expect(page).toHaveURL(/#castle\/onboarding\/alert-demo$/);
+  await expect(bell(page)).toHaveAccessibleName("Open notifications");
+});
 
 test("opening the signed-in bell picks up a new notification without reloading the workspace page", async ({ page }) => {
   const { workspace, requests } = await mockSignedInWorkspace(page);
@@ -75,7 +134,10 @@ test("a revoked session hides signed-in notifications and returns to sign-in", a
 test("the closed bell checks for delivery without fetching unchanged workspaces", async ({ page }) => {
   await page.clock.install();
   const { workspace, requests } = await mockSignedInWorkspace(page);
+  // Finish the first poll before advancing the simulated interval again.
+  const firstPoll = page.waitForResponse("**/api/notifications/status");
   await page.clock.fastForward(31_000);
+  await (await firstPoll).finished();
   await expect.poll(() => requests).toEqual(["/api/notifications/status"]);
   workspace.notifications.unshift({
     id: "reminder", recipientId: workspace.viewerId, read: false, kind: "Reminder",

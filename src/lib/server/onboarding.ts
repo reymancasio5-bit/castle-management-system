@@ -6,7 +6,7 @@ import { headers, mutationBody } from "../gateway";
 import { fileReference, type FileMutation } from "../listing-files";
 import { checkRestoredListing } from "../member-transfer";
 import {
-  changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, missingListing,
+  changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, listingSchema, missingListing,
   pageSize, teamMemberSchema, type Listing, type ListingQuery, type ListingRequest,
 } from "../onboarding";
 import { canAccessOnboarding } from "../teams";
@@ -19,11 +19,11 @@ import { databaseFailure, sessionCookie } from "./routes";
 // and pagination values are parameters. Count and page share a single snapshot.
 const ordering = {
   recent: "updated_at DESC", launch: "target_date ASC NULLS LAST",
-  followUp: "follow_up ASC NULLS LAST", name: "lower(data->>'name') ASC",
+  followUp: "COALESCE(NULLIF(data->>'nextFollowUp',''), follow_up) ASC NULLS LAST", name: "lower(data->>'name') ASC",
 };
 const conditions = {
   all: "NOT archived", active: "NOT archived AND stage <> 'Live'",
-  due: "NOT archived AND stage <> 'Live' AND follow_up <= $1",
+  due: "NOT archived AND stage <> 'Live' AND COALESCE(NULLIF(data->>'nextFollowUp',''), follow_up) <= $1",
   blocked: "NOT archived AND data->>'blocker' <> ''", live: "NOT archived AND stage = 'Live'", archived: "archived",
 };
 async function search(db: PoolClient, query: ListingQuery, eligible: string[]) {
@@ -76,7 +76,7 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
   // Access changes exclude all CRM writes, including creates and restores.
   if (writing) await db.query("SELECT singleton FROM workspace FOR SHARE");
   const viewerId = await sessionViewer(db, cookie);
-  const directory = command.type === "list" || (command.type === "archive" && !command.archived);
+  const directory = command.type === "list" || "input" in command || (command.type === "archive" && !command.archived);
   const ids = [viewerId, ...("input" in command && command.input.assigneeId ? [command.input.assigneeId] : [])];
   const { rows } = await db.query<{data: Employee}>(`SELECT e.data FROM employees e
     WHERE ${activeEmployeeSql} ${directory ? "" : "AND e.id = ANY($1::text[])"}
@@ -92,7 +92,7 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
     const { rows: [row] } = await db.query(
       "SELECT data FROM onboarding_listings WHERE id = $1" + (writing ? " FOR UPDATE" : ""), [command.id]);
     if (!row) throw missingListing();
-    previous = row.data as Listing;
+    previous = listingSchema.parse(row.data);
     if (command.type === "detail") return detail(db, previous, command.before);
     if (command.type === "attach" || command.type === "removeFile") {
       if (previous.archived) throw new CastleError("Restore this listing before changing files.", "ARCHIVED", 409);

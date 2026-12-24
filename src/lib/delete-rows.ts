@@ -50,7 +50,6 @@ export function removeRows(state: Workspace, taskIds: Set<string>, projectIds = 
   if (projectIds.size) {
     state.projects = state.projects.filter(project => !projectIds.has(project.id));
     state.threads = state.threads.filter(keep);
-    state.mistakes = state.mistakes.filter(keep);
     // Moved tasks may have historical events from their original project.
     for (const task of state.tasks) task.activity = task.activity.filter(keep);
     // Invitations grant workspace access independently of an initial project.

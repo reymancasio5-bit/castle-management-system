@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AlarmClock, ArrowRight, BedDouble, Building, Building2, ChevronLeft, ChevronRight, CircleAlert, House, Hotel, TreePine, UserRound } from "lucide-react";
-import { checklist, followUpDue, pageSize, stages, type Listing, type PropertyType, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
+import { activeChecks, stageProgress, deadline } from "@/lib/onboarding-plan";
+import { Risk } from "./workflow";
+import { followUpDue, nextFollowUp, pageSize, stages, type Listing, type PropertyType, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
 import { formatDay } from "../work/work-logic";
 import s from "./screen.module.css";
 
@@ -9,7 +11,8 @@ type ViewProps = {
 };
 
 const stageColors: Record<Stage,string> = {
-  Intake: s.intake, "Collecting details": s.collecting, "Listing setup": s.setup, Review: s.review, Live: s.live,
+  Intake: s.intake, "Listing Preparation": s.collecting, "Readiness Review": s.review, "Listing Creation": s.setup,
+  "Listing Verification": s.verification, "Go-Live & Handover": s.handover, Live: s.live,
 };
 const propertyIcons: Record<PropertyType, typeof House> = {
   Apartment: Building2, Condo: Building, House, Townhouse: Hotel, Cabin: TreePine, Room: BedDouble,
@@ -29,19 +32,28 @@ function Assignee({ person }: {person?: TeamMember}) {
   </span>;
 }
 function Progress({ item }: {item: Listing}) {
-  return <span className={s.progress} data-complete={item.checklist.length === checklist.length}
-    title={item.checklist.length + " of " + checklist.length + " complete"}>
-    <progress max={checklist.length} value={item.checklist.length} aria-label="Launch checklist"/>
-    {item.checklist.length}/{checklist.length}
+  const steps = activeChecks(item.plan);
+  const count = steps.filter(step => item.checklist.includes(step.id)).length;
+  return <span className={s.tracking}>
+    <span className={s.progress} data-complete={count === steps.length}
+      title={count + " of " + steps.length + " complete"}>
+      <progress max={steps.length} value={count} aria-label="Launch checklist"/>
+      {count}/{steps.length}
+    </span>
+    <span>{stageProgress(item)}</span>
   </span>;
 }
 function FollowUp({ item, today }: {item: Listing; today: string}) {
   if (item.stage === "Live") return <span className={s.muted}>—</span>;
   const due = !item.archived && followUpDue(item, today);
-  return <span className={s.lines} title={item.nextStep}>
+  const next = nextFollowUp(item);
+  const description = next === item.followUp ? item.nextStep :
+    next === item.plan.licenceFollowUp ? "STR licence" :
+    activeChecks(item.plan).find(step => item.plan.tasks[step.id]?.followUp === next)?.label;
+  return <span className={s.lines} title={description}>
     <span className={due ? s.due : ""}>{due && <AlarmClock size={13}/>}
-      {item.followUp ? (item.followUp === today ? "Today" : formatDay(item.followUp)) : "—"}</span>
-    {item.nextStep && <small>{item.nextStep}</small>}
+      {next ? (next === today ? "Today" : formatDay(next)) : "—"}</span>
+    {description && <small>{description}</small>}
   </span>;
 }
 
@@ -53,7 +65,7 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
   return <div className={s.surface}>
     <table className={s.table} aria-label="Onboarding listings">
       <thead><tr>
-        <th>Listing</th><th>Stage</th><th>Assigned To</th><th>Checklist</th>
+        <th>Listing</th><th>Stage</th><th>Specialist</th><th>Progress</th>
         <th>Follow-up</th><th>Target Launch</th><th className={s.contact}>Primary Contact</th><th aria-label="Open"/>
       </tr></thead>
       <tbody>{data.listings.map(item => <tr key={item.id} onClick={() => open(item.id)}>
@@ -63,6 +75,7 @@ export function ListingTable({ data, open, today, page, changePage, total }: Vie
         </button></td>
         <td><div className={s.stageCell}>
           <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
+          {!item.archived && <Risk listing={item} today={today}/>}
           {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
         </div></td>
         <td><Assignee person={people.get(item.assigneeId)}/></td>
@@ -130,7 +143,11 @@ export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
             <span className={s.address}>{item.address}</span>
             {item.blocker && <span className={s.blocker}><CircleAlert size={13}/><span>{item.blocker}</span></span>}
             <Progress item={item}/>
-            {item.stage !== "Live" && (item.followUp || item.nextStep) && <FollowUp item={item} today={today}/>}
+            <span className={s.riskRow}>
+              {!item.archived && <Risk listing={item} today={today}/>}
+              {stage !== "Live" && <small>Due {formatDay(deadline(item.plan, stages.indexOf(stage), item.approvedOn))}</small>}
+            </span>
+            {item.stage !== "Live" && (nextFollowUp(item) || item.nextStep) && <FollowUp item={item} today={today}/>}
             <Assignee person={people.get(item.assigneeId)}/>
           </button>)}
           {!count && <p>No Listings</p>}

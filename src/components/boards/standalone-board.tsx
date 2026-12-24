@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
-  ChevronDown, ChevronsLeft, ChevronsRight, Columns3, FileUp, FolderOpen, LockKeyhole, Copy, Pencil, Trash2,
-  PanelLeft, Plus, RefreshCw, Search, Table2, Users,
+  ChevronDown, ChevronsLeft, ChevronsRight, Columns3, FileUp, FolderOpen, Copy, Pencil, Trash2,
+  PanelLeft, Plus, Search, Table2,
 } from "lucide-react";
 import { faEllipsis } from "@fortawesome/free-solid-svg-icons";
 import { canManage, visibleStandaloneBoards } from "@/lib/board-import";
@@ -30,25 +29,19 @@ function BoardList({boards, selected, onSelect, onNew}: {
       <button className="bd-tool" aria-label="New Board" title="New Board" onClick={onNew}><Plus size={17}/></button>
     </div>
     <nav aria-label="Boards" className={styles.list}>
-      {[true, false].map(shared => {
-        const group = matching.filter(b => b.shared === shared);
-        if (!group.length) return null;
-        return <details open key={String(shared)}>
-          <summary><ChevronDown size={14}/>{shared ? <FolderOpen size={16}/> : <LockKeyhole size={15}/>}
-            {shared ? "Workspace Boards" : "Private Boards"}</summary>
-          {group.map(board => <a key={board.id} title={board.name} href={"#castle/board/" + board.id}
-            aria-current={board.id === selected ? "page" : undefined} onClick={() => onSelect(board.id)}>
-            <Columns3 size={15}/><span>{board.name}</span>
-          </a>)}
-        </details>;
-      })}
-      {!matching.length && <p>{boards.length ? "No Matching Boards" : "No Boards Yet"}</p>}
+      {matching.length ? <details open>
+        <summary><ChevronDown size={14}/><FolderOpen size={16}/>Workspace Boards</summary>
+        {matching.map(board => <a key={board.id} title={board.name} href={"#castle/board/" + board.id}
+          aria-current={board.id === selected ? "page" : undefined} onClick={() => onSelect(board.id)}>
+          <Columns3 size={15}/><span>{board.name}</span>
+        </a>)}
+      </details> : <p>{boards.length ? "No Matching Boards" : "No Boards Yet"}</p>}
     </nav>
   </>;
 }
 
 
-type Operation = "new" | "rename" | "share" | "duplicate" | "delete";
+type Operation = "new" | "rename" | "duplicate" | "delete";
 function BoardDialog({operation,board,close,select}:{
   operation:Operation; board?:StandaloneBoard; close:()=>void; select:(id:string)=>void;
 }) {
@@ -58,8 +51,7 @@ function BoardDialog({operation,board,close,select}:{
   const [error,setError] = useState("");
   const [name,setName] = useState(operation==="rename" ? snapshot!.name :
     operation==="duplicate" ? snapshot!.name.slice(0,173)+" (Copy)" : "");
-  const [shared,setShared] = useState(false);
-  const title = {new:"New Board",rename:"Rename Board",share:snapshot?.shared ? "Make Private":"Share With Workspace",
+  const title = {new:"New Board",rename:"Rename Board",
     duplicate:"Duplicate Board", delete:"Delete Board"}[operation];
   const submit = operation==="new" ? "Create Board" : operation==="rename" ? "Save" : title;
   const removing = operation==="delete";
@@ -69,13 +61,12 @@ function BoardDialog({operation,board,close,select}:{
     setBusy(true);setError("");
     try {
       const id = crypto.randomUUID();
-      if (operation==="new") await mutate({type:"createBoard",id,name:name.trim(),shared},"Board created");
+      if (operation==="new") await mutate({type:"createBoard",id,name:name.trim(),shared:true},"Board created");
       else if (operation==="rename") await mutate({type:"renameBoard",boardId:snapshot!.id,name:name.trim()},"Board renamed");
       else if (snapshot) {
-        const action:BoardAction = operation==="share" ? {kind:"setSharing",shared:!snapshot.shared} :
-          removing ? {kind:"deleteBoard"} : {kind:"duplicateBoard",id,name:name.trim()};
+        const action:BoardAction = removing ? {kind:"deleteBoard"} : {kind:"duplicateBoard",id,name:name.trim()};
         await mutate({type:"changeBoard",boardId:snapshot.id,revision:snapshot.revision??0,action},
-          removing ? "Board deleted" : operation==="share" ? "Board visibility updated" : "Board duplicated");
+          removing ? "Board deleted" : "Board duplicated");
       }
       if (removing) select("");
       else if (operation==="new" || operation==="duplicate") select(id);
@@ -86,20 +77,14 @@ function BoardDialog({operation,board,close,select}:{
   }
   return <Modal title={title} onClose={close} busy={busy}>
     <form className="bd-form" onSubmit={save}>
-      {operation==="share" ? <p>{snapshot?.shared
-        ? "Only the board owner and administrators will have access. Other workspace members will lose access."
-        : "Everyone with Board access will be able to read and edit the items, including their updates and subitems."}</p> :
-        <>
-          {removing && <p>All groups, items, archived rows and conversations on this board will be permanently deleted.
-            Enter <strong>{snapshot!.name}</strong> to confirm.</p>}
-          <label>Board Name<input autoFocus required value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></label>
-        </>}
-      {operation==="new" && <label className="bd-check"><input type="checkbox" checked={shared}
-        onChange={e=>setShared(e.target.checked)}/>Share With Workspace</label>}
-      {operation==="duplicate" && <p>The new board is private. You can share it later from Board Options.</p>}
+      {removing && <p>All groups, items, archived rows and conversations on this board will be permanently deleted.
+        Enter <strong>{snapshot!.name}</strong> to confirm.</p>}
+      <label>Board Name<input autoFocus required value={name} maxLength={180} onChange={e=>setName(e.target.value)}/></label>
+      {(operation==="new" || operation==="duplicate") &&
+        <p>Workspace members with Board access can view and edit items on this board.</p>}
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button disabled={busy || (operation!=="share" && !name.trim()) || (removing && name!==snapshot!.name)}
+        <button disabled={busy || !name.trim() || (removing && name!==snapshot!.name)}
           className={removing ? styles.danger : "bd-primary"}>{submit}</button>
       </footer>
     </form>
@@ -111,17 +96,7 @@ const collapsedKey = "castle-board-list-collapsed";
 export default function StandaloneBoards({section,boardUpdates}: {
   section?: string; boardUpdates?: {boardId:string; rowId:string; updateId?:string};
 }) {
-  const {workspace, employee, notify} = useCastle();
-  const client = useQueryClient();
-  const [refreshing,setRefreshing] = useState(false);
-  async function refresh() {
-    setRefreshing(true);
-    try {
-      await client.invalidateQueries({queryKey:["workspace"],exact:true},{throwOnError:true});
-      notify("Board refreshed");
-    } catch { notify("Could not refresh this board. Please try again."); }
-    finally { setRefreshing(false); }
-  }
+  const {workspace, employee} = useCastle();
   const boards = visibleStandaloneBoards(workspace, employee) ?? [];
   const selectedKey = "castle-last-board-" + employee.id;
   const [last, setLast] = useState(() => {
@@ -167,17 +142,10 @@ export default function StandaloneBoards({section,boardUpdates}: {
           <>
             <button onClick={() => {dismiss(); setDialog("rename");}}><Pencil size={15}/>Rename Board</button>
             <button onClick={() => {dismiss(); setDialog("duplicate");}}><Copy size={15}/>Duplicate Board</button>
-            <button onClick={() => {dismiss(); setDialog("share");}}>
-              {board.shared ? <><LockKeyhole size={15}/>Make Private</> : <><Users size={15}/>Share With Workspace</>}
-            </button>
             <button className="bd-delete" onClick={() => {dismiss(); setDialog("delete");}}><Trash2 size={15}/>Delete Board</button>
           </>}
         </Menu>}
-        {board && <>
-          <button className={"bd-tool " + styles.import} aria-label="Refresh Board" title="Refresh Board"
-            disabled={refreshing} onClick={refresh}><RefreshCw size={15}/></button>
-          <button className="bd-tool" onClick={openImport}><FileUp size={16}/>Import</button>
-        </>}
+        {board && <button className={"bd-tool " + styles.import} onClick={openImport}><FileUp size={16}/>Import</button>}
       </header>
       {board ? <StandaloneTable board={board} key={board.id}/> : <section className={styles.empty}>
         <Table2 size={42} strokeWidth={1.4}/>

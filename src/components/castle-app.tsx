@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Castle, Check, RefreshCw, X } from "lucide-react";
+import { Castle, Check, X } from "lucide-react";
 import { castleApi } from "@/lib/api";
 import { isActiveMember } from "@/lib/teams";
 import { pageIds } from "@/lib/page-access";
@@ -165,7 +165,7 @@ function WorkspaceApp() {
   }
   if(authError==="SIGN_IN_REQUIRED")return <AuthScreen type="login"/>;
   const accessDenied=query.error instanceof CastleError && [401,403].includes(query.error.status);
-  if (query.isError && (!workspace || accessDenied)) return <main className="load-state"><Castle/><h1>Castle could not open the workspace</h1><p role="alert">{query.error.message}</p><button className="action-button" onClick={()=>void query.refetch()}><RefreshCw size={16}/>Retry</button></main>;
+  if (query.isError && (!workspace || accessDenied)) return <main className="load-state"><Castle/><h1>Castle could not open the workspace</h1><p role="alert">{query.error.message}</p><button className="action-button" onClick={()=>void query.refetch()}>Retry</button></main>;
   if (!workspace || !employee) return <div className="loading-shell" role="status" aria-label="Loading workspace"><div/><main><i/><i/><div/></main><span className="sr-only">Loading workspace…</span></div>;
   const activeSection = redirect ? undefined : section;
   const messaging = allowed("messages");

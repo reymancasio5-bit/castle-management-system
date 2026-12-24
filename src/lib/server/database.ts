@@ -60,7 +60,8 @@ const collections = [
 
 const readSql = `SELECT organization, team_name, boards,
   ${collections.map(table =>
-    `(SELECT coalesce(jsonb_agg(data ORDER BY seq ${table === "employees" ? "ASC" : "DESC"}), '[]') FROM ${table}) AS ${table}`
+    `(SELECT coalesce(jsonb_agg(${table === "employees" ? "data - 'listingAlertReads'" : "data"}
+      ORDER BY seq ${table === "employees" ? "ASC" : "DESC"}), '[]') FROM ${table}) AS ${table}`
   ).join(",\n  ")}
   FROM workspace`;
 
@@ -109,8 +110,14 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
     if (changed.length) {
       // New employees append to the directory. Other new records appear first.
       if (table !== "employees") changed.reverse();
+      // Private onboarding read receipts stay outside the workspace schema, including on profile edits.
+      const data = table === "employees"
+        ? `CASE WHEN employees.data ? 'listingAlertReads'
+            THEN EXCLUDED.data || jsonb_build_object('listingAlertReads', employees.data->'listingAlertReads')
+            ELSE EXCLUDED.data END`
+        : "EXCLUDED.data";
       await db.query(`INSERT INTO ${table} (data) SELECT value FROM jsonb_array_elements($1::jsonb)
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`, [JSON.stringify(changed)]);
+        ON CONFLICT (id) DO UPDATE SET data = ${data}`, [JSON.stringify(changed)]);
     }
     if (table === "tasks" || table === "projects") {
       // Never infer a deletion from a filtered snapshot. Only remove the
@@ -127,7 +134,7 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
         if (table === "mistakes" && command?.type === "deleteMistake" && item.id === command.mistakeId) continue;
         if (table === "notifications" || table === "activity") {
           if (item.taskId && tasks.has(item.taskId)) continue;
-        } else if (table !== "mistakes" && table !== "threads") {
+        } else if (table !== "threads") {
           throw new Error("Unexpected deletion from " + table);
         }
         if (!item.projectId || !projects.has(item.projectId)) throw new Error("Unexpected record deletion");

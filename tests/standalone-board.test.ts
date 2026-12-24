@@ -45,7 +45,7 @@ test("updates, receipts and notifications belong to the exact board and item eve
   assert.equal(row(state,"b").activity,undefined);
   assert.equal(row(state,"a").activity?.[0].actorId,"e3");
   assert.throws(()=>apply(state,"e3",{...post,parentId:reply.id}),{status:404});
-  assert.throws(()=>apply(state,"e4",{...post,boardId:other}),{status:404});
+  assert.throws(()=>apply(state,"e4",{...post,boardId:crypto.randomUUID()}),{status:404});
   const mention=scopedWorkspace(state,"e4").notifications.find(n=>n.boardId===boardId)!;
   assert.equal(mention.rowId,"a");
   assert.equal(mention.updateId,"import-0");
@@ -57,7 +57,7 @@ test("updates, receipts and notifications belong to the exact board and item eve
   assert.throws(()=>apply(state,"e4",{...read,updateIds:["import-0","missing"]}),{status:404});
   state=apply(state,"e4",{type:"toggleUpdateLike",...target,updateId:"import-0"});
   assert.deepEqual(row(state,"a").updates![0].likedBy,["e4"]);
-  state=edit(state,{kind:"setSharing",shared:false});
+  state=apply(state,"e1",{type:"setPageAccess",employeeId:"e4",revision:0,pageAccess:{board:false}});
   assert(!scopedWorkspace(state,"e4").notifications.some(n=>n.id===mention.id));
   assert.throws(()=>apply(state,"e4",{type:"readNotification",notificationId:mention.id}),{status:403});
   state=apply(state,"e3",post);
@@ -87,7 +87,7 @@ test("any member with Board access can start an empty board and edit their own s
   let state = apply(createSeed(), "e3", {type:"createBoard", id:boardId, name:"Empty", shared:false});
   assert.equal(board(state).ownerId, "e3");
   assert.equal(board(state).rows.length, 0);
-  assert.equal(scopedWorkspace(state, "e2").boards.standalone, undefined);
+  assert.equal(scopedWorkspace(state, "e2").boards.standalone?.[0].shared, true);
   const first = board(state).groups[0];
   state = edit(state, {kind:"deleteGroup", groupId:first.id});
   state = edit(state, {kind:"saveItem", name:"New", cells:{date:"2026-04-03", status:"Done", person:"张三"}});
@@ -101,21 +101,23 @@ test("any member with Board access can start an empty board and edit their own s
   assert.throws(() => apply(state,"e3",{type:"createBoard", id:crypto.randomUUID(), name:"Blocked", shared:false}), {status:403});
 });
 
-test("board management, copies, sharing and private boards use current permissions", () => {
+test("all boards and copies are shared while board management uses current permissions", () => {
   const seed = start();
+  assert(!commandSchema.safeParse({type:"changeBoard",boardId,action:{kind:"setSharing",shared:false}}).success);
   for (const action of [
-    {kind:"deleteBoard"}, {kind:"setSharing", shared:false}, {kind:"deleteColumn",columnId:"code"},
+    {kind:"deleteBoard"}, {kind:"deleteColumn",columnId:"code"},
     {kind:"deleteGroup",groupId:"draft"}, {kind:"duplicateBoard",id:crypto.randomUUID(),name:"Copy"},
   ] as BoardAction[]) assert.throws(() => edit(seed,action,"e4"), {status:403});
   seed.employees.find(p => p.id === "e4")!.pageAccess = {board:true};
-  const privateState = edit(seed,{kind:"setSharing",shared:false},"e4");
-  assert.throws(() => edit(privateState,{kind:"postUpdate",rowId:"a",body:"Not visible"},"e4"), {status:404});
-  assert.throws(() => edit(privateState,{kind:"duplicateBoard",id:boardId,name:"Duplicate"}), {status:409});
+  const managed = edit(seed,{kind:"duplicateColumn",columnId:"code"},"e4");
+  assert.equal(board(managed).columns.length, 4);
+  assert.throws(() => edit(seed,{kind:"duplicateBoard",id:boardId,name:"Duplicate"}), {status:409});
   const id = crypto.randomUUID();
-  const copies = edit(privateState,{kind:"duplicateBoard",id,name:"Admin Copy"},"e1");
+  const copies = edit(seed,{kind:"duplicateBoard",id,name:"Admin Copy"},"e1");
   const copy = copies.boards.standalone![1];
   assert.equal(copy.ownerId, "e1");
-  assert.equal(copy.shared, false);
+  assert.equal(copy.shared, true);
+  assert.equal(scopedWorkspace(copies,"e2").boards.standalone?.length, 2);
   assert.deepEqual(copy.rows,board(seed).rows);
   const removed = edit(copies,{kind:"deleteBoard"});
   assert.equal(board(removed).id,id);

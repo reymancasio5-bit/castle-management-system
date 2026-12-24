@@ -32,6 +32,7 @@
   align-items: center;
   gap: 8px;
 }
+.heading > button, .heading .views button { width: 9.25rem; }
 .heading .views button { justify-content: center; }
 .heading .views button[aria-pressed=true] { color: var(--op-green); font-weight: 650; }
 .filters { justify-content: flex-start; font-size: .85rem; }
@@ -132,6 +133,12 @@
 .tableCard tr:last-child td:first-child { border-bottom-left-radius: 22px; }
 .tableCard tr:last-child td:last-child { border-bottom-right-radius: 22px; }
 
+.mistakeMember small, .issue small { overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .register .mistakeMember { grid-template-columns: minmax(0, 1fr); }
+}
+.extraFields summary { cursor: pointer; color: var(--cw-accent); font-size: .85rem; font-weight: 600; }
+.extraFields[open] summary { margin-bottom: 12px; }
 .issue { padding-top: 17px; margin-top: 17px; border-top: 1px solid var(--op-line); }
 .issue > div:first-child { flex: 1 1 360px; min-width: 0; }
 .issue .meta { flex-wrap: wrap; }
@@ -177,6 +184,7 @@
   .chart { height: 160px; }
 }
 @container (max-width: 440px) {
+  .heading > button { width: 7.75rem; padding-inline: 8px; }
   .heading .views button { font-size: .77rem; padding-inline: 2px; gap: 5px; }
   .heading h2 { font-size: 1.24rem; }
   .heading p { font-size: .75rem; }

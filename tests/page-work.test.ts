@@ -102,16 +102,21 @@ test("historical project updates follow Projects access and retired grants never
   assert(!scopedWorkspace(state,"e3").activity.some(entry=>entry.discussionId));
 });
 
-test("full board access covers shared board editing and never reveals a private board", () => {
-  const shared = board("Shared", true), hidden = board("Private", false);
-  let state = apply(apply(createSeed(), "e2", shared), "e2", hidden);
+test("granting Board access exposes all boards and revoking access hides them again", () => {
+  const shared = board("Shared", true), legacy = board("Legacy", false);
+  let state = apply(apply(createSeed(), "e2", shared), "e2", legacy);
+  state = access(state, "e3", {board:false});
+  assert.equal(scopedWorkspace(state, "e3").boards.standalone, undefined);
+  assert.throws(() => apply(state, "e3", {type:"renameBoard", boardId:legacy.id, name:"Updated"}), denied);
   state = access(state, "e3", {board:true, team:true});
   state = access(state, "e4", {work:false});
   state = apply(state, "e3", {type:"renameBoard", boardId:shared.id, name:"共同"});
+  state = apply(state, "e3", {type:"renameBoard", boardId:legacy.id, name:"Updated"});
   const view = scopedWorkspace(state, "e3");
-  assert.deepEqual(view.boards.standalone?.map(b => b.name), ["共同"]);
+  assert.deepEqual(view.boards.standalone?.map(b => b.name), ["共同", "Updated"]);
   assert.equal(view.employees.length, state.employees.length);
   assert.equal(member(view, "e4").pageAccess, undefined);
   assert.deepEqual(member(scopedWorkspace(state, "e1"), "e4").pageAccess, {work:false});
-  assert.throws(() => apply(state, "e3", {type:"renameBoard", boardId:hidden.id, name:"Private edit"}), {status:404});
+  state = access(state, "e3", {board:false});
+  assert.equal(scopedWorkspace(state, "e3").boards.standalone, undefined);
 });

@@ -1,11 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandSchema } from "../src/lib/domain";
+import { commandSchema, workspaceSchema, type Notification } from "../src/lib/domain";
+import { alertActionSchema, alertResponse, applyAlertReads } from "../src/lib/listing-alert-reads";
 import { MockCastleApi } from "../src/lib/mock-api";
 import { createSeed } from "../src/lib/seed";
 import { applyWorkspaceCommand as apply, scopedWorkspace } from "../src/lib/workspace";
 
 const unread = (notificationId: string) => ({ type: "unreadNotification" as const, notificationId });
+
+function reminder(id: string, recipientId = "e6"): Notification {
+  return {
+    id, recipientId, listingId: "listing-1", kind: "Reminder", title: "Preparation",
+    body: "Complete the checklist", createdAt: "2026-12-24T12:00:00.000Z", read: false,
+  };
+}
+
+test("onboarding read receipts are personal, expire with the reminder and do not suppress a new escalation", () => {
+  const items = [reminder("yellow"), reminder("milestone"), reminder("someone-else", "e1")];
+  const key = (id: string) => "receipt-" + id;
+  const all = applyAlertReads(items, "e6", ["old"], { type: "markAllAlerts", viewerId: "e6" }, key);
+  assert.deepEqual(all.reads, ["receipt-yellow", "receipt-milestone"]);
+  assert.ok(all.alerts.every(item => item.read && item.recipientId === "e6"));
+  assert.equal(alertResponse.safeParse({ viewerId: "e6", alerts: all.alerts }).success, true);
+  const current = [reminder("red"), reminder("milestone")];
+  const loaded = applyAlertReads(current, "e6", all.reads, undefined, key);
+  assert.deepEqual(loaded.alerts.map(item => item.read), [false, true]);
+  assert.deepEqual(loaded.reads, ["receipt-milestone"]);
+  const action = { type: "markAlert", viewerId: "e6", id: "milestone", read: false } as const;
+  assert.deepEqual(applyAlertReads(current, "e6", all.reads, action, key).reads, []);
+  assert.deepEqual(applyAlertReads(current, "e6", [], { ...action, read: true }, key).reads, loaded.reads);
+  assert.deepEqual(applyAlertReads(current, "e6", [], { type: "markAllAlerts", viewerId: "e1" }, key).reads, []);
+  assert.equal(alertActionSchema.safeParse({ ...action, listingId: "listing-1" }).success, false);
+  assert.equal(alertActionSchema.safeParse({ ...action, id: " " }).success, false);
+  const many = Array.from({ length: 5000 }, (_, index) => reminder(String(index)));
+  assert.equal(applyAlertReads(many, "e6", [], { type: "markAllAlerts", viewerId: "e6" }).reads.length, 4096);
+});
+
+test("workspace profiles omit private read receipts and revoked viewers cannot see listing notifications", () => {
+  const workspace = createSeed();
+  const member = workspace.employees.find(person => person.id === "e6")!;
+  Object.assign(member, { listingAlertReads: ["opaque"] });
+  assert.ok(workspaceSchema.parse(workspace).employees.every(person => !("listingAlertReads" in person)));
+  workspace.notifications = [reminder("yellow")];
+  assert.equal(scopedWorkspace(workspace, "e6").notifications.length, 1);
+  member.pageAccess = { onboarding: false };
+  assert.deepEqual(scopedWorkspace(workspace, "e6").notifications, []);
+});
 
 test("marking one notification unread is idempotent and leaves every other notification unchanged", () => {
   const seed = createSeed();

@@ -33,7 +33,7 @@ Send same-origin JSON to `POST /api/access` with the session cookie and `X-Castl
 | preview | employeeId | Returns `{ listings: number }` for the member’s open listings. |
 | history | before? | Returns `{ events: AccessEvent[], next?: string }`, newest first, up to 30 events per page. Pass `next` as `before` for older events. |
 
-The optional employee field `pageAccess` maps page IDs to booleans. Accepted IDs are `dashboard`, `work`, `projects`, `board`, `onboarding`, `team`, `messages`, `sop`, `assistant` and `reports`. An omitted entry inherits the existing role and team policy. False denies access. True enables all actions available on the page. An explicit grant to Tasks or Projects applies workspace-wide for that page. Other pages respect the underlying task and project scopes. Keep private boards, conversation membership, user administration and personal account controls separate. Require access to all affected tasks for cascading project deletions.
+The optional employee field `pageAccess` maps page IDs to booleans. Accepted IDs are `dashboard`, `work`, `projects`, `board`, `onboarding`, `team`, `messages`, `sop`, `assistant` and `reports`. An omitted entry inherits the existing role and team policy. False denies access. True enables all actions available on the page. An explicit grant to Tasks or Projects applies workspace-wide for that page. Board access includes every [standalone board](#board-imports). A full Board grant also enables board management. Other pages respect the underlying task and project scopes. Keep conversation membership, user administration and personal account controls separate. Require access to all affected tasks for cascading project deletions.
 
 Use `projects` for all project conversations, including existing threads. Ignore `pageAccess.discussions` when reading older records and omit it from new grants. The legacy `#castle/discussions` link redirects to Projects. Links in the form `#castle/discussions/<projectId>?update=<updateId>` open the corresponding project update, subject to current access. The conversation records remain in `workspace.threads`.
 
@@ -125,7 +125,7 @@ Send these commands to `POST /api/commands` in PostgreSQL mode. The server check
 
 | Panel | Target fields | Required access | Link to the panel |
 | --- | --- | --- | --- |
-| Board item | `board: "standalone"`, `boardId` (UUID), `rowId` | Board page and visibility of this board and item | `#castle/board/<boardId>/updates/<rowId>` |
+| Board item | `board: "standalone"`, `boardId` (UUID), `rowId` | Board page access and an active item on the specified board | `#castle/board/<boardId>/updates/<rowId>` |
 | Task | `board: "tasks"`, `rowId` | Tasks page and task access | `#castle/work/updates/<rowId>` |
 | Project | `board: "projects"`, `rowId` | Projects page and project access | `#castle/projects/updates/<rowId>` |
 
@@ -139,7 +139,7 @@ Include `boardId` only for standalone boards. URL-encode each path component. Ap
 
 Standalone updates append to the row’s `updates` array. For a historical entry without an ID, use `import-<index>` where the index is its zero-based position in the original array including replies. Sorting the panel does not change that ID. Send the root ID as `parentId` when replying, even for imported posts. A new post or reply increments the board revision and records activity on that row. Likes and read receipts leave the revision unchanged.
 
-When a shared board is visible, `workspace.boardMentionIds` lists visible teammates with Board access for mention suggestions. Private boards further restrict suggestions to their owner and administrators. The server checks the recipient’s access before sending a mention. Bell notifications include `boardId`, `rowId` and the root `updateId`, including for mentions in replies. Filter notifications against current item access on every read. Imported messages do not generate mention notifications.
+When the workspace includes standalone boards, `workspace.boardMentionIds` lists visible teammates with Board access for mention suggestions. The server checks the recipient’s current Board access before sending a mention. Bell notifications include `boardId`, `rowId` and the root `updateId`, including for mentions in replies. Both the workspace and `GET /api/notifications/status` filter board notifications by current Board access and an active row on the specified board. Revoking access hides existing notifications and excludes them from counts. Imported messages do not generate mention notifications.
 
 For attachments on any of these panels, use `POST /api/update-files` with the same origin and Castle request header. Send multipart form data with one `command` containing serialized `postUpdate` JSON and up to 20 `files` totaling 10 MiB. PostgreSQL commits the post and all attachments together. Download an authorized attachment with `GET /api/board-files?key=<attachment.id>` when `downloadable` is true. Older file name references lack this flag. The browser demo uses IndexedDB and local metadata. API clients cannot supply `demoFiles`.
 
@@ -166,10 +166,10 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | Project | All ProjectInput fields plus id and optional archived, createdAt, updatedAt |
 | TaskInput | title, description, projectId (ID or explicit null), assigneeId, priority, dueDate, effort in hours, status |
 | Task | All TaskInput fields plus id, subtasks, comments, attachments, activity, submissions, createdAt, updatedAt, optional completedAt, archived and server-managed standaloneOwnerId |
-| MistakeInput | projectId, memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
-| Mistake | All MistakeInput fields plus id, createdAt and updatedAt |
+| MistakeInput | memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
+| Mistake | All MistakeInput fields plus id, team, createdAt and updatedAt. Older snapshots may omit team. |
 | BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules, optional variants |
-| StandaloneBoard | id (UUID), name, ownerId, shared (boolean), columns, groups, ordered rows and optional revision (defaults to 0) |
+| StandaloneBoard | id (UUID), name, ownerId, shared (always true), columns, groups, ordered rows and optional revision (defaults to 0) |
 | StandaloneRow | id, cells keyed by column ID, optional groupId, parentId, updates, activity, archived and archivedWithParent |
 | Standalone update | body, optional parentIndex, id, authorId, authorName, createdAt, attachments, likedBy and seenBy |
 | BoardColumn | id, name, type, width in pixels, optional options, colors, formula and builtin |
@@ -206,8 +206,8 @@ Send the discriminator in a string field named `type`. The body also contains th
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |
 | updateTask | taskId, input: Partial<TaskInput> | Apply only supplied fields. Validate assignment changes and record the update. |
 | editSubtask | taskId, subtaskId?, title? | Provide only a title to create, both fields to rename or only a subtaskId to remove. |
-| importBoard | id, name, shared, columns, groups, rows | Create an independent board for the authenticated member in one transaction. |
-| createBoard | id, name, shared | Start an empty board with a group, item name, status, person and due date. |
+| importBoard | id, name, shared?, columns, groups, rows | Create a workspace board owned by the authenticated member in one transaction. |
+| createBoard | id, name, shared? | Start an empty workspace board with a group, item name, status, person and due date. |
 | changeBoard | boardId, action, revision? | Apply one board operation. A mismatched revision returns HTTP 409 STALE_BOARD. |
 | addBoardItem | boardId, groupId?, name | Append an item with a generated ID to a visible board. |
 | editBoardItem | boardId, rowId, columnId, value, expectedValue? | Set an active cell. A mismatch returns HTTP 409 STALE_CELL. An empty string clears any field except the item name. |
@@ -227,7 +227,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
 | submitTask | taskId, note, attachment?: string | Add a submission, transition to In Review and alert the reviewer. |
 | reviewTask | taskId, decision: "approve" or "changes", feedback | Require a reviewer with access. Approve to Done or request changes to In Progress. Changes require feedback. |
-| createMistake | input: MistakeInput | Log a quality issue for a member or owner of the selected project. |
+| createMistake | input: MistakeInput | Log a standalone quality issue for an active member and record their team. |
 | updateMistake | mistakeId, input: MistakeInput | Replace the record's input fields, retaining its ID and creation time. Omit a link to clear it. |
 | deleteMistake | mistakeId | Remove a single authorized record. |
 | createThread | projectId, title, body, attachment?: string | Create a discussion in the authorized project. |
@@ -239,7 +239,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 
 Server commands must run transactionally, including validation, state transitions, activity and notifications. The UI does not automatically retry mutations. Reconcile a timed-out mutation by reloading the workspace before resubmitting it. New integrations should add idempotency keys before enabling mutation retries.
 
-For `deleteProjects`, require at least one project and reject duplicate IDs in either array. After locking the workspace and authorizing all projects, compare the confirmed task IDs to current project membership. Return HTTP 409 with `STALE_PROJECT` if the sets differ. Delete only tasks currently in those projects. Remove related threads, mistakes, activity, notifications, board rows, references and unshared files. Clear the deleted project from invitations while retaining invitation status and account access. Keep a project count in the activity feed for the acting member and administrators.
+For `deleteProjects`, require at least one project and reject duplicate IDs in either array. After locking the workspace and authorizing all projects, compare the confirmed task IDs to current project membership. Return HTTP 409 with `STALE_PROJECT` if the sets differ. Delete only tasks currently in those projects. Remove related threads, activity, notifications, board rows, references and unshared files. Preserve all mistake records. Clear the deleted project from invitations while retaining invitation status and account access. Keep a project count in the activity feed for the acting member and administrators.
 
 ## Board imports
 
@@ -247,9 +247,11 @@ The browser reads the spreadsheet locally and sends one `importBoard` JSON comma
 
 The optional `workspace.boards.standalone` array contains independent boards. PostgreSQL stores it in the existing workspace `boards` JSONB field. Append a board with the authenticated member’s ID as `ownerId`. Leave assignments, task and project tables, discussions, notifications and activity unchanged.
 
-- Any active member with Board access can import or create a board. The owner and administrators can manage it. When shared, members with Board access can work on items, including deletion, and members with a full Board grant can manage the board. Filter the board list on every response. Return HTTP 404 for hidden or missing boards.
+- Return all standalone boards to active, authenticated workspace members with Board access, including members granted access after a board was created. They can create and import boards and work on items, including deletion. Omit standalone boards for members without Board access and reject their board commands with HTTP 403, including commands from a board owner. Return HTTP 404 for missing boards.
+- Accept the optional legacy boolean `shared` on imports and creation. Normalize it to `true` when parsing commands and stored boards, including formerly private boards. Copies also have `shared: true`. The client has no sharing controls and `setSharing` is no longer a valid action.
 - Use `changeBoard.action.kind` for item operations (`saveItem`, `setCells`, `moveItems`, `duplicateItems`, `archiveItems`, `restoreItems`, `deleteItems`). The older `postUpdate` action accepts a row ID and optional `parentIndex`. For new integrations, use the [update commands](#board-task-and-project-updates) with the root post ID for replies. Only imports can supply historical updates. A row's optional `parentId` must identify a top-level row in its own group. Moving or deleting a parent includes its subitems. Restoring it also restores subitems archived with it.
-- Management operations add, update, move, duplicate or delete a column or group, change sharing (`setSharing`), create a private copy (`duplicateBoard`) or delete the board (`deleteBoard`). Deleting a group clears its rows' group IDs. See `BoardAction` in `src/lib/domain.ts` for the payloads. Successful mutations increment the affected board's revision. Refresh before retrying a conflicting edit.
+- Reserve board management for the owner with Board access, administrators and members with an explicit full Board grant. They can rename, duplicate or delete a board and manage columns and groups. Deleting a group clears its rows' group IDs. See `BoardAction` in `src/lib/domain.ts` for the payloads.
+- Successful changes to items or board structure increment the board revision. A conflicting revision returns HTTP 409 `STALE_BOARD`. The Castle client fetches the latest workspace automatically after a conflict. The board toolbar has no manual refresh control. Other clients should fetch the current revision and review the affected fields before retrying.
 - The board `id` is a UUID. Reject a repeated board ID with HTTP 409. Board, group and column names are nonempty and limited to 180 characters. Column, group and row IDs must be unique within their respective lists. IDs can be reused across boards.
 - Supply 1–512 `columns`, up to 5,000 `groups` and 1–5,000 `rows`. Preserve their order. The first column has ID `name`, type `text` and the selected heading. Exclude built-in and formula columns. Use `#RRGGBB` colors for groups and labels. Each label column supports up to 100 distinct options. Validate each row’s optional `groupId` and every cell key against the same board. Require a nonempty `cells.name` for every item.
 - Each cell is a string of up to 32,000 characters. Supported column types include `text`, `long-text`, `person-name` (display names without workspace account links), `label` (one of the column’s options), `numbers` (finite decimal), `tags` (JSON string array), `link` (HTTP or HTTPS URL, optionally encoded as `[url, label]`), `checkbox` (`true` or `false`), `email` and `date` (ISO calendar date).
@@ -257,7 +259,7 @@ The optional `workspace.boards.standalone` array contains independent boards. Po
 
 ## Standalone tasks
 
-Apply `005_standalone_tasks.sql` before enabling standalone work in PostgreSQL. On creation, supply `projectId: null` for **No project**. On update, omitting `projectId` leaves it unchanged. Non-null IDs must reference an active, accessible project. Project-only resources such as discussions and mistakes still require a project.
+Apply `005_standalone_tasks.sql` before enabling standalone work in PostgreSQL. On creation, supply `projectId: null` for **No project**. On update, omitting `projectId` leaves it unchanged. Non-null IDs must reference an active, accessible project. Project discussions still require a project.
 
 The server assigns `standaloneOwnerId` to the actor creating, duplicating or detaching a standalone task. Linking it to a project clears that field and adds its assignee to the project. Reassigning a standalone task preserves its owner. The API rejects client-supplied ownership fields.
 
@@ -265,7 +267,7 @@ Administrators have access to all standalone work. A manager must be its owner o
 
 ## Onboarding Team
 
-The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migration `003_listing_onboarding.sql`. Demo mode uses browser storage.
+The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migrations `003_listing_onboarding.sql` and `013_onboarding_stages.sql`. Demo mode uses browser storage.
 
 The server checks the current employee on every request. Administrators and members with Onboarding Team access share all records. Existing **Listing Onboarding Team** membership grants access by default. An explicit `onboarding` override takes precedence for non-administrators. The assignee tracks responsibility. Assignment to a property or project alone grants no access. A team change takes effect on the next request even for an existing session.
 
@@ -273,12 +275,16 @@ The server checks the current employee on every request. Administrators and memb
 | --- | --- | --- |
 | list | view, filter, today, page, sort, search, assigneeId, stage | Eligible people, global counts, matched counts by stage and a page of results. Table pages start at 1 and contain up to 20 records. Pipeline returns up to 8 per stage. |
 | detail | id, before? | Listing, up to 20 newest events and a more flag. Pass the oldest returned event ID as before for the next page. |
-| create | input | New listing and creation event. Require a name and full address. |
+| create | input | New listing and creation event. Require a name, full address, eligible specialist and plan. |
 | update | id, version, input | Replace editable fields and increment the version. Require all launch checks, a current assignee and no blocker for Live. |
 | archive | id, version, archived | Archive or restore the listing and increment the version. Archived records are read-only until restored. |
 | log | id, kind, text | Append a Note, Call, Email or Meeting without overwriting fields or changing the edit version. |
 
-Use the strict request and response schemas in `src/lib/onboarding.ts`. Dates use YYYY-MM-DD and an empty string represents an unset date. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
+Use the strict schemas in `src/lib/onboarding.ts` and `src/lib/onboarding-plan.ts`. The six workflow stages run from Intake through Go-Live & Handover. Live is the closed state. The plan contains the Sales completion date, optional preparation override and extension request, reviewer, Listing Team contact, STR licence information, check-in date, preparation checkpoints, task states, corrections and issue reports. Completed task IDs and any explicit task states must agree. Stage advances validate earlier checks, licence status, unresolved issues and approval. The server derives the specialist’s checkpoint start, follow-up activity and approval dates. Only administrators can designate a reviewer. Legacy handovers retain their existing checks.
+
+`GET /api/notifications/onboarding` returns `{viewerId, alerts}` for the authenticated onboarding member. Reminders are calculated from current records in Toronto time, using Monday through Friday as business days. The bell polls every 30 seconds and refreshes on open. A same-origin POST with the workspace header accepts `{type:"markAlert", viewerId, id, read}` or `{type:"markAllAlerts", viewerId}`. Both return the updated list. Receipts stay private to the member. The endpoint returns 403 when the member loses access.
+
+Dates use YYYY-MM-DD and an empty string represents an unset date. The server calculates `nextFollowUp` from listing, waiting task and pending licence dates. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
 
 Writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
 
@@ -298,7 +304,11 @@ File-only changes update the activity timestamp and preserve the listing edit ve
 
 ## Mistake Board
 
-Older workspace snapshots default to an empty `mistakes` array. Scope reads and writes to active projects the viewer can access. Employees can view and manage only their own records. Managers can manage records for projects they own or belong to. Administrators can manage records across all active projects, including those they do not belong to. Authorize both the original record and the requested replacement on edits. Logging an issue leaves project memberships, tasks and the shared activity feed unchanged.
+Mistakes are independent team records. Omit `projectId`, `taskId` and `team` from commands. The server records the responsible member’s team when creating or reassigning a mistake. Other edits preserve the recorded team. Logging an issue leaves project memberships, tasks and the shared activity feed unchanged.
+
+Require Overview (`dashboard`) access for reads and writes. Employees can view and manage their own records. Managers can view and manage their team’s records. Administrators and members with full Overview access can manage records across teams. Authorize both the original record and the requested replacement on edits.
+
+Apply `012_standalone_mistakes.sql` before deploying to PostgreSQL. The migration preserves existing records and fills missing teams from the responsible members’ teams at migration time. Workspace snapshots without `mistakes` default to an empty array.
 
 ## Boards and automation
 

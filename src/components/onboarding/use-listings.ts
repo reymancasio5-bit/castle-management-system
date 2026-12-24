@@ -80,6 +80,7 @@ export function useListings(filters: ListingQuery, id?: string) {
       await cache.cancelQueries({ queryKey: key });
       cache.setQueryData<InfiniteData<Detail>>(key, { pages: [detail], pageParams: [undefined] });
       const refresh = cache.invalidateQueries({ queryKey: [...scope, "list"] });
+      void cache.invalidateQueries({ queryKey: [...scope, "alerts"] });
       if (waitForList) await refresh;
       if (value.type === "create") notify("Listing created.");
       else if (files?.length) notify(files.length === 1 ? "File attached." : files.length + " files attached.");

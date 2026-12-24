@@ -80,7 +80,7 @@ function PageChoices({ person, value, onChange, disabled }: {
     </fieldset>
     <small>Defaults follow the user’s role and team. Full access to Tasks or Projects
       covers the whole workspace for that page. Other pages respect task and project permissions.
-      Only board owners and administrators can see private boards. SOP is read-only by default.</small>
+      Members with Board access can view and edit items on all workspace boards. SOP is read-only by default.</small>
     <small>Personal settings are always available. Only administrators can manage user access.</small>
     {!localAuth && <small>The Messages page requires the authenticated PostgreSQL backend. It stays hidden in this mode.</small>}
   </div>;
@@ -178,7 +178,7 @@ export function MemberDialog({ person, startOnPages, onClose }: {
           {" "}Custom page settings, team and existing assignments stay the same.</p>}
         {action === "admin" && <>
           <p><strong>{person.name}</strong> will have the same administrator access as you, including all pages,
-            private boards, organization settings and user management. Your access stays the same.</p>
+            organization settings and user management. Your access stays the same.</p>
           <p>Private conversations stay limited to their participants. You can restore this person’s
             <strong> {person.role}</strong> role later with <strong>Remove Admin Access</strong>.</p>
           <label className={styles.ack}>

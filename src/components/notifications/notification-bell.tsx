@@ -8,10 +8,15 @@ import { updatesHash } from "../work/update-data";
 import { useCastle } from "../castle-context";
 import { plural, visibleNotifications } from "../operations/metrics";
 import { useNotificationSync } from "./use-notification-sync";
+import { useListingAlerts } from "./use-listing-alerts";
 import styles from "./notification-bell.module.css";
 
 const icons = { Assignment: ListChecks, Mention: AtSign, Reminder: Clock3, "Review request": ClipboardCheck };
 const batchSize = 20;
+
+function openListing(id: string) {
+  window.location.hash = "castle/onboarding/" + encodeURIComponent(id);
+}
 
 function newestFirst(a: Notification, b: Notification) {
   if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
@@ -36,7 +41,7 @@ function NotificationRow({ item, now, pending, onToggle, onOpen }: {
   const date = new Date(item.createdAt);
   const action = item.read ? "Mark as unread" : "Mark as read";
   const text = item.title + " — " + item.body;
-  const linked = item.taskId || item.projectId || (item.boardId && item.rowId);
+  const linked = item.listingId || item.taskId || item.projectId || (item.boardId && item.rowId);
   const content = <>
     <span className={styles.icon} data-kind={item.kind}><Icon size={18} aria-hidden/></span>
     <span className={styles.copy}>
@@ -47,7 +52,7 @@ function NotificationRow({ item, now, pending, onToggle, onOpen }: {
   </>;
   return <li className={styles.row} data-unread={!item.read}>
     {linked ? <button className={styles.content} onClick={onOpen}
-      aria-label={(item.boardId ? "Open board item " : item.taskId ? "Open task " : "Open project ") + text}>{content}</button>
+      aria-label={(item.listingId ? "Open listing " : item.boardId ? "Open board item " : item.taskId ? "Open task " : "Open project ") + text}>{content}</button>
       : <div className={styles.content}>{content}</div>}
     <button className={styles.toggle} title={action} aria-label={action + " — " + text}
       aria-disabled={!!pending} aria-busy={saving}
@@ -58,8 +63,9 @@ function NotificationRow({ item, now, pending, onToggle, onOpen }: {
   </li>;
 }
 
-function NotificationPanel({ id, messages, unread, syncError, close }: {
+function NotificationPanel({ id, messages, unread, syncError, markAlerts, close }: {
   id: string; messages: Notification[]; unread: Notification[]; syncError: boolean; close: () => void;
+  markAlerts: (item?: Notification) => Promise<void>;
 }) {
   const { mutate, openTask, openProject } = useCastle();
   const chat = useMessenger();
@@ -80,8 +86,12 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
   async function mark(item?: Notification) {
     setPending(item ?? "all");
     try {
-      await mutate(item ? { type: item.read ? "unreadNotification" : "readNotification", notificationId: item.id }
-        : { type: "readAll" });
+      if (item?.listingId) await markAlerts(item);
+      else if (item) await mutate({ type: item.read ? "unreadNotification" : "readNotification", notificationId: item.id });
+      else {
+        if (unread.some(n => !n.listingId)) await mutate({ type: "readAll" });
+        if (unread.some(n => n.listingId)) await markAlerts();
+      }
     } catch {
       // WorkspaceApp reports the error and retains the last confirmed read state.
     } finally {
@@ -91,7 +101,8 @@ function NotificationPanel({ id, messages, unread, syncError, close }: {
 
   function open(item: Notification) {
     close();
-    if (item.taskId) openTask(item.taskId);
+    if (item.listingId) openListing(item.listingId);
+    else if (item.taskId) openTask(item.taskId);
     else if (item.projectId) openProject(item.projectId);
     else if (item.boardId && item.rowId) window.location.assign(updatesHash("standalone",item.rowId,item.updateId,item.boardId));
     if (!item.read) void mark(item);
@@ -149,11 +160,13 @@ export function NotificationBell() {
   const anchor = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const messages = useMemo(() => visibleNotifications(workspace, employee).sort(newestFirst), [workspace, employee]);
+  const { alerts, mark: markAlerts, isError: alertsError } = useListingAlerts(open);
+  const regular = useMemo(() => visibleNotifications(workspace, employee).sort(newestFirst), [workspace, employee]);
+  const messages = useMemo(() => [...regular, ...alerts].sort(newestFirst), [regular, alerts]);
   const unread = useMemo(() => messages.filter(item => !item.read), [messages]);
   const count = unread.length;
   const syncError = useNotificationSync(localAuth, open, {
-    viewerId: employee.id, unread: count, total: messages.length, latestId: messages[0]?.id ?? null,
+    viewerId: employee.id, unread: regular.filter(n => !n.read).length, total: regular.length, latestId: regular[0]?.id ?? null,
     accessRevision: employee.accessRevision,
   });
 
@@ -203,6 +216,7 @@ export function NotificationBell() {
       {count > 0 && <span className={styles.badge} aria-hidden>{count > 99 ? "99+" : count}</span>}
     </button>
     <span className="sr-only" role="status">{plural(count, "unread notification")}</span>
-    {open && <NotificationPanel id={id} messages={messages} unread={unread} syncError={syncError} close={close}/>}
+    {open && <NotificationPanel id={id} messages={messages} unread={unread} syncError={syncError || alertsError}
+      markAlerts={markAlerts} close={close}/>}
   </div>;
 }

@@ -8,7 +8,7 @@ import {
 import { stages, type ListingQuery } from "@/lib/onboarding";
 import { CastleError } from "@/lib/domain";
 import { useCastle } from "../castle-context";
-import { localDay } from "../work/work-logic";
+import { onboardingToday } from "@/lib/onboarding-plan";
 import { ListingPanel } from "./listing-panel";
 import { useListings } from "./use-listings";
 import { ListingTable, Pipeline } from "./views";
@@ -28,7 +28,7 @@ function replacePanel(id = "") {
 
 export default function OnboardingScreen({ section }: {section?: string}) {
   const { employee } = useCastle();
-  const [query, setQuery] = useState<ListingQuery>(() => ({ ...defaults, type: "list", view: "table", today: localDay() }));
+  const [query, setQuery] = useState<ListingQuery>(() => ({ ...defaults, type: "list", view: "table", today: onboardingToday() }));
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -61,7 +61,7 @@ export default function OnboardingScreen({ section }: {section?: string}) {
   }, [search]);
   useEffect(() => {
     const clock = setInterval(() => {
-      const today = localDay();
+      const today = onboardingToday();
       setQuery(prev => prev.today === today ? prev : { ...prev, today });
     }, 60_000);
     return () => clearInterval(clock);

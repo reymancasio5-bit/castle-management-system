@@ -74,13 +74,21 @@ test("the entire batch rejects stale task sets, missing projects and archived pr
   assert.equal(state.projects.length, 2);
 });
 
+test("team mistake records remain visible after deleting every project and task", () => {
+  const state = applyWorkspaceCommand(createSeed(), "e2", { type: "createMistake", input: {
+    memberId: "e3", dateFound: "2030-01-02", detail: "Check file", severity: "Low", status: "Open", repeat: false,
+  } });
+  const next = applyWorkspaceCommand(state, "e1", remove(["p1", "p2"], ["t1", "t2", "t3"]));
+  assert.equal(next.mistakes.length, 1);
+  assert.deepEqual(next.mistakes, state.mistakes);
+  assert.deepEqual(scopedWorkspace(next, "e2").mistakes, state.mistakes);
+  assert.deepEqual(scopedWorkspace(next, "e3").mistakes, state.mistakes);
+});
+
 function relatedRecords(): Workspace {
   let state = splitProjects();
   for (const projectId of ["p1", "p2"]) {
     state = applyWorkspaceCommand(state, "e1", { type: "createThread", projectId, title: "Discussion", body: "@Reyman Casio notes" });
-    state = applyWorkspaceCommand(state, "e1", { type: "createMistake", input: {
-      projectId, memberId: "e1", dateFound: "2030-01-02", detail: "Check file", severity: "Low", status: "Open", repeat: false,
-    } });
   }
   const createdAt = state.tasks[0].createdAt;
   state.invitations = (["Pending", "Revoked", "Accepted", "Pending"] as const).map((status, index) => ({
@@ -95,11 +103,10 @@ function relatedRecords(): Workspace {
   return state;
 }
 
-test("project history, mistakes and discussions are removed without damaging moved tasks or workspace invitations", () => {
+test("project history and discussions are removed without damaging moved tasks or workspace invitations", () => {
   const state = relatedRecords();
   const next = applyWorkspaceCommand(state, "e1", remove(["p1"], ["t1", "t2"]));
   assert.deepEqual(next.threads, state.threads.filter(item => item.projectId === "p2"));
-  assert.deepEqual(next.mistakes, state.mistakes.filter(item => item.projectId === "p2"));
   assert.deepEqual(next.notifications, state.notifications.filter(item => item.projectId !== "p1"));
   assert(next.activity.every(item => item.projectId !== "p1" && (!item.taskId || item.taskId === "t3")));
   assert.deepEqual(next.activity.filter(item => item.projectId === "p2"), state.activity.filter(item => item.projectId === "p2"));

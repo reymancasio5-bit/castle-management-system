@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { emptyListing, type Listing } from "../src/lib/onboarding";
+import { checklist, emptyListing, type Listing } from "../src/lib/onboarding";
 import { storageKey } from "../src/lib/onboarding-demo";
 
 const route = "/#castle/onboarding";
@@ -64,7 +64,7 @@ test("search, keyboard navigation and the detail drawer preserve the listing vie
   await expectSingleResult(page);
   await willow.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Willow House", exact: true });
-  await expect(drawer.getByRole("heading", { name: "Launch Checklist" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Onboarding checklist" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("drawer.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -79,10 +79,10 @@ test("search, keyboard navigation and the detail drawer preserve the listing vie
   expect(await pipeline.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("pipeline.png"), animations: "disabled" });
 
-  const lane = (name: string) => pipeline.locator("section").filter({ has: page.getByRole("heading", { name }) });
+  const lane = (name: string) => pipeline.locator("section").filter({ has: page.getByRole("heading", { name: new RegExp("^" + name) }) });
   await willow.dragTo(lane("Live"));
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Complete the launch checklist");
-  await expect(lane("Collecting details").getByRole("button", { name: "Open Willow House" })).toBeEnabled();
+  await expect(lane("Listing Preparation").getByRole("button", { name: "Open Willow House" })).toBeEnabled();
   await expect(lane("Live")).not.toContainText("Willow House");
 });
 
@@ -90,11 +90,12 @@ test("a single listing needs no pagination on desktop or on a narrow dark screen
   const now = new Date().toISOString();
   const listing: Listing = {
     ...emptyListing("e6"), id: "sample-0", name: "Willow House", address: "18 Willow Lane, Toronto",
-    stage: "Collecting details", contactName: "Maya Chen", contactEmail: "maya.chen@example.com",
-    nextStep: "Request updated exterior photos", checklist: ["agreement", "property"],
+    stage: "Listing Preparation", contactName: "Maya Chen", contactEmail: "maya.chen@example.com",
+    nextStep: "Request updated exterior photos", checklist: checklist.filter(step => step.phase === 0).map(step => step.id),
     followUp: now.slice(0, 10), targetDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
     version: 1, archived: false, createdAt: now, updatedAt: now,
   };
+  listing.plan.licence = "Not required";
   await page.addInitScript(({ key, item }) => {
     localStorage.setItem(key, JSON.stringify({ listings: [item], history: { [item.id]: [] }, files: {} }));
   }, { key: storageKey, item: listing });

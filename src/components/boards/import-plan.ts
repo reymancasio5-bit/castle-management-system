@@ -12,7 +12,7 @@ export const newTypes = {
 export const groupField = "@group";
 type DateOrder = "dmy" | "mdy";
 export type ImportOptions = {
-  id: string; name: string; mapping: string[]; shared: boolean;
+  id: string; name: string; mapping: string[];
   dateOrder: DateOrder; includeUpdates: boolean;
 };
 
@@ -91,7 +91,7 @@ export function defaultOptions(sheet: StructuredSheet, fileName: string): Import
   const title = sheet.title || fileName.replace(/\.[^.]+$/, "").replace(/_Main table_.+$/i, "").replace(/_\d{10,}$/, "").replaceAll("_", " ");
   return {
     id: crypto.randomUUID(), name: title.trim().slice(0, 180) || "Imported board",
-    shared: false, includeUpdates: true, dateOrder, mapping: suggestedMapping(sheet, dateOrder),
+    includeUpdates: true, dateOrder, mapping: suggestedMapping(sheet, dateOrder),
   };
 }
 
@@ -185,7 +185,7 @@ export function planImport(sheet: StructuredSheet, options: ImportOptions) {
     if (rows[child].groupId === rows[parent].groupId) rows[child].parentId = rows[parent].id;
   }
   const command: BoardImportCommand = {
-    type: "importBoard", id: options.id, name: options.name.trim(), shared: options.shared,
+    type: "importBoard", id: options.id, name: options.name.trim(), shared: true,
     columns: fields.map(f => f.column), groups, rows,
   };
   const result = commandSchema.safeParse(command);

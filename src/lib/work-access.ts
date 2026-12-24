@@ -1,6 +1,7 @@
 import { CastleError, type Command, type Employee, type Project, type StandaloneBoard, type StandaloneRow, type Task } from "./domain";
 import { hasPage, pageRole, type PageId } from "./page-access";
 import { taskAccess } from "./task-access";
+import { canonicalTeam } from "./teams";
 
 type Viewer = Pick<Employee, "id" | "role" | "team" | "accessStatus" | "pageAccess">;
 type ProjectLink = Pick<Project, "id" | "ownerId" | "memberIds" | "archived">;
@@ -16,11 +17,14 @@ export function canUseProject(person: Viewer, page: "work" | "projects", project
   return hasPage(person, page) && projectAccess({ id:person.id, role:pageRole(person, page) }, project);
 }
 
-type BoardLink = Pick<StandaloneBoard,"id"|"ownerId"|"shared"> & { rows: Pick<StandaloneRow,"id"|"archived">[] };
-
-export function canReadBoard(viewer: Viewer, board: Pick<BoardLink,"ownerId"|"shared">) {
-  return hasPage(viewer,"board") && (board.shared || viewer.role==="Administrator" || board.ownerId===viewer.id);
+export function canManageMistake(viewer: Viewer, memberId: string, team: string) {
+  if (!hasPage(viewer, "dashboard")) return false;
+  const role = pageRole(viewer, "dashboard");
+  return role === "Administrator" || (role === "Employee"
+    ? viewer.id === memberId : canonicalTeam(viewer.team) === canonicalTeam(team));
 }
+
+type BoardLink = Pick<StandaloneBoard,"id"> & { rows: Pick<StandaloneRow,"id"|"archived">[] };
 
 export function workScope(viewer: Viewer, projects: ProjectLink[], tasks: TaskLink[], boards: BoardLink[] = []) {
   const projectIds = (page: "work" | "projects") =>
@@ -37,12 +41,13 @@ export function workScope(viewer: Viewer, projects: ProjectLink[], tasks: TaskLi
   // task must still be accessible.
   const visibleRows = new Map<string, Set<string>>();
   function canRead(item: { projectId?: string | null; taskId?: string | null; kind?: string; text?: string; discussionId?: string;
-    boardId?: string | null; rowId?: string | null }) {
+    boardId?: string | null; rowId?: string | null; listingId?: string | null }) {
+    if (item.listingId && !hasPage(viewer, "onboarding")) return false;
     if (item.boardId) {
       let rows = visibleRows.get(item.boardId);
       if (!rows) {
         const board = boards.find(b=>b.id===item.boardId);
-        if (!board || !canReadBoard(viewer,board)) return false;
+        if (!board || !hasPage(viewer,"board")) return false;
         rows = new Set(board.rows.filter(r=>!r.archived).map(r=>r.id));
         visibleRows.set(board.id,rows);
       }
@@ -81,7 +86,7 @@ function commandPage(command: Command): PageId | undefined {
 }
 
 // Only use the effective role for the requested operation. Administrative
-// commands and private board ownership checks always use the actual account.
+// commands and board ownership checks always use the actual account.
 export function commandActor(viewer: Employee, command: Command): Employee {
   const page = commandPage(command);
   if (!page) return viewer;

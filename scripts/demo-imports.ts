@@ -40,7 +40,7 @@ async function main() {
     const sheets = await readImportFile(file);
     const sheet = structureSheet(sheets, 0);
     const options = defaultOptions(sheet, file.name);
-    const {command} = planImport(sheet, {...options, shared:true});
+    const {command} = planImport(sheet, options);
     const rows = sampleRows(command.rows);
     workspace = workspaceSchema.parse(applyCommand(workspace, {...command, rows}));
     console.log(sheet.source, "·", rows.length, "sample rows of", command.rows.length);

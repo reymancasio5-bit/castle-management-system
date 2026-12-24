@@ -261,7 +261,7 @@ export function DashboardScreen() {
       </div>
       <div className={styles.actions}>
         {gettingStarted ? <button onClick={() => navigate("projects")}><Layers3 size={16} aria-hidden/>Open Projects</button>
-          : (canWork || canProjects) && <button onClick={() => jumpTo("property-operations")}><ArrowDown size={16} aria-hidden/>View Operations</button>}
+          : <button onClick={() => jumpTo("property-operations")}><ArrowDown size={16} aria-hidden/>View Operations</button>}
         {employee.role === "Administrator" && <button className={styles.primary} onClick={() => { window.location.hash = "castle/access/invite"; }}><UserPlus size={16} aria-hidden/>Invite A User</button>}
       </div>
     </header>
@@ -291,7 +291,7 @@ export function DashboardScreen() {
       <RecentActivity people={people} tasks={tasks} projects={projects}/>
     </div>
     {canWork && <div className={styles.profiles} id="team-profiles" tabIndex={-1}><Personnel tasks={tasks}/></div>}
-    {(canWork || canProjects) && <OperationsRegister tasks={tasks} projects={projects}/>}
+    <OperationsRegister tasks={tasks} projects={projects}/>
     {canWork && label && <Drawer title={label} label="Tasks" onClose={() => setFilter(undefined)}>
       <TaskRows tasks={selected}/>
     </Drawer>}

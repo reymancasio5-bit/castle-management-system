@@ -13,7 +13,11 @@
 }
 :global([data-theme=dark] .main-content):has(> .screen) { background: radial-gradient(ellipse at top right,#32718b40,transparent 70%),#191d35 }
 .screen {max-width:1660px;margin-inline:auto}
-.heading,.list h2,.search,.readerTitle,.toolbar,.files button,.dialog footer,.screen button,.dialog footer button,.primary {
+:global(.app-shell.workspace-shell .main-content):has(> .screen[data-ready=true]) {
+  padding:0;height:calc(100dvh - var(--header-h));min-height:0;
+}
+.screen[data-ready=true] {height:100%;max-width:none}
+.heading,.list h2,.libraryBar,.search,.actions,.toolbar,.files button,.dialog footer,.screen button,.dialog footer button,.primary {
   display:flex;align-items:center;gap:10px;
 }
 .heading {justify-content:space-between;flex-wrap:wrap;margin-bottom:24px}
@@ -28,42 +32,66 @@
 }
 .screen .primary,.dialog .primary {background:linear-gradient(135deg,#1176df,#1254bd);box-shadow:0 3px 8px #1159b325,inset 0 1px 0 #ffffff3d;color:#fff}
 .screen .primary:enabled:hover,.dialog .primary:enabled:hover {box-shadow:0 6px 18px #0e5bc43d;translate:0 -1px}
-.library {display:grid;grid-template-columns:clamp(275px,26%,370px) minmax(0,1fr);gap:18px;height:calc(100svh - 222px);min-height:480px}
-.library:has([data-expanded=true]) {grid-template-columns:minmax(0,1fr)}
-.library:has([data-expanded=true]) .list {display:none}
-.welcome,.list,.preview {border:var(--border);border-radius:var(--radius);box-shadow:var(--lift);background:var(--card);overflow:hidden}
-.list,.preview,.files,.readerTitle>div {min-width:0;min-height:0}
-.list,.preview {display:flex;flex-direction:column}
+.library {display:grid;grid-template-columns:clamp(266px,22vw,338px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%}
+.welcome {border:var(--border);border-radius:var(--radius);box-shadow:var(--lift);background:var(--card);overflow:hidden}
+.library .welcome {border:0;border-radius:0;min-height:0;overflow:auto}
+.list,.preview,.files,.readerTitle {min-width:0;min-height:0}
+.list,.preview {background:var(--card)}
 .list h2,.readerTitle h2,.welcome h2 {font-size:18px;letter-spacing:-.027em;font-weight:650}
-.list {padding:20px 12px 12px;gap:15px}
-.list h2 {padding-inline:7px}
-.list h2 span {margin-left:auto;border-radius:16px;font-size:13px;font-variant-numeric:tabular-nums;padding:2px 10px;background:var(--light);color:var(--accent)}
+.list {display:flex;flex-direction:column;border-right:var(--border);padding:20px 12px 12px;gap:14px;background:var(--side)}
+.list h1 {padding:0 6px 4px;font-size:22px;font-weight:660;letter-spacing:-.035em;line-height:1.18;text-wrap:balance}
+.libraryBar {justify-content:space-between;padding-inline:5px;gap:4px}
+.list h2 {font-size:15px;gap:6px}
+.list h2 span {border-radius:16px;font-size:12px;font-variant-numeric:tabular-nums;padding:2px 8px;background:var(--light);color:var(--accent)}
+.list .primary {padding:7px 9px;min-height:34px;gap:5px;font-size:13px;border-radius:9px}
+.list .primary svg {width:15px;height:15px}
+.list .browse {display:none}
 .search {margin-inline:5px;border:var(--border);padding:9px 11px;border-radius:10px;color:var(--muted)}
 .search:focus-within,.drop:focus-within {box-shadow:0 0 0 3px #308bef33;border-color:var(--blue)}
 .search input {outline:none;box-shadow:none!important;width:100%;min-width:0;color:var(--ink);font-size:14px}
 .files {overflow:auto;scrollbar-width:thin}
 .files button {padding:14px 10px;margin:3px 0;width:100%;text-align:left;justify-content:flex-start;border-radius:12px;gap:10px}
-.files button:hover,.readerTitle button:enabled:hover,.toolbar button:enabled:hover,.dialog footer button:first-child:hover {background:var(--light)}
+.files button:hover,.actions button:enabled:hover,.toolbar button:enabled:hover,.dialog footer button:first-child:hover {background:var(--light)}
 .files button[aria-current=true] {background:color-mix(in srgb,#428dfa 14%,var(--card));box-shadow:inset 3px 0 #2878db}
 .fileIcon {display:grid;place-items:center;color:#d84c53;width:34px;height:40px;border-radius:9px;background:#f85a6114;flex:none}
 .files strong,.files small {display:block}
 .files strong {line-height:1.35;font-weight:590;overflow-wrap:anywhere}
 .files small,.drop span {font-size:12px;color:var(--muted);font-weight:440;margin-top:6px}
 .files button>svg {margin-left:auto;width:15px;color:var(--muted)}
-.readerTitle {padding:16px 20px;gap:4px;border-bottom:var(--border)}
-.readerTitle>div {margin-right:auto}
-.readerTitle h2 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.readerTitle p {font-size:12px;margin-top:3px;overflow-wrap:anywhere}
-.readerTitle button,.toolbar button {color:var(--secondary);width:34px;height:34px;border-radius:8px;flex:none}
-.readerTitle .delete:hover {color:#d3444c;background:#f95d6615}
-.toolbar {justify-content:center;padding:5px;gap:4px;font-variant-numeric:tabular-nums;font-size:13px;color:var(--secondary)}
+.preview {
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto minmax(0,1fr);
+  grid-template-areas:"title controls actions" "paper paper paper";align-items:center;overflow:hidden;
+}
+.readerTitle {grid-area:title;padding:11px 8px 11px 20px}
+.readerTitle h2,.readerTitle p {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.readerTitle p {font-size:12px;margin-top:2px}
+.actions {grid-area:actions;gap:2px;padding:0 12px 0 8px}
+.actions button,.toolbar button {color:var(--secondary);width:34px;height:34px;border-radius:8px;flex:none}
+.actions .delete:hover {color:#d3444c;background:#f95d6615}
+.toolbar {grid-area:controls;justify-content:center;padding:4px;gap:3px;font-variant-numeric:tabular-nums;font-size:13px;color:var(--secondary)}
 .toolbar i {height:20px;width:1px;background:var(--line);margin-inline:8px}
 .toolbar span {min-width:46px;text-align:center}
-.paper {flex:1;overflow:auto;padding:18px;background:#e2e8f2;overscroll-behavior:contain;border-top:var(--border)}
+.paper,.preview>.message {grid-area:paper;align-self:stretch;min-height:0;min-width:0}
+.paper {overflow:auto;padding:12px;background:#e2e8f2;overscroll-behavior:contain;border-top:var(--border);overflow-anchor:none;scrollbar-gutter:stable}
+.paper:focus-visible {outline-offset:-3px}
 :global([data-theme=dark]) .paper {background:#10142a}
-.paper :global(.react-pdf__Document) {width:max-content;min-width:100%}
-.paper :global(.react-pdf__Page) {width:fit-content;margin:auto;box-shadow:0 3px 14px #0c22351a}
+.stack {position:relative;width:max-content;min-width:100%;display:grid;justify-items:center;gap:12px}
+.sheet {background:white;box-shadow:0 3px 14px #0c22351a;color:#162445;overflow:hidden}
 .paper :global(.react-pdf__Page canvas) {max-width:none}
+:global(.app-shell.workspace-shell .main-content):has(.preview[data-expanded=true]) {position:relative;z-index:60;animation:none}
+.library:has(.preview[data-expanded=true]) .list,.preview[data-expanded=true] .readerTitle {display:none}
+.preview[data-expanded=true] {display:block;position:fixed;inset:0;z-index:60;background:#151a28}
+.preview[data-expanded=true] .paper {
+  width:100%;height:100%;background:#151a28;border:none;padding:8px 8px calc(58px + env(safe-area-inset-bottom));
+}
+.preview[data-expanded=true] .actions,.preview[data-expanded=true] .toolbar {
+  position:absolute;z-index:2;background:#222a3ced;color:#fff;border:1px solid #ffffff26;box-shadow:0 2px 9px #0002;border-radius:30px;
+}
+.preview[data-expanded=true] .actions {top:12px;right:22px;padding:2px}
+.preview[data-expanded=true] .toolbar {left:50%;translate:-50% 0;bottom:calc(7px + env(safe-area-inset-bottom));padding:3px 8px}
+.preview[data-expanded=true] button {color:white;border-radius:50%}
+.preview[data-expanded=true] button:enabled:hover {background:#ffffff24}
+.preview[data-expanded=true] .toolbar i {background:#ffffff40}
 .welcome,.message {display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;gap:14px;padding:30px}
 .welcome {min-height:clamp(320px,58vh,580px)}
 .welcome h2 {font-size:24px}
@@ -88,14 +116,22 @@
 .dialog .danger {background:#c63545;color:white}
 .spin {animation:spin 1s linear infinite}
 @keyframes spin {to {transform:rotate(360deg)}}
+@media(max-width:960px) {
+  .preview {grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"title actions" "controls controls" "paper paper"}
+  .toolbar {border-top:var(--border)}
+}
 @media(max-width:830px) {
-  .library {display:flex;flex-direction:column;height:auto}
-  .list {max-height:285px;gap:9px;padding:12px}
+  .library {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .list {max-height:45dvh;gap:8px;padding:8px;border-right:0;border-bottom:var(--border)}
+  .list h1,.list h2,.list[data-open=false] :is(.search,.files) {display:none}
+  .list .browse {display:flex;gap:7px;min-height:34px}
+  .list .browse[aria-expanded=true] svg:last-child {rotate:180deg}
   .files button {padding:8px 10px}
-  .preview {height:75svh;min-height:410px}
-  .readerTitle {padding:11px 9px}
+  .readerTitle {padding:7px 6px 7px 13px}
   .readerTitle h2 {font-size:15px}
-  .paper {padding:8px}
+  .actions {padding-right:8px}
+  .paper {padding:6px;scrollbar-gutter:auto}
+  .preview[data-expanded=true] .actions {top:auto;right:10px;bottom:calc(8px + env(safe-area-inset-bottom))}
   .toolbar {gap:0}
   .toolbar i {margin-inline:2px}
   .toolbar button {width:30px}

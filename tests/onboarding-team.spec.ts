@@ -42,15 +42,16 @@ test("listing filters, drag movement and desktop layout", async ({ page }, info)
   await page.getByRole("button", {name:"Clear Filters"}).click();
   await expect(page.locator("tbody tr")).toHaveCount(7);
   await page.getByRole("button",{name:"Pipeline",exact:true}).click();
-  const lane = page.getByRole("region", {name:"Listing pipeline"}).locator("section").filter({hasText:"Listing setup"});
-  await expect(lane).toBeVisible();
   const pipeline = page.getByRole("region", {name:"Listing pipeline"});
+  await expect(pipeline.getByRole("heading")).toHaveCount(7);
+  const lane = pipeline.locator("section").filter({has:page.getByRole("heading", {name:/^Intake/})});
+  await expect(lane).toBeVisible();
   expect(await pipeline.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({path:info.outputPath("pipeline.png"),animations:"disabled"});
   await willow.dragTo(lane);
-  await expect(lane).toContainText("Willow House");
+  await expect(lane.getByRole("button", {name:"Open Willow House"})).toBeEnabled();
   await page.getByRole("button",{name:"Listings",exact:true}).click();
-  await page.getByLabel("Filter by stage").selectOption("Listing setup");
+  await page.getByLabel("Filter by stage").selectOption("Intake");
   await expect(page.locator("tbody tr")).toHaveCount(3);
   for (const width of [1920,1366,1150,1024,768,600,420,360,320]) {
     await page.setViewportSize({ width, height: 850 });

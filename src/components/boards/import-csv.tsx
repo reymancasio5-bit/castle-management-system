@@ -156,11 +156,7 @@ export function ImportCsv({onClose, onImported}: Props) {
           <div className={styles.board}>
             <label>Board Name<input required maxLength={180} disabled={!!busy} value={options.name}
               onChange={e => change({name: e.target.value})}/></label>
-            <div>
-              <label className="bd-check"><input type="checkbox" disabled={!!busy} checked={options.shared}
-                onChange={e => change({shared: e.target.checked})}/>Share With Workspace</label>
-              <p>{options.shared ? "Everyone in the workspace can view and edit this board." : "Only you and administrators can view and edit this board."}</p>
-            </div>
+            <p>Workspace members with Board access can view and edit imported items.</p>
           </div>
           {!!updateCount && <label className="bd-check"><input type="checkbox" disabled={!!busy}
             checked={options.includeUpdates} onChange={e => change({includeUpdates: e.target.checked})}/>

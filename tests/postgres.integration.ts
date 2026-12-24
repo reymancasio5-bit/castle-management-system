@@ -89,6 +89,17 @@ async function verify() {
   assert.equal(employees.find(user => user.id === ownerId)?.role, "Administrator");
   console.log("Administrator setup, session checks and same-origin protections passed.");
 
+  const firstIssue = {
+    memberId: ownerId, dateFound: "2030-04-09", detail: "Incorrect contact details",
+    severity: "Medium", status: "Open", repeat: false,
+  } as const;
+  const logged = await workspace(admin, { type: "createMistake", input: firstIssue });
+  assert.deepEqual(logged.projects, []);
+  assert.deepEqual(logged.tasks, []);
+  assert.equal(logged.mistakes.length, 1);
+  assert.equal(logged.mistakes[0].team, employees.find(user => user.id === ownerId)!.team);
+  assert.deepEqual((await workspace(admin)).mistakes, logged.mistakes);
+
   // Standalone tasks must work before the first project exists.
   const draft = {
     title: "First standalone task", description: "", assigneeId: ownerId,
@@ -293,10 +304,7 @@ async function verify() {
   assert.equal((await download(admin, evidence.key)).status, 404);
   console.log("File upload, byte download, task visibility, forged references and removal passed.");
 
-  const issue = {
-    projectId, memberId: visible.viewerId, dateFound: "2030-04-09", detail: "Missing input",
-    severity: "Medium", status: "Open", repeat: false,
-  } as const;
+  const issue = { ...firstIssue, memberId: visible.viewerId, detail: "Missing input" };
   await workspace(member, { type: "createMistake", input: issue });
   const recorded = (await workspace(admin)).mistakes.find(item => item.detail === issue.detail);
   assert(recorded);
@@ -487,7 +495,6 @@ async function verify() {
     await workspace(admin, { type: "archiveRows", board: "tasks", ids: [archived], archived: true });
     await workspace(admin, { type: "setBoardCell", board: "projects", rowId: keep, columnId: linked.id,
       value: packList([active, rowId]) });
-    await workspace(admin, { type: "createMistake", input: { ...issue, projectId: target } });
     const posted = await uploadUpdate(member, { type: "postUpdate", board: "projects", rowId: target, body: "Temporary update" });
     const updateFile = posted.threads.find(item => item.projectId === target)?.attachments[0];
     assert(updateFile?.downloadable);
@@ -506,7 +513,7 @@ async function verify() {
     const revoked = await invite("revoked");
     const snapshot = await workspace(admin, { type: "revokeInvitation", invitationId: revoked.id });
     assert(snapshot.tasks.some(item => item.id === archived && item.archived));
-    assert(snapshot.mistakes.some(item => item.projectId === target));
+    assert.deepEqual(snapshot.mistakes, logged.mistakes);
     assert(snapshot.notifications.some(item => item.projectId === target));
     assert(snapshot.activity.some(item => item.projectId === target));
     assert.equal(snapshot.boards.projects.cells[keep][linked.id], packList([active, rowId]));
@@ -530,7 +537,7 @@ async function verify() {
       snapshot.tasks.filter(item => item.projectId === null), "Project deletion changed standalone tasks");
     assert(!result.projects.some(item => ids.includes(item.id)));
     assert(!result.tasks.some(item => item.projectId === target || children.includes(item.id)));
-    assert(!result.mistakes.some(item => item.projectId === target));
+    assert.deepEqual(result.mistakes, snapshot.mistakes, "Project deletion changed standalone mistakes");
     assert(!result.threads.some(item => item.projectId === target));
     for (const item of [...result.notifications, ...result.activity]) {
       assert(!ids.includes(item.projectId ?? "") && !children.includes(item.taskId ?? ""));
@@ -587,12 +594,13 @@ async function verify() {
     const current = await workspace(member);
     const board = current.boards.standalone?.find(item => item.id === batch.id);
     assert(board);
-    assert.deepEqual({ type: batch.type, ...board }, { ...batch, ownerId: initial.viewerId });
-    assert.deepEqual(current, { ...initial, boards: { ...initial.boards, standalone: [board] } });
+    assert.deepEqual({ type: batch.type, ...board }, { ...batch, shared: true, ownerId: initial.viewerId });
+    assert(current.boardMentionIds?.includes(initial.viewerId));
+    assert.deepEqual(current, { ...initial, boardMentionIds: current.boardMentionIds, boards: { ...initial.boards, standalone: [board] } });
     assert.deepEqual((await workspace(admin)).boards.standalone, [board]);
-    assert.equal((await workspace(managerSession)).boards.standalone, undefined);
+    assert.deepEqual((await workspace(managerSession)).boards.standalone, [board]);
     const edit = { type: "editBoardItem", boardId: batch.id, rowId: row.id, columnId: "city", value: "广州" } as const;
-    await rejected(await post("commands", edit, managerSession), 404);
+    await rejected(await post("commands", { ...edit, boardId: randomUUID() }, managerSession), 404);
     await rejected(await post("commands", batch, member), 409, "DUPLICATE_IMPORT");
     assert.deepEqual(await workspace(member), current, "Rejected changes affected the stored data");
 
@@ -608,7 +616,7 @@ async function verify() {
     assert.equal(reloaded[1].name, rename.name);
     assert.deepEqual(reloaded[1].rows.map(item => item.cells.city), ["广州", "上海", undefined]);
     assert.equal(reloaded[1].rows[2].groupId, groupId);
-    assert.deepEqual((await workspace(managerSession)).boards.standalone, [reloaded[1]]);
+    assert.deepEqual((await workspace(managerSession)).boards.standalone, reloaded);
     console.log("Independent board imports, Unicode, rollback and scoped edits passed.");
 
     const change = (action: BoardAction, revision?: number): Command => ({type:"changeBoard",boardId,action,revision});
@@ -616,7 +624,7 @@ async function verify() {
     const column = {id:"status",name:"状态",type:"label",width:145,options:["进行中","已完成"],colors:["#0785bc","#067536"]};
     const add = change({kind:"addColumn",column}, reloaded[1].revision);
     await rejected(await post("commands", add, managerSession),403);
-    await rejected(await post("commands", {...add,boardId:batch.id},managerSession),404);
+    await rejected(await post("commands", {...add,boardId:randomUUID()},managerSession),404);
     await workspace(member,add);
     await rejected(await post("commands",change({kind:"deleteItems",rowIds:[row.id]},reloaded[1].revision),member),409,"STALE_BOARD");
     await workspace(managerSession, change({kind:"setCells",rowIds:[row.id,second.id],columnId:"status",value:"进行中"}));
@@ -648,16 +656,31 @@ async function verify() {
     const recipient = (await workspace(managerSession)).employees.find(p=>p.id===managerId)!;
     const postFile = { type: "postUpdate", ...feed, body: "@"+recipient.name+" 入住资料" } as const;
     const updates = async () => (await readShared(admin)).rows.find(item => item.id === row.id)!.updates!;
-    await rejected(await sendUpdateFile(managerSession, { ...postFile, boardId: batch.id }), 404);
+    await rejected(await sendUpdateFile(managerSession, { ...postFile, boardId: randomUUID() }), 404);
     await uploadUpdate(member, postFile);
     const mentioned = await workspace(managerSession);
     const notice = mentioned.notifications.find(n=>n.boardId===boardId && n.rowId===row.id);
     assert(notice?.updateId);
     await checkNotificationStatus(managerSession,mentioned);
-    await workspace(managerSession,{type:"readNotification",notificationId:notice.id});
     const root = (await updates()).at(-1);
     const file = root?.attachments?.[0];
     assert(root?.id && root.authorId === initial.viewerId && file?.downloadable);
+    const managerProfile = (await workspace(admin)).employees.find(p => p.id === managerId)!;
+    const pages = managerProfile.pageAccess ?? {};
+    const access = { type: "setPageAccess", employeeId: managerId, revision: managerProfile.accessRevision ?? 0 } as const;
+    await workspace(admin, { ...access, pageAccess: { ...pages, board: false } });
+    const denied = await workspace(managerSession);
+    assert.equal(denied.boards.standalone, undefined);
+    assert(!denied.notifications.some(item => item.id === notice.id));
+    await checkNotificationStatus(managerSession, denied);
+    assert.equal((await download(managerSession, file.id)).status, 404);
+    await rejected(await sendUpdateFile(managerSession, postFile), 403);
+    await workspace(admin, { ...access, revision: access.revision + 1, pageAccess: pages });
+    const allowed = await workspace(managerSession);
+    assert.equal(allowed.boards.standalone?.length, 2);
+    assert(allowed.notifications.some(item => item.id === notice.id));
+    await checkNotificationStatus(managerSession, allowed);
+    await workspace(managerSession,{type:"readNotification",notificationId:notice.id});
     const contents = await download(managerSession, file.id);
     assert.equal(contents.status, 200);
     assert.deepEqual(new Uint8Array(await contents.arrayBuffer()), bytes);
@@ -688,14 +711,14 @@ async function verify() {
     await checkNotificationStatus(managerSession,restored);
     assert.equal((await download(member, file.id)).status, 200);
 
-    // A private copy keeps the bytes but does not extend the shared board's permissions.
+    // A copy keeps the files accessible to Board members until their final links are deleted.
     const copyId = randomUUID();
-    const withCopy = await workspace(member, change({ kind: "duplicateBoard", id: copyId, name: "Private Copy" }));
+    const withCopy = await workspace(member, change({ kind: "duplicateBoard", id: copyId, name: "Workspace Copy" }));
     const onlyCopy = await workspace(member, change({ kind: "deleteItems", rowIds: [row.id] }));
     assert.deepEqual(unlinkedFiles(withCopy, onlyCopy), []);
     assert.equal((await download(member, file.id)).status, 200);
-    assert.equal((await download(managerSession, file.id)).status, 404);
-    assert.equal((await download(managerSession, responseFile.id)).status, 404);
+    assert.equal((await download(managerSession, file.id)).status, 200);
+    assert.equal((await download(managerSession, responseFile.id)).status, 200);
     const removed = await workspace(member, { type: "changeBoard", boardId: copyId, action: { kind: "deleteBoard" } });
     assert.deepEqual(new Set(unlinkedFiles(onlyCopy, removed)), new Set([file.id, responseFile.id]));
     assert.equal((await download(member, file.id)).status, 404);
@@ -734,7 +757,7 @@ async function verify() {
   const restoredRoles = await workspace(admin, toManager);
   assert.equal(restoredRoles.employees.find(p => p.id === managerId)?.role, "Manager");
   await rejected(await get(managerSession), 401, "SIGN_IN_REQUIRED");
-  console.log("Second administrator promotion, access to private boards, protected owner and role restoration passed.");
+  console.log("Second administrator promotion, access to workspace boards, protected owner and role restoration passed.");
 
   assert.equal((await post("auth", { type: "logout" }, managerSession)).status, 200);
   console.log("Atomic task deletion, project access, shared files and update cleanup passed.");
@@ -752,7 +775,7 @@ async function verify() {
   assert.deepEqual(reopened.settings, adminSettings);
   assert.equal(reopened.boards.tasks.cells[rowId][column.id], "Waiting on input");
   assert.deepEqual(reopened.threads.find(item => item.id === thread.id)?.comments[0], comment);
-  assert(!reopened.mistakes.some(item => item.id === mistakeId));
+  assert.deepEqual(reopened.mistakes, logged.mistakes);
   const saved = reopened.tasks.find(item => item.id === taskId);
   assert.equal(saved?.status, "Done");
   assert.deepEqual(saved.comments.map(item => item.body).sort(), comments.sort(), "A concurrent update was lost");

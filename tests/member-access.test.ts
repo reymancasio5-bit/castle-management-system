@@ -182,7 +182,7 @@ test("new assignments to inactive people are rejected without erasing historical
     { type: "duplicateRows", board: "tasks", ids: ["t1"] },
     { type: "updateProject", projectId: "p1", input: { ownerId: "e3" } },
     { type: "updateProject", projectId: "p2", input: { memberIds: ["e1", "e3", "e6", "e7"] } },
-    { type: "createMistake", input: { projectId: "p1", memberId: "e3", dateFound: "2030-03-01", detail: "Wrong date",
+    { type: "createMistake", input: { memberId: "e3", dateFound: "2030-03-01", detail: "Wrong date",
       severity: "Medium", status: "Open", repeat: false } },
     { type: "setBoardCell", board: "tasks", rowId: "t2", columnId: "watchers", value: packList(["e4", "e3"]) },
   ];

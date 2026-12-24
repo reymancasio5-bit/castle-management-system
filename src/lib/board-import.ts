@@ -11,12 +11,12 @@ export { validStandaloneCell } from "./board-cells";
 type BoardCommand = Extract<Command, {type:"importBoard" | "createBoard"} | {boardId:string}>;
 
 export function canManage(board: StandaloneBoard, viewer: Employee) {
-  return board.ownerId === viewer.id || viewer.role === "Administrator" || (board.shared && fullPage(viewer, "board"));
+  return hasPage(viewer, "board") && (board.ownerId === viewer.id || fullPage(viewer, "board"));
 }
 
 export function visibleStandaloneBoards(state: Workspace, viewer: Employee) {
   if (!hasPage(viewer, "board")) return;
-  return state.boards.standalone?.filter(board => board.shared || canManage(board, viewer));
+  return state.boards.standalone;
 }
 
 function validateImport(command: BoardImportCommand) {
@@ -106,7 +106,7 @@ function editableColumn(board: StandaloneBoard, id: string): BoardColumn {
 }
 
 function updateStructure(board: StandaloneBoard, action: Exclude<BoardAction, {rowIds:string[]} |
-  {kind:"saveItem" | "postUpdate" | "setSharing" | "duplicateBoard" | "deleteBoard"}>) {
+  {kind:"saveItem" | "postUpdate" | "duplicateBoard" | "deleteBoard"}>) {
   const {columns, groups, rows} = board;
   switch (action.kind) {
     case "addColumn":
@@ -208,11 +208,10 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
       if (action.kind === "duplicateBoard") {
         requireNewBoard(state, action.id);
         state.boards.standalone!.push({...structuredClone(board), id:action.id, name:action.name,
-          ownerId:actor.id, shared:false, revision:0});
+          ownerId:actor.id, shared:true, revision:0});
         return;
       }
-      if (action.kind === "setSharing") board.shared = action.shared;
-      else updateStructure(board, action);
+      updateStructure(board, action);
     }
   }
   board.revision = revision + 1;

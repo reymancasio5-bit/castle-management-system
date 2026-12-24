@@ -38,7 +38,7 @@ test("each active role can import a complete board without creating work or noti
     const command = batch();
     const state = apply(seed, ownerId, command);
     const board = state.boards.standalone![0];
-    assert.deepEqual({ type: command.type, ...board }, { ...command, ownerId });
+    assert.deepEqual({ type: command.type, ...board }, { ...command, shared: true, ownerId });
     assert.deepEqual(workspaceSchema.parse(JSON.parse(JSON.stringify(state))).boards.standalone, [board]);
     assert.deepEqual(state.boards.tasks, seed.boards.tasks);
     assert.deepEqual(state.boards.projects, seed.boards.projects);
@@ -52,21 +52,26 @@ test("each active role can import a complete board without creating work or noti
   }
 });
 
-test("private boards appear only to the importer and administrators", () => {
+test("existing boards are visible with Board access while owners and admins keep management rights", () => {
   const command = batch();
   const boardId = command.id;
-  const state = apply(createSeed(), "e3", command);
+  const legacy = apply(createSeed(), "e3", command);
+  legacy.boards.standalone![0].shared = false;
+  const state = workspaceSchema.parse(legacy);
+  assert.equal(state.boards.standalone![0].shared, true);
   for (const actor of ["e1", "e3"]) {
     const next = apply(state, actor, { type: "renameBoard", boardId, name: "新列表" });
     assert.equal(scopedWorkspace(next, actor).boards.standalone?.[0].name, "新列表");
   }
   for (const actor of ["e2", "e4"]) {
+    assert.equal(scopedWorkspace(state, actor).boards.standalone?.[0].id, boardId);
+    assert.throws(() => apply(state, actor, { type: "renameBoard", boardId, name: "拒绝" }), { status: 403 });
+    const edit = { type: "editBoardItem" as const, boardId, rowId: "first", columnId: "name", value: "广州" };
+    assert.equal(apply(state, actor, edit).boards.standalone![0].rows[0].cells.name, edit.value);
+    state.employees.find(person => person.id === actor)!.pageAccess = { board: false };
     assert.equal(scopedWorkspace(state, actor).boards.standalone, undefined);
-    assert.throws(() => apply(state, actor, { type: "renameBoard", boardId, name: "拒绝" }), { status: 404 });
-    assert.throws(() => apply(state, actor, { type: "addBoardItem", boardId, name: "拒绝" }), { status: 404 });
-    assert.throws(() => apply(state, actor, {
-      type: "editBoardItem", boardId, rowId: "first", columnId: "name", value: "拒绝",
-    }), { status: 404 });
+    assert.throws(() => apply(state, actor, edit), { status: 403 });
+    assert.throws(() => apply(state, actor, { type: "addBoardItem", boardId, name: "拒绝" }), { status: 403 });
   }
   state.employees[2].accessStatus = "deactivated";
   assert.throws(() => apply(state, "e3", batch()), { status: 401 });
@@ -80,7 +85,7 @@ test("shared boards allow member edits and additions independently of boards wit
   const edit = { type: "editBoardItem" as const, boardId, rowId: "first", columnId: "region", value: "广州" };
   const edited = apply(state, "e4", edit);
   const next = apply(edited, "e2", { type: "addBoardItem", boardId, groupId: "batch", name: "深圳" });
-  const board = scopedWorkspace(next, "e4").boards.standalone![0];
+  const board = scopedWorkspace(next, "e4").boards.standalone!.find(item => item.id === boardId)!;
   assert.equal(board.id, boardId);
   assert.equal(board.rows[0].cells.region, "广州");
   assert.equal(next.boards.standalone![0].rows[0].cells.region, "北京");
@@ -149,7 +154,7 @@ test("schema rejects unsafe keys, bad encodings, spoofed identity, duplicates an
   ]) assert.equal(commandSchema.safeParse({ ...command, ...patch }).success, false);
 });
 
-test("demo role switches and reloads keep private boards saved and scoped", async () => {
+test("demo role switches and reloads show all workspace boards", async () => {
   const seed = createSeed();
   let saved: string | null = null;
   const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; } };
@@ -158,9 +163,9 @@ test("demo role switches and reloads keep private boards saved and scoped", asyn
   const command = batch();
   await api.execute(command);
   api.setActor("e2");
-  assert.equal((await api.getWorkspace()).boards.standalone, undefined);
+  assert.equal((await api.getWorkspace()).boards.standalone?.[0].id, command.id);
   const visible = await api.execute(batch(true));
-  assert.equal(visible.boards.standalone?.length, 1);
+  assert.equal(visible.boards.standalone?.length, 2);
   const reopened = new MockCastleApi(seed, storage);
   reopened.setActor("e3");
   const next = await reopened.getWorkspace();

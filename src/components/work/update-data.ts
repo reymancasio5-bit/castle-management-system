@@ -2,7 +2,6 @@ import type { Activity, Attachment, BoardName, Comment, Employee, Task, Workspac
 import { standaloneUpdateId } from "@/lib/domain";
 import { hasPage, pageRole } from "@/lib/page-access";
 import { standaloneTaskAccess } from "@/lib/task-access";
-import { canReadBoard } from "@/lib/work-access";
 import { readAttachments } from "@/lib/workspace-lists";
 import { accessibleProjects, memberTasks } from "./work-logic";
 
@@ -71,12 +70,12 @@ function updateFiles(updates: Update[]): FeedFile[] {
 
 export function standaloneFeed(workspace: Workspace, viewer: Employee, boardId: string, rowId: string): Feed | undefined {
   const source = workspace.boards.standalone?.find(item => item.id === boardId);
-  if (!source || !canReadBoard(viewer,source)) return;
+  if (!source || !hasPage(viewer,"board")) return;
   const row = source.rows.find(item => item.id === rowId && !item.archived);
   if (!row) return;
   const eligible = workspace.boardMentionIds && new Set(workspace.boardMentionIds);
   const members = workspace.employees.filter(person =>
-    (!eligible || eligible.has(person.id)) && canReadBoard(person,source));
+    (!eligible || eligible.has(person.id)) && hasPage(person,"board"));
   const owner = members.find(person => person.id === source.ownerId);
   // Resolve the append-only source indexes before sorting posts or grouping replies.
   const entries = row.updates ?? [];

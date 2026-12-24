@@ -17,7 +17,7 @@ function controls(page:Page) {
   return {button,dialog,item,submit,action};
 }
 
-async function importBoard(page:Page, shared=false) {
+async function importBoard(page:Page) {
   const {button,dialog,submit} = controls(page);
   await page.goto("/#castle/board");
   await button("Import").click();
@@ -29,7 +29,6 @@ async function importBoard(page:Page, shared=false) {
   await dialog.getByLabel("Map Sales").selectOption("new:person-name");
   await dialog.getByLabel("Map City").selectOption("new:text");
   await dialog.getByLabel("Map Launch").selectOption("new:date");
-  if (shared) await dialog.getByLabel("Share With Workspace").check();
   await submit("Import Board");
   await expect(button("Orchid")).toBeVisible();
 }
@@ -59,8 +58,7 @@ test("CSV rows become editable items with shared updates, subitems and archive r
   const drawer=page.getByRole("dialog",{name:"兰花",exact:true});
   const draft=drawer.getByRole("textbox",{name:"Write an update"});
   await draft.fill("@Rey");
-  // The private board's mention picker must not offer a manager without access.
-  await expect(drawer.getByText("No Matching Team Members")).toBeVisible();
+  await expect(drawer.getByRole("option",{name:"Reyman Casio"})).toBeVisible();
   await draft.fill("Ready for inspection");
   await drawer.getByRole("button",{name:"Update",exact:true}).click();
   const card=drawer.getByRole("article").filter({hasText:"Ready for inspection"});
@@ -94,7 +92,7 @@ test("the same Board updates drawer works in the table, Kanban and shared links"
   // Exercise the manual fallback without reading or writing the system clipboard.
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}));
   const {button}=controls(page);
-  await importBoard(page,true);
+  await importBoard(page);
   await button("Updates for Orchid").click();
   const drawer=page.getByRole("dialog",{name:"Orchid",exact:true});
   await expect(drawer.getByText("No Updates Yet")).toBeVisible();
@@ -315,7 +313,7 @@ test("selection actions and table drag reorder persisted board items",async({pag
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("blank boards and private copies survive reload, sharing is explicit and deletion requires a matching name",async({page})=>{
+test("blank boards and copies show workspace access and deletion requires a matching name",async({page})=>{
   const {dialog,button,submit}=controls(page);
   await page.goto("/#castle/board");
   await button("New Board").click();
@@ -324,11 +322,12 @@ test("blank boards and private copies survive reload, sharing is explicit and de
   await button("New Item").click();
   await dialog.getByLabel("Item Name").fill("First Item");
   await submit("Add Item");
+  await expect(button("Refresh Board")).toHaveCount(0);
   await button("Board Options").click();
-  await button("Share With Workspace").click();
-  await submit("Share With Workspace");
-  await button("Board Options").click();
+  await expect(button("Share With Workspace")).toHaveCount(0);
+  await expect(button("Make Private")).toHaveCount(0);
   await button("Duplicate Board").click();
+  await expect(dialog.getByText("Workspace members with Board access can view and edit items on this board.")).toBeVisible();
   await dialog.getByLabel("Board Name").fill("Test Copy");
   await submit("Duplicate Board");
   await page.reload();

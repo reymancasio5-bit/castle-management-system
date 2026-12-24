@@ -85,7 +85,6 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel("Map Hours").selectOption("new:text");
   await expect(dialog.getByRole("table").getByText("Invoice, round 2")).toBeVisible();
-  await dialog.getByLabel("Share With Workspace").check();
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   await page.reload();

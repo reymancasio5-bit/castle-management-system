@@ -9,11 +9,12 @@ import {
 } from "./listing-files";
 import {
   changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema,
-  filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, pageSize, stages, teamMemberSchema,
+  filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, stages, teamMemberSchema,
   type Listing, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
 import { canAccessOnboarding } from "./teams";
 import { localDay } from "./local-day";
+import { businessDate, defaultPlan } from "./onboarding-plan";
 
 type Storage = { listings: Listing[]; history: Record<string, ListingEvent[]>; files: Record<string, ListingFile[]> };
 export const storageKey = "castle.demo-listings.v1";
@@ -31,25 +32,27 @@ function sample(people: TeamMember[]): Storage {
   const listings = [
     ["Willow House", "18 Willow Lane, Toronto", "Maya Chen", 1, 1, "Request updated exterior photos"],
     ["Lakeside Loft", "45 Pier Street, Hamilton", "Daniel Park", 0, 2, "Schedule the owner introduction"],
-    ["Cedar Ridge Cabin", "62 Birch Road, Muskoka", "Sam Brooks", 2, 0, "Confirm weekend rates"],
-    ["The Harbour Suite", "17 Bay Walk, Toronto", "Ava Martin", 3, 1, "Verify the booking calendar"],
-    ["Parkside Terrace", "82 Garden Way, Ottawa", "Lee Gray", 4, 2, ""],
-    ["Maple Mews", "8 Maple Crescent, Ottawa", "Grace Lewis", 2, 1, "Finish the photo gallery"],
+    ["Cedar Ridge Cabin", "62 Birch Road, Muskoka", "Sam Brooks", 3, 0, "Confirm weekend rates"],
+    ["The Harbour Suite", "17 Bay Walk, Toronto", "Ava Martin", 4, 1, "Verify the booking calendar"],
+    ["Parkside Terrace", "82 Garden Way, Ottawa", "Lee Gray", 6, 2, ""],
+    ["Maple Mews", "8 Maple Crescent, Ottawa", "Grace Lewis", 3, 1, "Finish the photo gallery"],
     ["Queen West Studio", "29 Oak Avenue, Toronto", "Tom Bell", 0, 0, "Arrange a property visit"],
   ] as const;
   return { history, files: {}, listings: listings.map(([name, address, contactName, stage, member, nextStep], index) => {
     const id = "sample-" + index;
     const person = people[member % people.length];
-    const createdAt = when(-index - 5);
+    const createdAt = when(-[4,0,15,16,24,14,1][index]);
+    const plan = defaultPlan(createdAt.slice(0, 10));
+    if (stage > 0) plan.licence = "Not required";
     history[id] = [{ id: "sample-event-" + index, actorId: person.id, actorName: person.name,
       kind: "Activity", text: "Created sample listing", createdAt }];
     return {
       ...emptyListing(person.id), id, name, address, contactName, nextStep, stage: stages[stage],
       contactEmail: contactName.toLowerCase().replace(" ", ".") + "@example.com", bedrooms: 2, guests: 4, bathrooms: 1,
       propertyType: index === 0 ? "House" : index === 2 ? "Cabin" : "Apartment",
-      checklist: checklist.slice(0, [0, 2, 4, 6, 7][stage]).map(item => item.id),
-      targetDate: day(stage === 4 ? -2 : 14 - stage * 3 + index),
-      followUp: stage === 4 ? "" : day([0,2,-1,1,0,3,4][index]),
+      plan, checklist: checklist.filter(step => step.id !== "licence" && step.phase < stage).map(item => item.id),
+      targetDate: businessDate(plan.start, 13),
+      followUp: stage === 6 ? "" : day([0,2,-1,1,0,3,4][index]),
       blocker: index === 2 ? "Waiting on owner approval for peak season rates" : "",
       channels: index % 2 ? ["Airbnb"] : ["Airbnb","Vrbo"], version: 1, archived: false, createdAt, updatedAt: when(-index),
     };
@@ -86,10 +89,10 @@ export function demoResults(listings: Listing[], people: TeamMember[], query: Li
     byStage[item.stage] = (byStage[item.stage] ?? 0) + 1;
     return true;
   });
-  const dateKey = query.sort === "launch" ? "targetDate" : "followUp";
+  const sortDate = (item: Listing) => (query.sort === "launch" ? item.targetDate : nextFollowUp(item)) || "9999";
   visible.sort((a,b) => (query.sort === "recent" ? b.updatedAt.localeCompare(a.updatedAt)
     : query.sort === "name" ? a.name.localeCompare(b.name)
-    : (a[dateKey] || "9999").localeCompare(b[dateKey] || "9999")) || a.id.localeCompare(b.id));
+    : sortDate(a).localeCompare(sortDate(b))) || a.id.localeCompare(b.id));
   const offset = (query.page - 1) * pageSize;
   return { counts, byStage, people, listings: query.view === "pipeline"
     ? stages.flatMap(stage => visible.filter(item => item.stage === stage).slice(0, laneSize))
@@ -100,6 +103,10 @@ function addressKey(address: string) { return address.trim().toLowerCase().repla
 
 function eligiblePeople(workspace: Workspace) {
   return workspace.employees.filter(canAccessOnboarding).map(p => teamMemberSchema.parse(p));
+}
+
+export function demoAlertListings(workspace: Workspace) {
+  return read(eligiblePeople(workspace)).listings.filter(item => !item.id.startsWith("sample-") || item.version > 1);
 }
 
 function openFor(listing: Listing, employeeId: string) {

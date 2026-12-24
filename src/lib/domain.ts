@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { columnTypes } from "./column-kinds";
-import { canonicalTeam } from "./teams";
+import { canonicalTeam, UNASSIGNED_TEAM } from "./teams";
 import { pageIds } from "./page-access";
 
 export const roles = ["Administrator", "Manager", "Employee"] as const;
@@ -95,16 +95,16 @@ export const taskSchema = taskInputSchema.extend({
 });
 const webLink = z.url({ protocol: /^https?$/, error: "Enter an HTTP or HTTPS link." });
 export const mistakeInputSchema = z.object({
-  projectId: id, memberId: id, dateFound: date,
-  detail: z.string().trim().min(1, "Describe the root cause.").max(8000),
+  memberId: id, dateFound: date,
+  detail: z.string().trim().min(1, "Describe what happened.").max(8000),
   severity: z.enum(priorities), status: z.enum(["Open", "Resolved"]), repeat: z.boolean(),
   link: webLink.optional(), evidenceLink: webLink.optional(),
 });
-const mistakeSchema = mistakeInputSchema.extend({ id, createdAt: timestamp, updatedAt: timestamp });
-const notificationSchema = z.object({
+const mistakeSchema = mistakeInputSchema.extend({ id, team: memberTeam.optional(), createdAt: timestamp, updatedAt: timestamp });
+export const notificationSchema = z.object({
   id, recipientId: id, kind: z.enum(["Assignment", "Mention", "Reminder", "Review request"]),
   title, body, read: z.boolean(), createdAt: timestamp, taskId: id.optional(), projectId: id.optional(),
-  boardId: z.uuid().optional(), rowId: id.optional(), updateId: id.optional(),
+  boardId: z.uuid().optional(), rowId: id.optional(), updateId: id.optional(), listingId: id.optional(),
 });
 const threadSchema = z.object({
   id, projectId: id, title, authorId: id, body, createdAt: timestamp,
@@ -172,8 +172,11 @@ const standaloneRow = importedRow.extend({
     attachments: z.array(attachmentSchema).max(20).optional(), ...updateFeedback,
   })).max(1000).refine(validReplies, replyError).optional(),
 });
+// Older clients and snapshots still supply a visibility flag. Board page
+// access now determines who can use every board in this workspace.
+const boardSharing = z.boolean().default(true).transform((): boolean => true);
 const standaloneData = z.strictObject({
-  id: z.uuid(), name: title, shared: z.boolean(), columns: columns.max(512),
+  id: z.uuid(), name: title, shared: boardSharing, columns: columns.max(512),
   groups: groups.max(5000).refine(items => items.every(g => /^#[\da-f]{6}$/i.test(g.color)), "Use a hex group color."),
   rows: z.array(importedRow).min(1).max(5000).refine(uniqueIds, "Duplicate row ID"),
 });
@@ -224,7 +227,14 @@ export const workspaceSchema = z.object({
   viewerId: id, employees: z.array(employeeSchema), projects: z.array(projectSchema),
   tasks: z.array(taskSchema), notifications: z.array(notificationSchema),
   threads: z.array(threadSchema), activity: z.array(activitySchema), settings: settingsSchema,
-}).refine((state) => state.employees.some((e) => e.id === state.viewerId), "Workspace viewer is missing");
+}).refine((state) => state.employees.some((e) => e.id === state.viewerId), "Workspace viewer is missing")
+  .transform(state => {
+    // Older snapshots recorded a project instead of the member's team.
+    const mistakes = state.mistakes.map(item => ({
+      ...item, team: item.team ?? canonicalTeam(state.employees.find(p => p.id === item.memberId)?.team ?? UNASSIGNED_TEAM),
+    }));
+    return { ...state, mistakes };
+  });
 
 export type Employee = z.infer<typeof employeeSchema>;
 /** Match a complete @name in a message without treating an email address as a mention. */
@@ -248,7 +258,7 @@ export type Subtask = z.infer<typeof subtaskSchema>;
 export type TaskInput = z.infer<typeof taskInputSchema>;
 export type Task = z.infer<typeof taskSchema>;
 export type MistakeInput = z.infer<typeof mistakeInputSchema>;
-export type Mistake = z.infer<typeof mistakeSchema>;
+export type Mistake = Workspace["mistakes"][number];
 export type Notification = z.infer<typeof notificationSchema>;
 export type DiscussionThread = z.infer<typeof threadSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
@@ -308,7 +318,6 @@ const boardAction = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("restoreItems"), rowIds: changeRows }),
   z.strictObject({ kind: z.literal("setCells"), rowIds: changeRows, columnId: boardKey, value: cellValue }),
   z.strictObject({ kind: z.literal("postUpdate"), rowId: boardKey, ...importedUpdate.shape }),
-  z.strictObject({ kind: z.literal("setSharing"), shared: z.boolean() }),
   z.strictObject({ kind: z.literal("duplicateBoard"), id: z.uuid(), name: title }),
   z.strictObject({ kind: z.literal("deleteBoard") }),
 ]);
@@ -316,7 +325,7 @@ export type BoardAction = z.infer<typeof boardAction>;
 
 export const commandSchema = z.discriminatedUnion("type", [
   importBoard,
-  z.strictObject({ type: z.literal("createBoard"), id: z.uuid(), name: title, shared: z.boolean() }).superRefine(checkBoardText),
+  z.strictObject({ type: z.literal("createBoard"), id: z.uuid(), name: title, shared: boardSharing }).superRefine(checkBoardText),
   z.strictObject({
     type: z.literal("changeBoard"), boardId: z.uuid(), action: boardAction,
     revision: z.number().int().nonnegative().optional(),

@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { checklist, milestones, phases } from "../src/lib/onboarding-plan";
 
 const route = "/#castle/onboarding";
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
-const firstStep = "Confirm owner agreement and contact details";
+const intake = checklist.filter(step => step.phase === 0);
+const firstStep = intake[0].label;
 
 test("intake validates required fields and duplicate addresses without losing a draft", async ({ page }) => {
   await page.goto(route);
@@ -24,6 +26,10 @@ test("intake validates required fields and duplicate addresses without losing a 
   await button(dialog(page, "Discard changes?"), "Keep Editing").click();
   await expect(name).toHaveValue("Linden House");
   await address.fill("39 Linden Lane, Toronto");
+  await form.getByLabel("Sales form completed").fill("2030-04-01");
+  await expect(form.getByLabel("Preparation deadline")).toHaveValue("2030-04-10");
+  await expect(form.getByLabel("Target Launch")).toHaveValue("2030-04-18");
+  await form.getByLabel("Designated reviewer").selectOption({ label: "Echo" });
   await create.click();
   const detail = dialog(page, "Linden House");
   await expect(detail).toContainText("39 Linden Lane, Toronto");
@@ -31,10 +37,15 @@ test("intake validates required fields and duplicate addresses without losing a 
   await button(detail, "Close dialog").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
-  await expect(button(page, "Open Linden House")).toBeVisible();
+  await button(page, "Open Linden House").click();
+  await button(detail, "Edit listing").click();
+  const edit = dialog(page, "Edit Listing");
+  await expect(edit.getByLabel("Sales form completed")).toHaveValue("2030-04-01");
+  await expect(edit.getByLabel("Designated reviewer").locator("option:checked")).toHaveText("Echo");
 });
 
 test("the pipeline, checklist, owner contact and activity history reflect saved changes", async ({ page }, info) => {
+  test.setTimeout(90_000);
   await page.goto(route);
   await button(page, "Pipeline").click();
   const pipeline = page.getByRole("region", { name: "Listing pipeline" });
@@ -44,12 +55,32 @@ test("the pipeline, checklist, owner contact and activity history reflect saved 
   await stage.selectOption("Live");
   await expect(detail.getByRole("alert")).toContainText("Complete the launch checklist");
   await expect(stage).toHaveValue("Intake");
-  await stage.selectOption("Collecting details");
-  await expect(stage).toHaveValue("Collecting details");
+  for (const phase of phases) {
+    await expect(detail.getByRole("button", { name: new RegExp(phase + "\\s*Day") })).toBeVisible();
+  }
+  const advance = button(detail, "Continue to Listing Preparation");
+  await advance.click();
+  await expect(detail.getByRole("alert")).toContainText("Finish Intake first");
+  await expect(stage).toHaveValue("Intake");
   const check = detail.getByRole("checkbox", { name: firstStep });
-  await check.click();
-  await expect(check).toBeChecked();
-  await expect(detail.getByRole("progressbar")).toHaveAttribute("value", "1");
+  for (const [index, step] of intake.entries()) {
+    const task = detail.getByRole("checkbox", { name: step.label, exact: true });
+    await task.click();
+    await expect(task).toBeChecked();
+    await expect(detail.getByRole("progressbar")).toHaveAttribute("value", String(index + 1));
+  }
+  await advance.click();
+  await expect(detail.getByRole("alert")).toContainText("Confirm whether an STR licence is required");
+  await detail.getByRole("combobox", { name: "STR licence", exact: true }).selectOption("Not required");
+  await advance.click();
+  await expect(stage).toHaveValue("Listing Preparation");
+  await expect(detail.getByRole("checkbox", { name: /Submit the STR licence application/ })).toHaveCount(0);
+  for (const milestone of milestones) {
+    await expect(detail.getByRole("checkbox", { name: new RegExp("Day " + milestone.day + " ") })).toBeVisible();
+  }
+  const checkpoint = detail.getByRole("checkbox", { name: /Day 1 / });
+  await checkpoint.click();
+  await expect(checkpoint).toBeChecked();
   await button(detail, "Edit listing").click();
   const edit = dialog(page, "Edit Listing");
   await edit.getByLabel("Contact Name", { exact: true }).fill("Jordan Reed");
@@ -86,12 +117,119 @@ test("the pipeline, checklist, owner contact and activity history reflect saved 
   await page.getByLabel("Search listings", { exact: true }).fill("jordan@example.com");
   await expect(button(page, "Open Willow House")).toHaveCount(0);
   await button(page, "Open Lakeside Loft").click();
-  await expect(stage).toHaveValue("Collecting details");
+  await expect(stage).toHaveValue("Listing Preparation");
+  await expect(checkpoint).toBeChecked();
+  await detail.getByRole("button", { name: /Intake\s*Day 1/ }).click();
   await expect(check).toBeChecked();
   await expect(detail).toContainText("Review the gallery with the owner");
   await button(detail, "Activity").click();
   await expect(entries.first()).toContainText("Owner confirmed access");
   await expect(entries.nth(1)).toContainText("Photographer booked for Friday");
+});
+
+test("waiting tasks retain their owner, required follow-up dates and progress notes", async ({ page }) => {
+  await page.goto(route);
+  await button(page, "Open Lakeside Loft").click();
+  const detail = dialog(page, "Lakeside Loft");
+  const progress = button(detail, "Progress for " + firstStep);
+  await progress.click();
+  const edit = dialog(page, "Task progress");
+  const owner = edit.getByLabel("Responsible person");
+  const original = await owner.inputValue();
+  await edit.getByLabel("Progress status").selectOption("Waiting for Owner");
+  await expect(owner).toBeDisabled();
+  await edit.getByLabel("Reason for waiting").fill("Awaiting a signed agreement");
+  await edit.getByLabel("Expected completion").fill("2030-04-05");
+  await button(edit, "Apply progress").click();
+  await expect(edit.getByLabel("Next follow-up")).toBeFocused();
+  await edit.getByLabel("Next follow-up").fill("2030-04-03");
+  await edit.getByLabel("Follow-up note").fill("Called about the agreement");
+  await button(edit, "Apply progress").click();
+  await expect(progress).toHaveText("Waiting for Owner");
+  await expect(detail).toContainText("Awaiting a signed agreement");
+  await expect(detail).toContainText("Called about the agreement");
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await progress.click();
+  await expect(owner).toHaveValue(original);
+  await expect(edit.getByLabel("Expected completion")).toHaveValue("2030-04-05");
+  await expect(edit.getByLabel("Next follow-up")).toHaveValue("2030-04-03");
+  await edit.getByLabel("Progress status").selectOption("Completed");
+  await expect(edit.getByLabel("Next follow-up")).toHaveCount(0);
+  await button(edit, "Apply progress").click();
+  await expect(detail.getByRole("checkbox", { name: firstStep })).toBeChecked();
+  await expect(progress).toHaveText("Completed");
+  await button(detail, "Activity").click();
+  await expect(detail).toContainText("Waiting for Owner");
+  await expect(detail).toContainText("Completed " + firstStep);
+});
+
+test("a critical issue escalates immediately and can be closed only after resolution", async ({ page }) => {
+  await page.goto(route);
+  await button(page, "Open Lakeside Loft").click();
+  const detail = dialog(page, "Lakeside Loft");
+  await button(detail, "Report issue").click();
+  const report = dialog(page, "Report issue");
+  await report.getByLabel("Severity").selectOption("Critical");
+  await expect(report.getByRole("option", { name: "Closed" })).toHaveCount(0);
+  await report.getByLabel("Cause and current progress").fill("Missing safety inspection");
+  await report.getByLabel("Actions taken").fill("Contacted the inspector");
+  await report.getByLabel("Proposed solution and next steps").fill("Arrange a return visit");
+  await report.getByLabel("Responsible person").selectOption({ label: "Echo" });
+  await report.getByLabel("Estimated resolution").fill("2030-04-05");
+  await report.getByLabel(/Other department assistance/).selectOption("Yes");
+  await report.getByRole("checkbox", { name: /Significant issue/ }).check();
+  await button(report, "Save report").click();
+  await expect(detail.getByLabel(/Escalation risk.*Critical issue/)).toBeVisible();
+  const issue = detail.getByRole("button", { name: /Missing safety inspection/ });
+  await expect(issue).toContainText("Open");
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await issue.click();
+  const edit = dialog(page, "Update issue");
+  await expect(edit.getByLabel("Responsible person").locator("option:checked")).toHaveText("Echo");
+  await expect(edit.getByLabel(/Other department assistance/)).toHaveValue("Yes");
+  await expect(edit.getByRole("checkbox", { name: /Significant issue/ })).toBeChecked();
+  await expect(edit.getByRole("option", { name: "Closed" })).toHaveCount(0);
+  await edit.getByLabel("Report status").selectOption("Resolved");
+  await button(edit, "Save report").click();
+  await expect(issue).toContainText("Resolved");
+  await expect(detail.getByLabel(/Escalation risk.*Critical issue/)).toHaveCount(0);
+  await issue.click();
+  await edit.getByLabel("Report status").selectOption("Closed");
+  await button(edit, "Save report").click();
+  await expect(issue).toContainText("Closed");
+  await expect(detail.getByRole("heading", { name: /Issue reports.*0 active/ })).toBeVisible();
+  await button(detail, "Activity").click();
+  await expect(detail).toContainText(/Critical issue.*Closed.*Missing safety inspection/);
+});
+
+test("reviewer approval opens same-day handover and completing it closes the listing", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(route);
+  await button(page, "Open The Harbour Suite").click();
+  const detail = dialog(page, "The Harbour Suite");
+  const stage = detail.getByLabel("Stage", { exact: true });
+  await expect(stage).toHaveValue("Listing Verification");
+  await button(detail, "Edit listing").click();
+  const edit = dialog(page, "Edit Listing");
+  await edit.getByLabel("Designated reviewer").selectOption({ label: "Arfey Li" });
+  await button(edit, "Save Changes").click();
+  for (const step of checklist.filter(s => s.phase === 4 || s.phase === 5)) {
+    await expect(stage).toHaveValue(phases[step.phase]);
+    const task = detail.getByRole("checkbox", { name: step.label, exact: true });
+    // Approval immediately replaces the verification checklist with handover.
+    await task.click();
+    if (step.id === "approval") await expect(stage).toHaveValue("Go-Live & Handover");
+    else await expect(task).toBeChecked();
+    await expect(detail).toHaveAttribute("aria-busy", "false");
+  }
+  await button(detail, "Complete handover").click();
+  await expect(stage).toHaveValue("Live");
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await expect(stage).toHaveValue("Live");
+  await expect(detail.getByRole("checkbox", { name: /Confirm the listing is published/ })).toBeDisabled();
 });
 
 test("archive is reversible, read-only and preserves listing history", async ({ page }) => {
@@ -109,7 +247,8 @@ test("archive is reversible, read-only and preserves listing history", async ({ 
   await open.click();
   await expect(button(detail, "Edit listing")).toHaveCount(0);
   await expect(detail.getByLabel("Stage", { exact: true })).toBeDisabled();
-  await expect(detail.getByRole("checkbox", { name: firstStep })).toBeDisabled();
+  await expect(detail.getByRole("checkbox", { name: "Conduct the onboarding meeting" })).toBeDisabled();
+  await expect(button(detail, "Report issue")).toBeDisabled();
   await button(detail, "Restore Listing").click();
   await button(dialog(page, "Restore listing?"), "Confirm Restore").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

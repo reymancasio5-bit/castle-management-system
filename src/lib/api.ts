@@ -4,6 +4,7 @@ import {
 } from "./domain";
 import { MockCastleApi } from "./mock-api";
 import type { ListingRequest } from "./onboarding";
+import type { AlertAction } from "./listing-alert-reads";
 
 type AuthRequest =
   | { type: "setup"; name: string; code: string; email: string; password: string }
@@ -11,9 +12,9 @@ type AuthRequest =
   | { type: "join"; token: string; email: string; password: string }
   | { type: "logout" };
 
-type RequestBody = Command | AuthRequest | ListingRequest | AccessQuery | { type: "invitationLink"; invitationId: string };
+type RequestBody = Command | AuthRequest | ListingRequest | AccessQuery | AlertAction | { type: "invitationLink"; invitationId: string };
 
-export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/access", body?: RequestBody) {
+export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access", body?: RequestBody) {
   let response: Response;
   try {
     response = await fetch(path, {

@@ -1,10 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowUpFromLine, BookOpenText, ChevronRight, CloudUpload, Download, FileText, FolderOpen,
+  ArrowUpFromLine, BookOpenText, ChevronDown, ChevronRight, CloudUpload, Download, FileText, FolderOpen,
   LoaderCircle, Maximize2, Minimize2, Search, Trash2, X,
 } from "lucide-react";
 import { fullPage } from "@/lib/page-access";
@@ -22,9 +22,37 @@ function size(bytes: number) {
 
 function Preview({ item, demo, onDelete }: { item: SopDocument; demo: boolean; onDelete?: () => void }) {
   const [expanded, expand] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const file = useQuery({
     queryKey:["sop-pdf",demo,item.id], queryFn:() => readDocument(item.id, demo), retry:false, gcTime:0,
   });
+  useEffect(() => {
+    const element = panel.current!;
+    const sync = () => expand(document.fullscreenElement === element);
+    element.addEventListener("fullscreenchange", sync);
+    return () => element.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const button = toggle.current!;
+    panel.current?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+    return () => button.focus({ preventScroll: true });
+  }, [expanded]);
+
+  function toggleScreen() {
+    const element = panel.current!;
+    if (expanded) {
+      if (document.fullscreenElement === element) void document.exitFullscreen();
+      else expand(false);
+    } else {
+      // Keep the viewport-sized reader when the browser disallows native fullscreen.
+      expand(true);
+      if (document.fullscreenEnabled) void element.requestFullscreen().catch(() => {});
+    }
+  }
+
   function download() {
     if (!file.data) return;
     const link = document.createElement("a");
@@ -33,20 +61,31 @@ function Preview({ item, demo, onDelete }: { item: SopDocument; demo: boolean; o
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
-  return <article className={styles.preview} data-expanded={expanded}
-    onKeyDown={event => { if (event.key === "Escape") expand(false); }}>
+  return <article ref={panel} className={styles.preview} data-expanded={expanded} aria-label={item.title}
+    onKeyDown={event => {
+      if (!expanded) return;
+      if (event.key === "Escape") toggleScreen();
+      if (event.key === "Tab") {
+        const controls = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, [tabindex='0']");
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+    }}>
     <header className={styles.readerTitle}>
-      <div>
-        <h2 title={item.title}>{item.title}</h2>
-        <p>{item.uploadedBy} · {date.format(new Date(item.createdAt))} · {size(item.size)}</p>
-      </div>
-      <button aria-label="Download PDF" title="Download PDF" disabled={!file.data} onClick={download}><Download/></button>
-      <button aria-label={expanded ? "Show Library" : "Expand Reader"} title={expanded ? "Show Library" : "Expand Reader"}
-        onClick={() => expand(!expanded)}>{expanded ? <Minimize2/> : <Maximize2/>}</button>
-      {onDelete && <button aria-label="Delete SOP" title="Delete SOP" className={styles.delete} onClick={onDelete}><Trash2/></button>}
+      <h2 title={item.title}>{item.title}</h2>
+      <p>{item.uploadedBy} · {date.format(new Date(item.createdAt))} · {size(item.size)}</p>
     </header>
+    <div className={styles.actions}>
+      {!expanded && <button aria-label="Download PDF" title="Download PDF" disabled={!file.data} onClick={download}><Download/></button>}
+      {!expanded && onDelete && <button aria-label="Delete SOP" title="Delete SOP" className={styles.delete} onClick={onDelete}><Trash2/></button>}
+      <button ref={toggle} aria-label={expanded ? "Exit Full Screen" : "Expand Reader"} title={expanded ? "Exit Full Screen (Esc)" : "Full Screen"}
+        disabled={!file.data} onClick={toggleScreen}>{expanded ? <Minimize2/> : <Maximize2/>}</button>
+    </div>
     {file.isError ? <p role="alert" className={styles.message}>{file.error.message} <button onClick={() => void file.refetch()}>Retry</button></p> :
-      file.data ? <Reader pdf={file.data}/> : <p className={styles.message} role="status">Opening document…</p>}
+      file.data ? <Reader pdf={file.data} expanded={expanded}/> : <p className={styles.message} role="status">Opening document…</p>}
   </article>;
 }
 
@@ -111,6 +150,7 @@ export default function SopScreen({section}:{section?: string}) {
   const { mode, employee, notify } = useCastle();
   const demo = mode === "demo";
   const [search, setSearch] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<SopDocument>();
   const client = useQueryClient();
@@ -118,7 +158,10 @@ export default function SopScreen({section}:{section?: string}) {
   const library = useQuery({
     queryKey, queryFn:() => listDocuments(demo, fullPage(employee, "sop")), retry:false, gcTime:0,
   });
-  const open = (id?: string) => window.location.assign(id ? "#castle/sop/" + id : "#castle/sop");
+  function open(id?: string) {
+    setLibraryOpen(false);
+    window.location.assign(id ? "#castle/sop/" + id : "#castle/sop");
+  }
   const refresh = () => client.invalidateQueries({queryKey});
   const removal = useMutation({
     mutationFn: (id:string) => deleteDocument(id,demo),
@@ -134,13 +177,14 @@ export default function SopScreen({section}:{section?: string}) {
   const needle = search.trim().toLocaleLowerCase();
   const visible = documents.filter(item => [item.title,item.filename,item.uploadedBy].some(field => field.toLocaleLowerCase().includes(needle)));
   const selected = visible.find(item => item.id === section) ?? visible[0];
-  return <section className={styles.screen}>
-    <header className={styles.heading}>
+  const uploadButton = canManage && <button className={styles.primary} onClick={() => setUploading(true)}><ArrowUpFromLine/>Upload SOP</button>;
+  return <section className={styles.screen} data-ready={!!documents.length}>
+    {!documents.length && <header className={styles.heading}>
       <div><h1>Standard Operating Procedures</h1>
         <p>{demo ? "Demo library · Files are saved in this browser." : "Company procedures and reference documents."}</p>
       </div>
-      {canManage && <button className={styles.primary} onClick={() => setUploading(true)}><ArrowUpFromLine/>Upload SOP</button>}
-    </header>
+      {uploadButton}
+    </header>}
     {library.isPending ? <p role="status" className={styles.message}>Loading procedures…</p> :
       library.isError ? <p role="alert" className={styles.message}>{library.error.message} <button onClick={() => void refresh()}>Retry</button></p> :
       !documents.length ? <div className={styles.welcome}>
@@ -151,8 +195,15 @@ export default function SopScreen({section}:{section?: string}) {
         {canManage && <button className={styles.primary} onClick={() => setUploading(true)}><CloudUpload/>Choose a Document</button>}
       </div> :
       <div className={styles.library}>
-        <aside className={styles.list}>
-          <h2><FolderOpen/>Library <span>{documents.length}</span></h2>
+        <aside className={styles.list} data-open={libraryOpen}>
+          <h1>Standard Operating Procedures</h1>
+          <div className={styles.libraryBar}>
+            <h2><FolderOpen/>Library <span>{documents.length}</span></h2>
+            <button className={styles.browse} aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
+              <FolderOpen/>Library ({documents.length})<ChevronDown/>
+            </button>
+            {uploadButton}
+          </div>
           <label className={styles.search}><Search/><input type="search" placeholder="Search procedures" aria-label="Search Procedures"
             value={search} onChange={event => setSearch(event.target.value)}/></label>
           <div className={styles.files}>

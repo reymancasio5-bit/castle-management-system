@@ -23,7 +23,7 @@ test("Monday preserves group and label colors, Chinese titles and linked updates
   const options = defaultOptions(sheet, "Board.xlsx");
   const {command} = planImport(sheet, options);
   assert.equal(command.name, "房源进度");
-  assert.equal(command.shared, false);
+  assert.equal(command.shared, true);
   assert.deepEqual(command.columns.map(c => c.name), ["Task","城市","签约","分组","Subitems","Item ID (auto generated)"]);
   assert.deepEqual(command.columns[0], {id: "name", name: "Task", width: 300, type: "text"});
   assert.equal(command.columns[1].width, 120);
@@ -70,7 +70,6 @@ test("Plaky keeps duplicate item titles, multiple date fields, tags, links, long
     ["0008","","同名","Listed","","16/04/2026","Listed","One","https://example.com/b",""],
   ], "Sample Board_Main table_01-02-2025_01-02-03-am.csv");
   assert.equal(options.name, "Sample Board");
-  options.shared = true;
   const {command, destinations, normalized} = run();
   assert.equal(command.shared, true);
   assert.equal(command.columns[0].name, "Title");

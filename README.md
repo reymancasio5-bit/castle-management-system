@@ -52,7 +52,7 @@ Select your initials in the top-right corner to open the profile menu. Choose **
 
 As an administrator, open **User Access → Active Users**. Choose **Manage → Change Role** to switch an active member between Employee and Manager.
 
-To add another administrator, choose **Manage → Make Administrator** for the intended member. Verify the name and email, check the confirmation box and select **Make Administrator**. Both accounts will have full workspace administration, including private boards. Private messages remain restricted to conversation participants. Existing administrators retain their access.
+To add another administrator, choose **Manage → Make Administrator** for the intended member. Verify the name and email, check the confirmation box and select **Make Administrator**. Both accounts will have full workspace administration, including management of every board. Private messages remain restricted to conversation participants. Existing administrators retain their access.
 
 To reverse a promotion, another administrator can choose **Manage → Remove Admin Access** and confirm. This restores the previous role and page settings, then signs the member out on all devices. The original administrator is protected, and nobody can remove their own administrator access.
 
@@ -60,7 +60,9 @@ Castle checks the new permissions on the next request and refreshes the member�
 
 Choose **Page Access** beside an active member to review workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save Changes** to apply the selection. Changes appear in **Access History**. Use the reset arrow beside a page or **Reset To Defaults** to return to role and team rules.
 
-Full access to **Tasks** or **Projects** covers that page across the workspace, including its conversations. Review this before granting access. The former Discussions setting has no effect. Use **Projects** to control access to project conversations. **Board** access respects each board’s sharing settings. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
+Full access to **Tasks** or **Projects** covers that page across the workspace, including its conversations. Review this before granting access. The former Discussions setting has no effect. Use **Projects** to control access to project conversations. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
+
+Anyone with **Board** access can see every [workspace board](#board) and work on its items. Granting full **Board** access also lets the member manage every board. Blocking **Board** hides the boards, their conversations, files and mention notifications, including on boards the member created.
 
 - **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose someone who has access to **Onboarding Team**.
 - **Deactivate** to end current sessions and block sign-in. You can transfer open work now or later. Under **Deactivated users**, choose **Reactivate** to let the member sign in again.
@@ -70,7 +72,7 @@ Check **Pending invitations** for outstanding links and **Access history** to se
 
 ## Standard Operating Procedures
 
-Open **SOP → Upload SOP** to publish a PDF or Word file (`.docx`, up to 10 MB). Review the title, then choose **Upload** or **Convert & Upload**. The server converts Word files locally and stores only the resulting PDF and document details. Complex layouts can reflow. Upload a PDF directly when exact page layout matters. Use the reader to search the library by title, turn pages, zoom, expand the reading area or download the PDF.
+Open **SOP → Upload SOP** to publish a PDF or Word file (`.docx`, up to 10 MB). Review the title, then choose **Upload** or **Convert & Upload**. The server converts Word files locally and stores only the resulting PDF and document details. Complex layouts can reflow. Upload a PDF directly when exact page layout matters. The reader fits the whole page and scrolls continuously. Choose **Fit Width** for larger text. **Expand Reader** opens the document in full screen, or fills the browser when native full screen is unavailable. Use the arrow keys or page controls to navigate. Press Escape to return to the same page in the library.
 
 Active members can read and download procedures by default. Administrators can publish and delete them. In **User Access → Manage → Page Access**, check **SOP** to delegate those actions, clear it to block the page or reset it to restore view-only access.
 
@@ -116,11 +118,13 @@ After a production build, run `npm.cmd run test:postgres -- --messenger` to test
 
 Administrators can always see the entire pipeline. To grant access without moving someone to another team, open **User access → Active users → Page access** for the member and check **Onboarding Team**. Team members inherit access unless an administrator explicitly blocks it. Everyone with access shares all onboarding records, including contact details and history.
 
-1. Open **Onboarding Team → New listing**. Enter a name and full address. Include the unit number for properties in the same building. Castle checks for duplicate active addresses.
-2. Add the primary contact, property details, channels, assignee, next step, follow-up date and target launch as you learn them. Log calls, emails, meetings and notes on the record. Logging an interaction only updates the history.
-3. Use **Follow-ups due** for work due today or earlier in your local calendar. Use **Blocked** to review outstanding issues. Search by property or contact and filter by assignee or stage.
-4. Drag cards in **Pipeline** or change the stage inside a listing. The stages are **Intake → Collecting details → Listing setup → Review → Live**. Before marking a listing **Live**, assign a teammate, clear any blocker and complete all seven launch checks. Castle tracks the launch internally. Publishing to booking channels is a separate step.
-5. Archive a listing to keep its contact and activity history available under **Archived**. Restore it there to resume editing.
+1. Open **Onboarding Team → New Listing** when Sales completes its Zoho or Airtable form. Enter the property name and full address, including the unit number. Confirm the completion date and specialist. The specialist coordinates the handover, owner communications and follow-ups. The form date is entered manually.
+2. Follow **Intake → Listing Preparation → Readiness Review → Listing Creation → Listing Verification → Go-Live & Handover**. **Live** indicates a finished handover. The standard schedule counts 14 weekdays in Toronto time, including the first business day. It does not skip public holidays. Expand any stage to prepare tasks early. Finish applicable checks before moving forward by button, stage selector or drag and drop.
+3. Record whether an STR licence is needed. The application deadline and government approval are tracked separately. The specialist receives preparation reminders on days 1, 2, 3, 5 and 7. Report outstanding work or request an extension in **Edit Listing**. Arfey, or the first administrator when no administrator named Arfey is available, manages the preparation deadline and post-launch approvals.
+4. Select a task’s status to record progress. Each waiting status keeps the original owner and requires a reason, expected date and follow-up date. Document approval for holds. Log calls, notes, emails and meetings in **Activity**. The notification bell shows upcoming deadlines and inactivity in yellow. Overdue tasks and missed follow-ups notify the responsible person and the lead. Significant issues and tasks more than two business days overdue escalate to the lead.
+5. Use **Report issue** to document cause, actions, proposed steps, assistance needs, owner and estimated resolution. Resolve critical issues before launch and major issues before check-in. Minor issues need approval to carry over. Resolve each report and formally close it. Keep supporting evidence in **Files**.
+6. Assign a Listing Team contact in **Edit Listing**. Reyman or an administrator-designated reviewer verifies the listing and can return it for correction. Complete handover on the approval date, including outstanding owners and due dates. Publishing to booking channels and contacting owners happen outside Castle.
+7. Archive a listing to retain its contact and activity history under **Archived**. Restore it there to resume editing. Migration `013_onboarding_stages.sql` preserves previous stage progress, checks and finished handovers.
 
 To remove access, assign the person to another team or choose **Unassigned** and save. The server checks membership on each request. Use the **Unassigned** filter to find listings that need a new assignee. Administrator access remains available regardless of team.
 
@@ -148,6 +152,12 @@ Use the **…** menu beside the task title for **Task details**, **Submissions**
 
 The **All** dropdown remembers each tab’s selection until you close the sidebar. Filter **Updates** by author, mentions or attachments and **Activity Log** by who made the change. On task and project panels, filter **Files** by source to distinguish update attachments from board files. The menu beside **Updates** changes the sort order. Copied links open the relevant sidebar for a viewer who has access. **Share via email** starts a draft in your mail app with the link. Castle does not receive updates by email.
 
+## Mistake Board
+
+In **Property Operations**, choose **Mistake Board → Log Mistake**. Select the responsible member, describe what happened and check the date. Save the record even if the workspace has no projects or tasks. Castle records the member’s team automatically and keeps it when you edit the record unless you reassign it.
+
+Employees can manage their own records and managers can manage their team’s records. Administrators and members with full **Overview** access can manage records across teams. PostgreSQL installations need migration `012_standalone_mistakes.sql` to keep existing records and remove the project requirement.
+
 ## Tasks and Projects boards
 
 On **Tasks**, click **+ Add task** under a group, enter the task name, choose the assignee and due date, and click **Add**. Choose **New task** for the full editor. When there are no active projects, both forms start with **No project**. You can also select **No project** when projects exist. Use **Filter → Project → No project** to find standalone work.
@@ -167,7 +177,7 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - Use the menu beside the title to export tasks or projects to CSV. Managers and administrators can archive items. Archiving a project hides its tasks until restored.
 - Administrators and managers can select accessible active tasks and choose **Delete** on the selection toolbar or a task's row menu. Confirming permanently removes the selected tasks, their updates, unshared attachments and related notifications. Project discussions and files still referenced elsewhere remain available. Choose **Archive** for a reversible change.
 - On **Projects**, select one or more projects and choose **Delete** on the bottom toolbar, or open a project's **…** menu and choose **Delete**. Administrators can delete any active project. Managers can delete active projects they own or belong to. Review the project names and task count before confirming. If the set of linked tasks changes, close the dialog and review the updated selection.
-- Project deletion permanently removes all its tasks, including archived tasks, discussions, mistake records, associated notifications, history and unshared files. Workspace members and invitations remain, with the deleted project removed from invitations. Files used elsewhere and listing onboarding records stay intact. To hide a project and restore it later, use **Archive**.
+- Project deletion permanently removes all its tasks, including archived tasks, discussions, associated notifications, history and unshared files. Workspace members and invitations remain, with the deleted project removed from invitations. Mistake records, files used elsewhere and listing onboarding records stay intact. To hide a project and restore it later, use **Archive**.
 - Formula cells support arithmetic, references such as {Hours} * {Rate}, SUM, AVERAGE, MIN, MAX and ROUND. Connect boards and Mirror can show linked data from the other board. Mirror reflects changes at the source.
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
 
@@ -175,14 +185,18 @@ Task submission references and older discussion file names remain text only. New
 
 ## Board
 
-Open **Board** to work with imported spreadsheets or choose **New Board** to start from scratch. Boards stay separate from assigned tasks, projects, notifications and workload reports. People columns store display names. They do not assign tasks to accounts.
+Open **Board** to work with imported spreadsheets or choose **New Board** to start from scratch. Boards stay separate from assigned tasks, projects and workload reports. People columns store display names. To notify a teammate, mention them in an item update.
 
-Boards start private to the creator and administrators. **Share With Workspace** allows active members with Board access to work on the items, including deleting them. The owner and administrators can manage the board, its structure and sharing. Full Board access also grants these controls on shared boards. **Board Options** lets you rename a board, change sharing, create a private copy or delete the board.
+**Workspace Boards** includes existing boards that were previously private, new boards, imports and copies. Only signed-in workspace members with **Board** access can open them. Members who gain access later see the same list. Everyone with access can create boards and edit, archive or delete items. There is no per-board sharing or private mode.
+
+Board owners, administrators and members with full **Board** access can manage columns and groups and use **Board Options** to rename, duplicate or delete a board. A copy is visible to the same workspace members.
+
+Castle applies saved changes automatically. In PostgreSQL mode it also checks for changes when you return to the tab or reconnect. The board toolbar no longer has a manual refresh button.
 
 1. Open **Board → Import**. Select a monday.com Excel workbook (.xlsx), a Plaky CSV or another delimited table. The browser reads the file locally. Choose one worksheet per import.
 2. Review the worksheet, header row and date order. Plaky uses day/month/year. If a Chinese CSV looks wrong, try GB18030 or Big5 under **Text encoding**. Excel dates come from the workbook.
 3. Review **Match columns**. Choose one required item name and an optional board group. Adjust the suggested types or skip unwanted columns. Monday group headings stay separate from fields such as 分组. Repeated headers and group totals are excluded. A companion updates sheet can attach discussions by unique item ID. Parent IDs, links and asset references remain available as data.
-4. Check the preview, **Board Name** and sharing choice. Click **Import Board** to create an editable board. Each import creates a separate copy. Changes in Castle do not sync back to the source.
+4. Check the preview and **Board Name**. Click **Import Board** to create an editable workspace board. Each import creates a separate copy. Changes in Castle do not sync back to the source.
 
 New imports can nest one level of subitems from monday.com sections or matching Plaky parent IDs. Ambiguous links or conflicting groups leave the rows separate. Existing boards are editable without reimporting. Importing again to detect parent links creates a second board.
 

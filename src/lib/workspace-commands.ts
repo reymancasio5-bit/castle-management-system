@@ -1,18 +1,18 @@
 import {
   CastleError, hasMention,
   type Activity, type Attachment, type BoardName, type Command, type Comment, type DiscussionThread, type Employee,
-  type MistakeInput, type Notification, type Project, type Task, type TaskInput, type Workspace,
+  type Notification, type Project, type Task, type TaskInput, type Workspace,
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeStandaloneBoard } from "./board-import";
 import { changeBoardDiscussion } from "./board-updates";
 import { changeColumnType } from "./change-column-type";
 import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
-import { defaultMemberTeam, isActiveMember } from "./teams";
+import { canonicalTeam, defaultMemberTeam, isActiveMember } from "./teams";
 import { checkNewAssignments, recordAccess, updateMember } from "./member-access";
 import { standaloneTaskAccess, taskAccess } from "./task-access";
 import { hasPage, pageRole } from "./page-access";
-import { canUseProject, commandActor, projectAccess, workScope } from "./work-access";
+import { canManageMistake, canUseProject, commandActor, projectAccess, workScope } from "./work-access";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new CastleError(`${label} could not be found.`, "NOT_FOUND", 404);
@@ -485,25 +485,19 @@ export function applyChange(
     if (previousStatus !== task.status) runRules(task);
     if (previousAssignee !== task.assigneeId) notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
   } else if (command.type === "createMistake" || command.type === "updateMistake" || command.type === "deleteMistake") {
-    const checkAccess = ({ projectId, memberId }: MistakeInput) => {
-      const project = projectFor(projectId);
-      permit(canUseProject(viewer, "projects", project) && (actor.role !== "Employee" || memberId === actor.id));
-      return project;
-    };
     const index = command.type === "createMistake" ? -1 : state.mistakes.findIndex(item => item.id === command.mistakeId);
-    if (command.type !== "createMistake") checkAccess(required(state.mistakes[index], "Mistake"));
+    const existing = command.type === "createMistake" ? undefined : required(state.mistakes[index], "Mistake");
+    if (existing) permit(canManageMistake(viewer, existing.memberId, existing.team));
     if (command.type === "deleteMistake") {
       state.mistakes.splice(index, 1);
     } else {
-      const project = checkAccess(command.input);
-      const memberId = command.input.memberId;
-      required(state.employees.find(person => person.id === memberId), "Responsible member");
-      permit(project.ownerId === memberId || project.memberIds.includes(memberId));
-      if (command.type === "updateMistake") {
-        const { id, createdAt } = state.mistakes[index];
-        state.mistakes[index] = { ...command.input, id, createdAt, updatedAt: now };
+      const member = required(state.employees.find(person => person.id === command.input.memberId), "Responsible member");
+      const team = existing?.memberId === member.id ? existing.team : canonicalTeam(member.team);
+      permit(canManageMistake(viewer, member.id, team));
+      if (existing) {
+        state.mistakes[index] = { ...command.input, team, id: existing.id, createdAt: existing.createdAt, updatedAt: now };
       } else {
-        state.mistakes.unshift({ ...command.input, id: uid(), createdAt: now, updatedAt: now });
+        state.mistakes.unshift({ ...command.input, team, id: uid(), createdAt: now, updatedAt: now });
       }
     }
   } else if (command.type === "readNotification" || command.type === "unreadNotification") {
