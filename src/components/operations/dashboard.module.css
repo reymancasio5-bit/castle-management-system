@@ -255,7 +255,7 @@
 .performance td span { justify-content: flex-end; }
 .dashboard .performance progress { max-width: clamp(36px, 6.6cqi, 170px); height: 6px; }
 .dashboard .caption { margin-top: 12px; font-size: .76rem; color: var(--quiet); }
-.profiles { margin-top: 10px; }
+.profiles { margin-block: 10px 4px; }
 .profiles :global(.roster-card) { background: var(--surface); border-color: var(--edge); box-shadow: var(--lift); }
 
 @container overview (max-width: 940px) {

@@ -177,13 +177,15 @@ html[data-theme=dark] .cw-status[data-status="Done"] { color:var(--cw-accent); }
 }
 
 /* Personnel overview and task pipeline */
-.roster { container-type:inline-size; display:grid; gap:22px }
+.roster { container-type:inline-size; display:grid; gap:clamp(24px,2vw,28px) }
+.roster > section { display:grid; min-width:0; gap:12px }
 .roster h2,.roster-id,.roster-meta,.roster-meta>span,.pipeline button {
   display:flex; align-items:center; gap:8px;
 }
-.roster h2 { font-size:17px; font-weight:650; letter-spacing:-.025em; margin-bottom:12px }
+.roster h2 { font-size:17px; font-weight:650; letter-spacing:-.025em }
 .roster h2>span { border-radius:20px; background:#152c4910; padding:2px 9px; font-size:12px }
-.roster-grid,.pipeline { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px }
+.roster-grid,.pipeline { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)) }
+.roster-grid { gap:clamp(12px,1.2cqi,16px) }
 .pipeline { padding:6px; gap:4px; border:1px solid var(--cw-line); background:var(--cw-paper); border-radius:18px }
 .pipeline button { justify-content:space-between; border-radius:12px; padding:10px; font-size:18px }
 .pipeline button:is(:hover,[aria-pressed=true]) { background:#e9eee9 }
@@ -207,7 +209,7 @@ html[data-theme=dark] :is(.roster-card,.cw-person-card):hover { background:var(-
 .cw-profile-intro .cw-avatar { width:72px; height:72px }
 .cw-profile-intro { overflow-wrap:anywhere }
 .roster-focus { margin:15px 0 12px; padding-top:12px; border-top:1px solid var(--cw-line); width:100%; font-size:13px; font-weight:550 }
-.roster-meta { margin-top:auto; width:100%; font-size:11px; color:var(--cw-muted); gap:4px; flex-wrap:wrap; min-height:24px }
+.roster-meta { margin-top:auto; width:100%; font-size:11px; color:var(--cw-muted); gap:8px; flex-wrap:wrap; min-height:24px }
 .roster-meta>span { gap:4px }
 .roster-meta>span:last-child { margin-left:auto; color:var(--cw-accent) }
 @container (max-width:1050px) {
