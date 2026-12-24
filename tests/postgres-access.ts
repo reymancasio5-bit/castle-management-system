@@ -204,18 +204,30 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
   else await rejected(attempt, 401, "INVALID_CREDENTIALS");
   await denied(fresh);
   await rejected(await login(), 401, "INVALID_CREDENTIALS");
-  await rejected(await post("commands", admin, { type: "reactivateMember", employeeId,
-    revision: revision(restored) + 1 }), 409, "STALE_ACCESS");
+  await rejected(await post("commands", admin, { type: "inviteUser", input: {
+    name, email: email.toUpperCase(), role: "Employee",
+  } }), 409, "DUPLICATE_EMAIL");
   assert(!(await overview()).contacts.some(p => p.id === employeeId));
   checkWork(closed, ownerId);
+  const reopen = { type: "reactivateMember", employeeId, revision: revision(closed) } as const;
+  await rejected(await post("commands", manager, reopen), 403);
+  await rejected(await post("commands", admin, { ...reopen, revision: revision(restored) }), 409, "STALE_ACCESS");
+  const reopened = await workspace(admin, reopen);
+  assert.equal(target(reopened).accessStatus, "active");
+  assert.equal(target(reopened).role, "Manager");
+  checkWork(reopened, ownerId);
+  await denied(fresh);
+  const returning = await session(await login());
+  assert.equal((await workspace(returning)).viewerId, employeeId);
+  assert((await overview()).contacts.some(p => p.id === employeeId));
 
   const audit = await ok<{events: unknown[]; next?: string}>("access", admin, history);
   const events = accessEvent.array().parse(audit.events).filter(event => event.targetId === employeeId);
   assert(events.some(event => event.action === "Page access changed" && event.detail.includes("Onboarding Team")));
-  assert.deepEqual(events.slice(0, 6).map(event => event.action), [
-    "Removed", "Reactivated", "Work reassigned", "Deactivated", "Role changed", "Team changed",
+  assert.deepEqual(events.slice(0, 7).map(event => event.action), [
+    "Reactivated", "Removed", "Reactivated", "Work reassigned", "Deactivated", "Role changed", "Team changed",
   ]);
-  assert(events.slice(0, 6).every(event => event.actorId === ownerId && event.email === email));
+  assert(events.slice(0, 7).every(event => event.actorId === ownerId && event.email === email));
   assert(!JSON.stringify(audit).includes(password) && !JSON.stringify(audit).includes(token));
   // Check the cursor boundary with enough events to cross it in a fresh database.
   for (let i = audit.events.length; i < 31; i++) {

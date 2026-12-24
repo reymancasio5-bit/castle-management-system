@@ -43,7 +43,7 @@ export const employeeSchema = z.object({
 });
 export const accessEvent = z.object({
   id, createdAt: timestamp, actor: title, actorId: id.optional(), target: title, targetId: id.optional(), email: z.string().email(),
-  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Page access changed", "Deactivated", "Reactivated", "Removed", "Work reassigned"]),
+  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Page access changed", "Deactivated", "Reactivated", "Removed", "Work reassigned", "Password reset"]),
   detail: z.string(),
 });
 export type AccessEvent = z.infer<typeof accessEvent>;

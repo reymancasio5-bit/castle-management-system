@@ -96,7 +96,7 @@ function WorkspaceApp() {
   });
   const localAuth=castleApi.hasLocalAuth();
   const authError=query.error instanceof CastleError && query.error.status===401 ? query.error.code : null;
-  const watchSession=localAuth || authError==="SETUP_REQUIRED" || authError==="SIGN_IN_REQUIRED";
+  const watchSession=localAuth || authError==="SETUP_REQUIRED" || authError==="SIGN_IN_REQUIRED" || authError==="PASSWORD_CHANGE_REQUIRED";
   useEffect(()=>{
     if(!watchSession || typeof BroadcastChannel==="undefined")return;
     const channel=new BroadcastChannel("castle-session");
@@ -160,6 +160,7 @@ function WorkspaceApp() {
     window.dispatchEvent(new Event("hashchange"));
   }, [area, hash, employee, redirect, screen, bookmark]);
   if(authError==="SETUP_REQUIRED")return <AuthScreen type="setup"/>;
+  if(authError==="PASSWORD_CHANGE_REQUIRED")return <AuthScreen key="change" type="changePassword"/>;
   if(area==="join" && slug && (authError==="SIGN_IN_REQUIRED" || (workspace && localAuth))){
     return <AuthScreen key={hash} type="join" token={slug} currentUser={authError ? undefined : workspace?.settings.displayName}/>;
   }

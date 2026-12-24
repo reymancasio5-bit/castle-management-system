@@ -199,8 +199,12 @@ export function applyChange(
     permit(actor.role === "Administrator");
     const input = command.input;
     if (input.projectId) projectFor(input.projectId);
-    if (state.employees.some(e => e.email.toLowerCase() === input.email) ||
-        state.invitations.some(i => i.email === input.email && i.status === "Pending")) {
+    const existing = state.employees.find(e => e.email.toLowerCase() === input.email);
+    if (existing && !isActiveMember(existing)) {
+      const section = existing.accessStatus === "removed" ? "Removed Users" : "Deactivated Users";
+      throw new CastleError(`This account is inactive. Restore its existing access under ${section}.`, "DUPLICATE_EMAIL", 409);
+    }
+    if (existing || state.invitations.some(i => i.email === input.email && i.status === "Pending")) {
       throw new CastleError("This email already has access or a pending invitation.", "DUPLICATE_EMAIL", 409);
     }
     const team = input.team ?? defaultMemberTeam(state.settings.teamName);
@@ -309,7 +313,7 @@ export function applyChange(
           const { task, project, row, name: sourceName } = rowFor(id);
           if (command.type === "archiveRows") {
             if (row.archived && !command.archived && inactive.size) {
-              // Removed members can't receive work again. The manager restoring an
+              // Members still marked removed can't receive work. The manager restoring an
               // unfinished item assumes any vacant responsibility until reassigned.
               const removed = new Set(state.employees.filter(p => p.accessStatus === "removed").map(p => p.id));
               const takeOver = (item: Task) => {

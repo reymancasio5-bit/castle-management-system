@@ -26,6 +26,9 @@ async function check(db, test) {
     ...process.env, CASTLE_DATA_MODE: "postgres", DATABASE_URL: url.href, CASTLE_POSTGRES_TUNNEL: "",
     CASTLE_SETUP_CODE: randomBytes(24).toString("hex"), CASTLE_ICE_SERVERS: "[]", CASTLE_TURN_SECRET: "",
     CASTLE_TEST_URL: "http://127.0.0.1:" + port,
+    // Never use the real SMTP account, even if it is configured in .env.local.
+    CASTLE_SMTP_HOST: "127.0.0.1", CASTLE_SMTP_PORT: await freePort(),
+    CASTLE_SMTP_USER: "", CASTLE_SMTP_PASSWORD: "", CASTLE_SMTP_FROM: "sender@castle.example",
   };
   const run = args => spawn(process.execPath, args, { env, windowsHide: true, stdio: "inherit" });
   await db.query("CREATE SCHEMA " + schema);

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Copy, Mail, Search, Send, UserPlus, ShieldCheck, History, UsersRound, UserRoundMinus, ListChecks } from "lucide-react";
+import { Copy, Mail, Search, Send, UserPlus, ShieldCheck, History, UsersRound, UserRoundMinus, UserRoundX, ListChecks } from "lucide-react";
 import { invitationLink } from "@/lib/api";
 import type { Employee, Workspace } from "@/lib/domain";
 import { hasPage, pageIds } from "@/lib/page-access";
@@ -20,8 +20,8 @@ const accessSummary = {
   Manager: "Employee tools plus team workload, project task reviews and performance reports for assigned projects.",
 };
 
-function teamChoices(workspace: Workspace) {
-  const teams = new Set(workspace.employees.filter(isActiveMember).map(person => canonicalTeam(person.team)));
+function teamChoices(workspace: Workspace, people = workspace.employees.filter(isActiveMember)) {
+  const teams = new Set(people.map(person => canonicalTeam(person.team)));
   teams.add(canonicalTeam(workspace.settings.teamName));
   teams.delete(ONBOARDING_TEAM);
   teams.delete(UNASSIGNED_TEAM);
@@ -71,19 +71,21 @@ export function MemberTeamEditor({ person, teams }: { person: Employee; teams?: 
   </form>;
 }
 
-function Members({ people, inactive }: { people: Employee[]; inactive: boolean }) {
+function Members({ people, status }: { people: Employee[]; status: NonNullable<Employee["accessStatus"]> }) {
   const { workspace, employee } = useCastle();
+  const inactive = status !== "active";
+  const removed = status === "removed";
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
-  const [selected, setSelected] = useState<{id: string; pages?: boolean}>();
+  const [selected, setSelected] = useState<{id: string; action?: "pages" | "reactivate"}>();
   const selectedPerson = people.find(p => p.id === selected?.id);
-  const teams = teamChoices(workspace);
+  const teams = teamChoices(workspace, people);
   const query = search.trim().toLowerCase();
   const members = people.filter(person =>
     (!team || canonicalTeam(person.team) === team) &&
     [person.name, person.email, person.role, person.team].some(value => value.toLowerCase().includes(query))
   );
-  return <section className={styles.assignments} aria-label={inactive ? "Deactivated accounts" : "Team assignments"}>
+  return <section className={styles.assignments} aria-label={removed ? "Removed accounts" : inactive ? "Deactivated accounts" : "Team assignments"}>
     <div className={styles.filters}>
       <label className={styles.search}>
         <Search size={16} aria-hidden />
@@ -113,7 +115,7 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
               <span>{person.role}</span>
               {!inactive && (person.role === "Administrator" ? <small>All Pages</small> :
                 <button className={styles.pages} aria-label={"Page Access for " + person.name} aria-haspopup="dialog"
-                  onClick={() => setSelected({id:person.id, pages:true})}>
+                  onClick={() => setSelected({id:person.id, action:"pages"})}>
                   <ListChecks size={15} aria-hidden />Page Access
                   <span>{pageIds.filter(id => hasPage(person, id)).length}/{pageIds.length}</span>
                 </button>)}
@@ -122,31 +124,39 @@ function Members({ people, inactive }: { people: Employee[]; inactive: boolean }
               <MemberTeamEditor key={person.team} person={person} teams={teams} />}
             {person.role === "Administrator" && (!person.roleBeforeAdmin || person.id === employee.id) ?
               <small className={styles.protected} title="Administrator access is protected">
-              <ShieldCheck size={16} aria-hidden />Protected</small> :
+              <ShieldCheck size={16} aria-hidden />Protected</small> : removed ?
+              <button className={"ops-btn " + styles.manage} aria-label={"Restore Access for " + person.name} aria-haspopup="dialog"
+                onClick={() => setSelected({ id: person.id, action: "reactivate" })}>Restore</button> :
               <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected({id:person.id})}>Manage</button>}
           </li>)}
         </ul>
-      </> : <Empty>{!people.length && inactive ? "No deactivated users. Accounts you pause will appear here." : "No users match these filters."}</Empty>}
+      </> : <Empty>{!people.length && removed ? "No removed users. Accounts you remove will appear here." :
+        !people.length && inactive ? "No deactivated users. Accounts you pause will appear here." : "No users match these filters."}</Empty>}
     </div>
     {selectedPerson && <MemberDialog key={selectedPerson.id + ":" + selectedPerson.accessRevision}
-      person={selectedPerson} startOnPages={selected?.pages} onClose={() => setSelected(undefined)} />}
+      person={selectedPerson} initialAction={selected?.action} onClose={() => setSelected(undefined)} />}
   </section>;
 }
 
 export function AccessScreen({ section }: { section?: string }) {
   const { workspace } = useCastle();
-  const active = workspace.employees.filter(isActiveMember);
-  const inactive = workspace.employees.filter(p => p.accessStatus === "deactivated");
+  const groups = {
+    active: workspace.employees.filter(isActiveMember),
+    deactivated: workspace.employees.filter(p => p.accessStatus === "deactivated"),
+    removed: workspace.employees.filter(p => p.accessStatus === "removed"),
+  };
   const tabs = [
-    { key: "", label: "Active Users", icon: UsersRound, count: active.length },
+    { key: "", label: "Active Users", icon: UsersRound, count: groups.active.length },
     { key: "invite", label: "Pending Invitations", icon: Mail, count: workspace.invitations.filter(i => i.status === "Pending").length },
-    { key: "deactivated", label: "Deactivated Users", icon: UserRoundMinus, count: inactive.length },
+    { key: "deactivated", label: "Deactivated Users", icon: UserRoundMinus, count: groups.deactivated.length },
+    { key: "removed", label: "Removed Users", icon: UserRoundX, count: groups.removed.length },
     { key: "history", label: "Access History", icon: History },
   ];
   const current = tabs.find(t => t.key === section)?.key ?? "";
+  const status = current === "removed" || current === "deactivated" ? current : "active";
   function invite() {
     window.location.hash = "castle/access/invite";
-    window.requestAnimationFrame(() => document.getElementById("invite-name")?.focus());
+    window.requestAnimationFrame(() => document.getElementById("invite-email")?.focus());
   }
   return <div className={"ops-page " + styles.page}>
     <PageHeading label="Administration" title="User Access" action={
@@ -159,13 +169,17 @@ export function AccessScreen({ section }: { section?: string }) {
       </a>)}
     </div>
     {current === "invite" ? <Invitations /> : current === "history" ? <AccessHistory /> :
-      <Members key={current} people={current === "deactivated" ? inactive : active} inactive={current === "deactivated"} />}
+      <Members key={current} people={groups[status]} status={status} />}
   </div>;
 }
 
 function Invitations() {
   const { workspace, mutate, mode, localAuth, notify } = useCastle();
   const [createdEmail, setCreatedEmail] = useState("");
+  const [email, setEmail] = useState("");
+  const [restoreId, setRestoreId] = useState<string>();
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = workspace.employees.find(person => person.email.toLowerCase() === normalizedEmail);
   const pending = workspace.invitations.filter(i => i.status === "Pending");
   const accepted = workspace.invitations.find(i => i.status === "Accepted" && i.email === createdEmail);
   const teams = teamChoices(workspace);
@@ -192,16 +206,18 @@ function Invitations() {
   }
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (existing || busy) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     setBusy(true);
     setError("");
     try {
       await mutate({ type: "inviteUser", input: {
-        name: String(fields.get("name")).trim(), email: String(fields.get("email")).trim(),
+        name: String(fields.get("name")).trim(), email: normalizedEmail,
         role, team, projectId: String(fields.get("project")) || undefined,
       } }, mode === "demo" ? "Demo invitation created." : "Invitation created.");
-      setCreatedEmail(String(fields.get("email")).trim().toLowerCase());
+      setCreatedEmail(normalizedEmail);
+      setEmail("");
       form.reset();
       setRole("Employee");
       setTeam(defaultTeam);
@@ -219,19 +235,33 @@ function Invitations() {
     <div className="ops-grid">
       <section className="ops-card"><SectionTitle icon={Send} title="New Invitation" />
         <form className={`ops-settings-form ${styles.invite}`} onSubmit={invite}>
-          <label>Full Name<input name="name" id="invite-name" required maxLength={180} autoComplete="off" /></label>
-          <label>Email Address<input name="email" type="email" required autoComplete="off" /></label>
-          <label>Access Type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
-          <p className={styles.hint}>{accessSummary[role]}</p>
-          <label>Team<select name="team" value={team} onChange={event => setTeam(event.target.value)}>
-            {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
-          </select></label>
-          {team === ONBOARDING_TEAM && <p className={styles.hint} role="status">This team grants access to the Onboarding Team page.</p>}
-          <label>Initial Project<select name="project"><option value="">Assign Later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
-          {localAuth && <p className="ops-muted text-sm">After creating the invitation, copy its link and send it privately to the recipient. Castle doesn’t send an email.</p>}
-          <button className="ops-btn ops-primary" disabled={busy}>Create Invitation</button>
+          <label>Email Address<input id="invite-email" name="email" type="email" required autoComplete="off" value={email}
+            onChange={event => { setEmail(event.target.value); setError(""); setRestoreId(undefined); }} /></label>
+          {existing ? isActiveMember(existing) ? <>
+            <p role="status"><strong>{existing.name}</strong> already has access with this email.</p>
+            <a className="ops-inline" href="#castle/access">View Active Users</a>
+          </> : <>
+            <p role="status">This email belongs to <strong>{existing.name}</strong>, whose access was {existing.accessStatus}.
+              You can restore their existing account without an invitation.</p>
+            <button type="button" className="ops-btn ops-primary" disabled={busy} aria-haspopup="dialog"
+              onClick={() => setRestoreId(existing.id)}>Restore Access</button>
+          </> : <>
+            <label>Full Name<input name="name" required maxLength={180} autoComplete="off" /></label>
+            <label>Access Type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
+            <p className={styles.hint}>{accessSummary[role]}</p>
+            <label>Team<select name="team" value={team} onChange={event => setTeam(event.target.value)}>
+              {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
+            </select></label>
+            {team === ONBOARDING_TEAM && <p className={styles.hint} role="status">This team grants access to the Onboarding Team page.</p>}
+            <label>Initial Project<select name="project"><option value="">Assign Later</option>{workspace.projects.filter(p => !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            {mode === "demo" && <p>Demo invitations stay in this browser. Open an invitation to try the recipient’s view. Email delivery will require a backend.</p>}
+            {localAuth && <p className="ops-muted text-sm">After creating the invitation, copy its link and send it privately to the recipient. Castle doesn’t email invitations.</p>}
+            <button className="ops-btn ops-primary" disabled={busy}>Create Invitation</button>
+          </>}
         </form>
+        {existing && existing.id === restoreId && !isActiveMember(existing) &&
+          <MemberDialog key={existing.id + ":" + existing.accessRevision} person={existing}
+            initialAction="reactivate" onClose={() => setRestoreId(undefined)} />}
       </section>
       <section className="ops-card"><SectionTitle icon={Mail} title="Pending Invitations" />
         {localAuth && pending.length > 0 &&

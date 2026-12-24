@@ -36,7 +36,7 @@ test("a second administrator must be confirmed and the original administrator ca
   await expect(page.getByRole("region", { name: "Access changes" })).toContainText("Administrator → Manager");
 });
 
-test("admin changes role, pauses access, restores and transfers work before permanent removal", async ({ page }, info) => {
+test("admin changes role, pauses access, transfers work and restores a removed account", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/#castle/access");
@@ -87,7 +87,40 @@ test("admin changes role, pauses access, restores and transfers work before perm
   await expect(history).toContainText("Role changed");
   await page.getByRole("link", { name: "Deactivated Users" }).click();
   await expect(manage).toHaveCount(0);
+  await page.getByRole("link", { name: "Removed Users" }).click();
+  await page.getByRole("button", { name: "Restore Access for Joey" }).click();
+  await expect(dialog).toContainText("joey@castle.example");
+  await expect(dialog).toContainText("Manager");
+  await expect(dialog).toContainText("Reassigned work stays with its current owners");
+  await dialog.getByRole("button", { name: "Restore Access" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/No removed users/)).toBeVisible();
+  await page.getByRole("link", { name: "Active Users", exact: true }).click();
+  await expect(row).toContainText("Manager");
   expect(errors).toEqual([]);
+});
+
+test("entering a removed email in invitations offers restoration without creating an invitation", async ({ page }) => {
+  await page.goto("/#castle/access");
+  await page.getByRole("button", { name: "Manage Julia" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Remove User/ }).click();
+  await dialog.getByLabel("Reassign Open Work To").selectOption("e1");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "Remove User", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Invite A User" }).click();
+  await page.getByLabel("Email Address").fill("JULIA@castle.example");
+  await expect(page.getByRole("button", { name: "Create Invitation" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore Access" }).click();
+  await expect(dialog).toContainText("julia@castle.example");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Restore Access" }).click();
+  await dialog.getByRole("button", { name: "Restore Access" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("No pending invitations.")).toBeVisible();
+  await page.getByRole("link", { name: "View Active Users" }).click();
+  await expect(page.getByRole("button", { name: "Manage Julia" })).toHaveCount(1);
 });
 
 test("narrow layouts, listing recipients and access history", async ({ page }, info) => {

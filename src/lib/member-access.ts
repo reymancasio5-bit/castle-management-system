@@ -84,9 +84,11 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
   if (command.type !== "setMemberTeam" && (actor.id === person.id || (person.role === "Administrator" && !reversal))) {
     throw new CastleError("Administrator accounts are protected.", "FORBIDDEN", 403);
   }
-  if (person.accessStatus === "removed" || (command.revision !== undefined && command.revision !== (person.accessRevision ?? 0))) stale();
-  if (command.type === "reactivateMember" ? isActiveMember(person) :
-      !isActiveMember(person) && command.type !== "reassignWork" && command.type !== "removeMember") stale();
+  if (command.revision !== undefined && command.revision !== (person.accessRevision ?? 0)) stale();
+  if (command.type === "reactivateMember") {
+    if (isActiveMember(person)) stale();
+  } else if (person.accessStatus === "removed" ||
+    (!isActiveMember(person) && command.type !== "reassignWork" && command.type !== "removeMember")) stale();
 
   const log = (action: AccessEvent["action"], detail: string) => recordAccess(state, actor, person, action, detail, now);
   if (hasWorkAction(command)) {
@@ -138,12 +140,12 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
       log("Deactivated", "Sign-in blocked and sessions ended");
       break;
     case "reactivateMember":
+      log("Reactivated", (person.accessStatus === "removed" ? "Restored removed account · " : "") + person.role + " · " + person.team);
       person.accessStatus = "active";
-      log("Reactivated", person.role + " · " + person.team);
       break;
     case "removeMember":
       person.accessStatus = "removed";
-      log("Removed", "Access permanently closed. Historical records retained.");
+      log("Removed", "Sign-in blocked and sessions ended. Historical records retained.");
       break;
   }
   person.accessRevision = (person.accessRevision ?? 0) + 1;

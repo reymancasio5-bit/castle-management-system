@@ -13,7 +13,7 @@ npm run dev -- --hostname 127.0.0.1
 
 Open [Castle](http://127.0.0.1:3000). On first use, enter your name, email, a password of 12–128 characters and the `CASTLE_SETUP_CODE` value from `.env.local`. The first administrator starts with an empty workspace. You can remove the setup code after setup. Subsequent visits use your email and password. Keep `.env.local` private, including in shared or synced folders.
 
-Use **User access** to invite an Employee or Manager and optionally assign an initial project. Click **Copy invitation link** and deliver it privately to the recipient. Reissuing a link invalidates the previous link. Each link works once, expires after seven days and requires the invited email address. Castle does not send email or check mailbox ownership. A link generated on localhost works on that computer only. Team access from other computers requires a reachable HTTPS deployment.
+Use **User access** to invite an Employee or Manager and optionally assign an initial project. Click **Copy invitation link** and deliver it privately to the recipient. Reissuing a link invalidates the previous link. Each link works once, expires after seven days and requires the invited email address. Castle does not email invitations or verify mailbox ownership during signup. A link generated on localhost works on that computer only. Team access from other computers requires a reachable HTTPS deployment.
 
 ### Set up a new database on another machine
 
@@ -66,9 +66,20 @@ Anyone with **Board** access can see every [workspace board](#board) and work on
 
 - **Reassign work** to transfer all open tasks, project ownership and listings to one active member. Review the counts before confirming. If the handoff includes listings, choose someone who has access to **Onboarding Team**.
 - **Deactivate** to end current sessions and block sign-in. You can transfer open work now or later. Under **Deactivated users**, choose **Reactivate** to let the member sign in again.
-- **Remove** permanently closes the account. Transfer any open work before or during removal. Past assignments, discussions and group chats remain available to authorized members. Castle keeps the email address reserved after deactivation or removal.
+- **Remove** blocks sign-in and ends current sessions. Transfer any open work before or during removal. Past assignments, discussions and group chats remain available to authorized members.
+- **Removed Users → Restore → Restore Access** lets the same person return with their existing email and password. Review their role, team and page permissions before confirming. They regain their previous access and conversation history. Previously transferred work stays with its new owners. Entering the same email in **Invite A User** also offers to restore the account. If the person never joined and you revoked their invitation, create a new invitation.
 
 Check **Pending invitations** for outstanding links and **Access history** to see who changed access and when. Run `npm run db:migrate` before updating an existing PostgreSQL installation. Migration `008_access_history.sql` imports each existing invitation’s original creation date and last known status. Earlier status changes have no recorded dates.
+
+### Passwords and recovery email
+
+These controls use Castle's built-in PostgreSQL accounts. Run `npm run db:migrate` for migration `014_password_recovery.sql` and restart all instances with the updated build before using temporary passwords. Older builds do not enforce password-change restrictions.
+
+- **User Access → Active Users → Manage → Set Password** lets an administrator set a temporary password of 12–128 characters for an active Employee or Manager. Share it privately with the user. This ends their sessions immediately and records the reset in Access History. Administrators use email recovery for their own accounts.
+- **Forgot Password?** on the sign-in screen sends a random one-time password to the active account's email, including for administrators. Use the latest email within 15 minutes. Requesting recovery leaves the current password and sessions working. If the email is missing, check spam and request another. Castle limits requests to two per address in five minutes.
+- Signing in with either temporary password opens **Change Your Password**. Enter a different password twice within 15 minutes. Saving signs out all other devices and opens the workspace. If the change screen expires after using an emailed password, request another email.
+
+For recovery mail, configure the five server-only variables in [`.env.example`](.env.example) in `.env.local` and in the hosting provider's environment settings for each deployment. Set `CASTLE_SMTP_HOST` to your SMTP server, `CASTLE_SMTP_PORT` to 587 for STARTTLS or 465 for implicit TLS, `CASTLE_SMTP_USER` and `CASTLE_SMTP_PASSWORD` to your provider's SMTP credentials, and `CASTLE_SMTP_FROM` to a verified sender email address. Restart or redeploy after changing them. Keep credentials out of source control. Without these settings, **Forgot Password?** reports that password email is unavailable. Administrators can still use **Set Password** for active employees and managers.
 
 ## Standard Operating Procedures
 
@@ -110,7 +121,7 @@ To use your own infrastructure, set the server environment variable `CASTLE_ICE_
 
 ### Database and verification
 
-Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Migration 010 adds personal archives and deletion. Active chats check for messages about every two seconds. Inactive and background views check less often. The app does not send external texts, email or push notifications.
+Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Migration 010 adds personal archives and deletion. Active chats check for messages about every two seconds. Inactive and background views check less often. Messenger does not send external texts, email or push notifications.
 
 After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging and calls with three temporary registered accounts and simulated microphone, camera and screen streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 
@@ -184,7 +195,7 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - Formula cells support arithmetic, references such as {Hours} * {Rate}, SUM, AVERAGE, MIN, MAX and ROUND. Connect boards and Mirror can show linked data from the other board. Mirror reflects changes at the source.
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
 
-Task submission references and older discussion file names remain text only. New updates and replies support real file uploads in PostgreSQL and demo mode. Notifications appear in the app. Email delivery, desktop alerts, password recovery and the external n8n and Plaky integrations are unavailable.
+Task submission references and older discussion file names remain text only. New updates and replies support real file uploads in PostgreSQL and demo mode. Notifications appear in the app. Task emails, desktop alerts and the external n8n and Plaky integrations are unavailable.
 
 ## Board
 
@@ -244,7 +255,7 @@ npm run test:postgres
 npm run test:browser
 ```
 
-The PostgreSQL suite uses the production build and creates disposable schemas in a local database. It needs permission to create schemas. It runs HTTP and browser checks, removing each test schema afterward. The demo browser suite uses port 3100. Both use installed Microsoft Edge on Windows when available. On other systems install Chromium with `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to select an installed browser channel.
+The PostgreSQL suite uses the production build and creates disposable schemas in a local database. It needs permission to create schemas. It runs HTTP and browser checks, removing each test schema afterward. Recovery tests override the SMTP settings with a local test inbox that only accepts synthetic addresses ending in `@castle.example`. The demo browser suite uses port 3100. Both use installed Microsoft Edge on Windows when available. On other systems install Chromium with `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to select an installed browser channel.
 
 ## Deploy to Vercel
 

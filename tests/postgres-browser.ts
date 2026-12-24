@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { errorEnvelope } from "../src/lib/domain";
 import { openProfileMenu } from "./profile-menu";
+import { startTestInbox } from "./smtp-inbox";
 
 let step = "checking CASTLE_TEST_URL and CASTLE_SETUP_CODE";
 
@@ -158,6 +159,46 @@ async function verify() {
       await fresh.getByRole("region", {name:"Access changes"}).getByText(action, {exact:true}).waitFor();
     }
     console.log("Accepted user management, signed-out browser and persisted access history passed.");
+
+    step = "requesting a temporary password through the sign-in screen";
+    const inbox = await startTestInbox();
+    try {
+      const recovery = await openPage();
+      await recovery.getByRole("button", { name: "Forgot Password?" }).click();
+      await recovery.getByLabel("Email Address").fill(email);
+      await recovery.getByRole("button", { name: "Email Temporary Password" }).click();
+      await recovery.getByRole("status").filter({ hasText: "check your inbox" }).waitFor();
+      await expect.poll(() => inbox.messages.length, { timeout: 10_000 }).toBe(1);
+      assert.equal(inbox.messages[0].to, email);
+
+      step = "signing in with the emailed password and reloading the required change screen";
+      await recovery.getByLabel("Password", { exact: true }).fill(inbox.messages[0].password);
+      await recovery.getByRole("button", { name: "Sign In", exact: true }).click();
+      const prompt = recovery.getByRole("heading", { name: "Change Your Password" });
+      await prompt.waitFor();
+      await recovery.reload();
+      await prompt.waitFor();
+
+      step = "rejecting mismatched confirmation before saving the new password";
+      const replacement = randomBytes(24).toString("hex");
+      const confirm = recovery.getByLabel("Confirm New Password");
+      const save = recovery.getByRole("button", { name: "Save Password And Continue" });
+      await recovery.getByLabel("New Password", { exact: true }).fill(replacement);
+      await confirm.fill(replacement + "x");
+      await save.click();
+      await recovery.getByRole("alert").filter({ hasText: "passwords do not match" }).waitFor();
+      await confirm.fill(replacement);
+      await save.click();
+      await recovery.getByRole("heading", { name: "Organization Overview" }).waitFor();
+
+      step = "signing in with the new password from a clean browser context";
+      const returning = await openPage();
+      await returning.getByLabel("Email Address").fill(email);
+      await returning.getByLabel("Password", { exact: true }).fill(replacement);
+      await returning.getByRole("button", { name: "Sign In", exact: true }).click();
+      await returning.getByRole("heading", { name: "Organization Overview" }).waitFor();
+      console.log("Email recovery, required password change and fresh sign-in passed.");
+    } finally { await inbox.close(); }
   } finally {
     await browser.close();
   }

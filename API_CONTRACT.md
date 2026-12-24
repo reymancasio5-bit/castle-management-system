@@ -11,10 +11,17 @@ Send JSON to `POST /api/auth`. All actions return `{ ok: true }` on success exce
 | type | Fields | Behavior |
 | --- | --- | --- |
 | setup | name, email, password, code | Verify `CASTLE_SETUP_CODE`, create the first administrator and start a session in one transaction. |
-| login | email, password | Check credentials and issue a new session. |
+| login | email, password | Check credentials and issue a new session. A temporary password creates a restricted 15-minute session. The server consumes an emailed password atomically. |
+| forgotPassword | email | Queue one-time password delivery to an active account. Return the same acknowledgement for unknown or inactive addresses. Does not set a cookie. |
+| setMemberPassword | employeeId, revision, password | An active administrator can set a temporary password for an active Employee or Manager. Verify the access revision, revoke the target's sessions and outstanding email recovery password, and record a Password reset event. Leaves the acting administrator signed in. |
+| changePassword | password | Requires a restricted session and a different 12–128 character password. Consume the session, rotate the password, clear other credentials and sessions, and issue a normal seven-day session. |
 | logout | None | Revoke the current session and expire the cookie. |
 | invitationLink | invitationId | Administrators can issue a new seven-day link for a pending invitation. Earlier tokens for the same invitation stop working. |
 | join | token, email, password | Require a valid token and matching email. Redeem it, grant membership and start a session atomically. |
+
+Apply `014_password_recovery.sql` before enabling the new authentication flow. A restricted session cannot authorize workspace requests, including commands, messaging, files and invitations. The server returns HTTP 401 `PASSWORD_CHANGE_REQUIRED` so the client can display the change screen. An expired session returns HTTP 401 `SIGN_IN_REQUIRED`. Administrator-set passwords must be changed at sign-in. Account credentials and password values stay out of workspace snapshots, access history and JSON responses.
+
+Email recovery requires the server-side [SMTP settings](README.md#passwords-and-recovery-email). Missing configuration returns HTTP 503 `PASSWORD_EMAIL_UNAVAILABLE` for all addresses. Requests are limited to two per normalized email and 30 overall per five minutes. Only the latest emailed password can be used, once, for 15 minutes. The current password works until the user completes recovery. SMTP runs after the HTTP response to avoid disclosing which accounts exist. Delivery is best effort. On SMTP failure the server discards the corresponding temporary hash and logs a generic error.
 
 The administrator shares the link privately. The browser places the token in the URL fragment `#join/<token>` and exchanges it through the auth endpoint. Email delivery and mailbox verification are outside this flow. The PostgreSQL backend rejects direct `acceptInvitation` commands, client-selected acting identities and changes to the sign-in email. It scopes every returned snapshot to the session. A member’s saved profile and preferences come from the employee record.
 
@@ -199,8 +206,8 @@ Send the discriminator in a string field named `type`. The body also contains th
 | revokeAdministrator | employeeId, revision, confirmed | Only a different administrator may reverse a promotion, with the current revision and `confirmed: true`. Restore the member’s server-stored `roleBeforeAdmin` and existing page permissions, increment the revision, record the change and end their sessions. Protect original administrators who have no earlier role. |
 | reassignWork | employeeId, revision, toId, expected: TransferCounts | Administrator only. Transfer all open work from an active or deactivated member without changing account status. |
 | deactivateMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Block access with an optional handoff. |
-| reactivateMember | employeeId, revision | Administrator only. Restore access for a deactivated member. |
-| removeMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Permanently close the account. Require a handoff for any remaining open work or return HTTP 409 `TRANSFER_REQUIRED`. |
+| reactivateMember | employeeId, revision | Administrator only. Restore a deactivated or removed member's existing identity, credentials, role and page permissions. Keep revoked sessions signed out and transferred work with its current owners. |
+| removeMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Revoke access and retain the account for possible restoration. Require a handoff for any remaining open work or return HTTP 409 `TRANSFER_REQUIRED`. |
 | createProject | input: ProjectInput, groupId?, cells? | Validate membership and create the project, owner notification and activity entry. |
 | updateProject | projectId, input: Partial<ProjectInput> | Apply only supplied fields. Retain membership for owners and anyone assigned to a task. |
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |

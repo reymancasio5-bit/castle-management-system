@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { CastleError, commandSchema } from "../domain";
 import { failure, headers, mutationBody } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
-import { authenticate, endMessaging, invalidateMemberSessions, sessionSeconds, sessionViewer } from "./auth";
+import { authenticate, endMessaging, invalidateMemberSessions, sessionViewer } from "./auth";
 import { checkListingCount, hasWorkAction } from "../member-access";
 import { countOpenListings, transferListings } from "./access-listings";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
@@ -94,11 +94,11 @@ export async function postgresAuth(request: NextRequest, mode?: string) {
     if (mode !== "postgres") throw new CastleError("Castle sign-in is unavailable in this mode.", "NOT_FOUND", 404);
     const cookie = sessionCookie(request);
     const result = await authenticate(await mutationBody(request), cookie.value);
-    if ("token" in result) return NextResponse.json(result, { headers });
+    if (!("session" in result)) return NextResponse.json(result, { headers });
     const response = NextResponse.json({ ok: true }, { headers });
     response.cookies.set(cookie.name, result.session, {
       secure: cookie.secure, httpOnly: true, sameSite: "lax", path: "/",
-      maxAge: result.session ? sessionSeconds : 0,
+      maxAge: result.maxAge,
     });
     return response;
   } catch (error) { return databaseFailure(error); }

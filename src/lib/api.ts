@@ -9,10 +9,14 @@ import type { AlertAction } from "./listing-alert-reads";
 type AuthRequest =
   | { type: "setup"; name: string; code: string; email: string; password: string }
   | { type: "login"; email: string; password: string }
+  | { type: "changePassword"; password: string }
   | { type: "join"; token: string; email: string; password: string }
   | { type: "logout" };
 
-type RequestBody = Command | AuthRequest | ListingRequest | AccessQuery | AlertAction | { type: "invitationLink"; invitationId: string };
+type AuthAction = AuthRequest | { type: "invitationLink"; invitationId: string }
+  | { type: "forgotPassword"; email: string }
+  | { type: "setMemberPassword"; employeeId: string; revision: number; password: string };
+type RequestBody = Command | AuthAction | ListingRequest | AccessQuery | AlertAction;
 
 export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access", body?: RequestBody) {
   let response: Response;
@@ -28,7 +32,8 @@ export async function requestJson(path: "/api/workspace" | "/api/commands" | "/a
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = errorEnvelope.safeParse(data);
-    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" || body?.type === "invitationLink";
+    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" ||
+      body?.type === "invitationLink" || body?.type === "setMemberPassword" || body?.type === "changePassword";
     if (needsSession && response.status === 401 && failure.data?.error.code === "SIGN_IN_REQUIRED" && typeof window !== "undefined") {
       window.location.reload();
     }
@@ -38,13 +43,25 @@ export async function requestJson(path: "/api/workspace" | "/api/commands" | "/a
   return data;
 }
 
-export async function changeSession(action: AuthRequest) {
+async function confirmAuth(action: Exclude<AuthAction, { type: "invitationLink" }>) {
   const result = await requestJson("/api/auth", action);
   if (!result || typeof result !== "object" || !("ok" in result) || result.ok !== true) {
-    throw new CastleError("Castle could not confirm your session.", "INVALID_RESPONSE", 502);
+    throw new CastleError("Castle could not confirm your request.", "INVALID_RESPONSE", 502);
   }
+}
+
+export function setMemberPassword(employeeId: string, revision: number, password: string) {
+  return confirmAuth({ type: "setMemberPassword", employeeId, revision, password });
+}
+
+export function forgotPassword(email: string) {
+  return confirmAuth({ type: "forgotPassword", email });
+}
+
+export async function changeSession(action: AuthRequest) {
+  await confirmAuth(action);
   // Remove single-use tokens and drop any previous account's in-memory workspace.
-  if (action.type !== "login") window.history.replaceState(null, "", window.location.pathname);
+  if (action.type !== "login" && action.type !== "changePassword") window.history.replaceState(null, "", window.location.pathname);
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("castle-session");
     channel.postMessage("changed");

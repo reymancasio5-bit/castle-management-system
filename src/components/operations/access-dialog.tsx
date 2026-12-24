@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, ChevronRight, ListChecks, RotateCcw, Shield, ShieldCheck, UserRoundCheck, UserRoundMinus, UserRoundX } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRightLeft, ChevronRight, KeyRound, ListChecks, RotateCcw, Shield, ShieldCheck, UserRoundCheck, UserRoundMinus, UserRoundX } from "lucide-react";
 import { z } from "zod";
-import { requestJson } from "@/lib/api";
+import { requestJson, setMemberPassword } from "@/lib/api";
 import { CastleError, type Command, type Employee } from "@/lib/domain";
 import { hasPage, pageIds, pageLabels, type PageAccess } from "@/lib/page-access";
 import { canAccessOnboarding, isActiveMember, teamLabel } from "@/lib/teams";
@@ -16,21 +16,22 @@ import styles from "./access-dialog.module.css";
 
 const actions = {
   pages: { title: "Page Access", icon: ListChecks, help: "Review and change access to individual pages." },
+  password: { title: "Set Password", icon: KeyRound, help: "Set a temporary password and sign the user out everywhere." },
   role: { title: "Change Role", icon: Shield, help: "Switch between Employee and Manager." },
   admin: { title: "Make Administrator", icon: ShieldCheck, help: "Grant full workspace access and user management." },
   revokeAdmin: { title: "Remove Admin Access", icon: Shield, help: "Restore the previous role and end active sessions." },
   transfer: { title: "Reassign Work", icon: ArrowRightLeft, help: "Transfer open assignments and ownership." },
   deactivate: { title: "Deactivate User", icon: UserRoundMinus, help: "Sign out everywhere and pause access." },
   reactivate: { title: "Reactivate User", icon: UserRoundCheck, help: "Restore sign-in with the existing account." },
-  remove: { title: "Remove User", icon: UserRoundX, help: "Permanently close this account." },
+  remove: { title: "Remove User", icon: UserRoundX, help: "End access and transfer any open work." },
 };
 type Action = keyof typeof actions;
-const success: Record<Action, string> = {
+const success: Record<Exclude<Action, "password">, string> = {
   pages: "Page access updated",
   admin: "Administrator access granted",
   revokeAdmin: "Previous role restored",
   role: "Role updated", transfer: "Work reassigned", deactivate: "Access deactivated",
-  reactivate: "Access restored", remove: "Access permanently removed",
+  reactivate: "Access restored", remove: "Access removed",
 };
 
 const scopedPages = new Set(["dashboard", "work", "projects", "board", "sop"]);
@@ -86,20 +87,28 @@ function PageChoices({ person, value, onChange, disabled }: {
   </div>;
 }
 
-export function MemberDialog({ person, startOnPages, onClose }: {
-  person: Employee; startOnPages?: boolean; onClose: () => void;
+export function MemberDialog({ person, initialAction, onClose }: {
+  person: Employee; initialAction?: "pages" | "reactivate"; onClose: () => void;
 }) {
-  const { workspace, mode, mutate } = useCastle();
-  const [action, setAction] = useState<Action | undefined>(startOnPages ? "pages" : undefined);
+  const { workspace, mode, mutate, localAuth, employee, notify } = useCastle();
+  const client = useQueryClient();
+  const [action, setAction] = useState<Action | undefined>(initialAction);
+  const title = action === "reactivate" && initialAction ? "Restore Access" : action ? actions[action].title : "Manage Access";
+  const closeOnBack = !!initialAction || action === "pages";
   const [pages, setPages] = useState<PageAccess>(person.pageAccess ?? {});
   const [toId, setToId] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [showPasswords, setShowPasswords] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const target = { employeeId: person.id, revision: person.accessRevision ?? 0 };
   const available: Action[] = person.role === "Administrator" ? ["revokeAdmin"] : isActiveMember(person)
-    ? ["pages", "role", "admin", "transfer", "deactivate", "remove"] : ["reactivate", "transfer", "remove"];
+    ? ["pages", "role", "admin", "transfer", "deactivate", "remove"]
+    : person.accessStatus === "removed" ? ["reactivate"] : ["reactivate", "transfer", "remove"];
+  if (localAuth && employee.role === "Administrator" && person.role !== "Administrator" && isActiveMember(person)) {
+    available.unshift("password");
+  }
   const nextRole = person.role === "Employee" ? "Manager" : "Employee";
   const handoff = action === "transfer" || action === "remove" || action === "deactivate";
   const preview = useQuery({
@@ -126,11 +135,38 @@ export function MemberDialog({ person, startOnPages, onClose }: {
     setAction(next);
     setToId("");
     setConfirmed(false);
+    setShowPasswords(false);
     setError("");
     setStale(false);
   }
+  async function savePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready) return;
+    const fields = new FormData(event.currentTarget);
+    const password = String(fields.get("password"));
+    if (password !== fields.get("confirm")) {
+      setError("The passwords do not match.");
+      return;
+    }
+    setShowPasswords(false);
+    setSaving(true);
+    setError("");
+    try {
+      // Keep passwords out of the workspace mutation cache.
+      await setMemberPassword(target.employeeId, target.revision, password);
+      void client.invalidateQueries({ queryKey: ["access", "history"] });
+      notify("Temporary password set for " + person.name + ".");
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not set the password.");
+      if (err instanceof CastleError && [403, 404, 409].includes(err.status)) {
+        setStale(true);
+        void client.invalidateQueries({ queryKey: ["workspace"] });
+      }
+    } finally { setSaving(false); }
+  }
   async function submit() {
-    if (!action || !ready) return;
+    if (!action || action === "password" || !ready) return;
     let command: Command;
     switch (action) {
       case "pages": command = { type: "setPageAccess", ...target, pageAccess: pages }; break;
@@ -154,7 +190,7 @@ export function MemberDialog({ person, startOnPages, onClose }: {
   }
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
     <DialogContent className={styles.dialog + (action === "pages" ? " " + styles.pageDialog : "")}>
-      <DialogTitle>{action ? actions[action].title : "Manage Access"}</DialogTitle>
+      <DialogTitle>{title}</DialogTitle>
       <DialogDescription asChild>
         <div className={styles.person}>
           <Avatar person={person} />
@@ -169,7 +205,31 @@ export function MemberDialog({ person, startOnPages, onClose }: {
             <ChevronRight size={16} aria-hidden />
           </button>;
         })}
-      </div> : <div key={action} className={styles.confirm}>
+      </div> : action === "password" ? <form method="post" className={styles.confirm} onSubmit={savePassword}
+        onInput={() => { if (error && !stale) setError(""); }}>
+        <p>This signs {person.name} out on every device. Share the temporary password privately.
+          They’ll need to change it at their next sign-in.</p>
+        <input hidden readOnly name="username" autoComplete="username" value={person.email} />
+        <label className={styles.field}>New Password
+          <input type={showPasswords ? "text" : "password"} name="password" autoComplete="new-password" autoFocus
+            required minLength={12} maxLength={128} spellCheck={false} autoCapitalize="none"
+            aria-describedby="member-password-hint" disabled={!ready} />
+        </label>
+        <small id="member-password-hint">Use 12–128 characters.</small>
+        <label className={styles.field}>Confirm Password
+          <input type={showPasswords ? "text" : "password"} name="confirm" autoComplete="new-password"
+            required minLength={12} maxLength={128} spellCheck={false} autoCapitalize="none" disabled={!ready} />
+        </label>
+        <label className={styles.ack}>
+          <input type="checkbox" checked={showPasswords} disabled={!ready} onChange={e => setShowPasswords(e.target.checked)} />
+          Show passwords
+        </label>
+        {error && <p className={styles.danger} role="alert">{error}</p>}
+        <footer>
+          <button type="button" disabled={saving} onClick={() => choose()}>Back</button>
+          <button type="submit" className={styles.primary} disabled={!ready}>{saving ? "Saving…" : "Set Password"}</button>
+        </footer>
+      </form> : <div key={action} className={styles.confirm}>
         {action === "pages" && <PageChoices person={person} value={pages} disabled={saving || stale}
           onChange={value => { setPages(value); setError(""); }} />}
         {action === "role" && <p>Change {person.name} from <strong>{person.role}</strong> to <strong>{nextRole}</strong>?
@@ -195,13 +255,21 @@ export function MemberDialog({ person, startOnPages, onClose }: {
             I want to remove administrator access for {person.email}.
           </label>
         </>}
-        {action === "reactivate" && <p>Restore access as <strong>{person.role}</strong> on <strong>
-          {teamLabel(person.team)}</strong>?
-          They can sign in again with their existing password. Old sessions stay signed out.</p>}
+        {action === "reactivate" && <>
+          <p>Restore access as <strong>{person.role}</strong> on <strong>{teamLabel(person.team)}</strong>?
+            Their previous page permissions and conversation history will apply again.
+            Reassigned work stays with its current owners.</p>
+          {person.pageAccess && [true, false].map(granted => {
+            const pages = pageIds.filter(id => person.pageAccess?.[id] === granted);
+            return pages.length ? <small key={String(granted)}>{granted ? "Full access to " : "Blocked from "}
+              {pages.map(id => pageLabels[id]).join(", ")}</small> : null;
+          })}
+          {localAuth && <p>They can sign in with their existing email and password. Old sessions stay signed out.</p>}
+        </>}
         {action === "deactivate" && <p>Sign out {person.name} on every device and block sign-in, messages and calls.
           You can restore access from <strong>Deactivated Users</strong>.</p>}
-        {action === "remove" && <p>This closes access permanently. You won’t be able to reactivate this account or reuse its email.
-          Past work and conversations will stay in Castle.</p>}
+        {action === "remove" && <p>This signs {person.name} out everywhere and blocks sign-in.
+          Past work and conversations stay in Castle. You can restore this account from <strong>Removed Users</strong>.</p>}
         {action === "transfer" && <p>Move open work to another team member. Completed, live and archived records keep their original owners.</p>}
         {handoff && (preview.isError ? <div role="alert">Couldn’t check open listings. <button className={styles.retry}
           onClick={() => void preview.refetch()}>Try Again</button></div> :
@@ -212,7 +280,7 @@ export function MemberDialog({ person, startOnPages, onClose }: {
               <div><dt>Projects</dt><dd>{expected.projects}</dd></div>
               <div><dt>Listings</dt><dd>{expected.listings}</dd></div>
             </dl>
-            <label className={styles.select}>Reassign Open Work To
+            <label className={styles.field}>Reassign Open Work To
               <select required={required} value={toId} disabled={saving} onChange={e => setToId(e.target.value)}>
                 <option value="">{required ? "Choose A Team Member" : "Keep Current Assignments"}</option>
                 {recipients.map(p => <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}
@@ -225,13 +293,13 @@ export function MemberDialog({ person, startOnPages, onClose }: {
           </> : <p className={styles.none}>No open tasks, projects or listings to reassign.</p>)}
         {action === "remove" && <label className={styles.ack}>
           <input type="checkbox" checked={confirmed} disabled={saving} onChange={e => setConfirmed(e.target.checked)} />
-          I understand this removal is permanent.
+          I want to remove access for {person.email}.
         </label>}
         {error && <p className={styles.danger} role="alert">{error}</p>}
         <footer>
-          <button disabled={saving} onClick={() => action === "pages" ? onClose() : choose()}>{action === "pages" ? "Cancel" : "Back"}</button>
+          <button disabled={saving} onClick={() => closeOnBack ? onClose() : choose()}>{closeOnBack ? "Cancel" : "Back"}</button>
           <button disabled={!ready} className={action === "remove" || action === "deactivate" || action === "revokeAdmin" ? styles.destructive : styles.primary}
-            onClick={() => void submit()}>{saving ? "Saving…" : action === "pages" ? "Save Changes" : actions[action].title}</button>
+            onClick={() => void submit()}>{saving ? "Saving…" : action === "pages" ? "Save Changes" : title}</button>
         </footer>
       </div>}
     </DialogContent>

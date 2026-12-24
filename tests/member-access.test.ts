@@ -139,7 +139,7 @@ test("deactivation immediately denies access while retaining work and supports r
   for (const id of ["e2", "e3"]) assert.equal(scopedWorkspace(active, id).accessHistory, undefined);
 });
 
-test("transfers compare the preview with current work and permanently removed members stay inactive", () => {
+test("transfers compare the preview with current work and removal signs the member out", () => {
   const state = createSeed();
   assert.throws(() => apply(state, "e1", remove), { code: "TRANSFER_REQUIRED", status: 409 });
   assert.throws(() => apply(state, "e1", { ...transfer, expected: { ...expected, tasks: 2 } }), stale);
@@ -165,9 +165,36 @@ test("transfers compare the preview with current work and permanently removed me
   assert.equal(person(removed).accessRevision, 2);
   assert.equal(removed.tasks[0].assigneeId, "e6");
   assert.deepEqual(removed.accessHistory?.map(e => e.action), ["Removed", "Work reassigned", "Deactivated"]);
-  assert.throws(() => apply(removed, "e1", { type: "reactivateMember", employeeId: "e3", revision: 2 }), stale);
   assert.throws(() => scopedWorkspace(removed, "e3"), { status: 401 });
   assert(workspaceSchema.safeParse(removed).success);
+});
+
+test("only a current administrator can restore the same removed identity, without undoing transfers", () => {
+  const state = createSeed();
+  person(state).pageAccess = { messages: false, projects: true };
+  const paused = apply(state, "e1", deactivate);
+  const removed = apply(paused, "e1", { ...remove, toId: "e6", revision: 1, expected });
+  const invite = { type: "inviteUser", input: {
+    name: "Different name", email: person(removed).email.toUpperCase(), role: "Manager",
+  } } as const;
+  assert.throws(() => apply(paused, "e1", invite), /Deactivated Users/);
+  assert.throws(() => apply(removed, "e1", invite), /Removed Users/);
+  const restore = { type: "reactivateMember", employeeId: "e3", revision: 2 } as const;
+  assert.throws(() => apply(removed, "e2", restore), { status: 403 });
+  assert.throws(() => apply(removed, "e1", { ...restore, revision: 1 }), stale);
+  for (const change of [promote, deactivate, transfer, remove]) {
+    assert.throws(() => apply(removed, "e1", { ...change, revision: 2 }), stale);
+  }
+  const active = workspaceSchema.parse(apply(removed, "e1", restore));
+  assert.deepEqual(person(active), { ...person(state), accessRevision: 3, accessStatus: "active" });
+  assert.equal(scopedWorkspace(active, "e3").viewerId, "e3");
+  assert.deepEqual(active.tasks, removed.tasks);
+  assert.deepEqual(active.invitations, state.invitations);
+  assert.equal(active.employees.length, state.employees.length);
+  assert.equal(active.accessHistory?.[0].action, "Reactivated");
+  assert.match(active.accessHistory![0].detail, /Restored removed account/);
+  assert.throws(() => apply(active, "e1", invite), { code: "DUPLICATE_EMAIL" });
+  assert.throws(() => apply(active, "e1", { ...restore, revision: 3 }), stale);
 });
 
 test("new assignments to inactive people are rejected without erasing historical references", () => {

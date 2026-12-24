@@ -8,6 +8,7 @@ import { verifyOnboarding } from "./postgres-onboarding";
 import { verifySop } from "./sop-postgres";
 import { verifyMessenger } from "./messenger.integration";
 import { verifyMemberAccess } from "./postgres-access";
+import { verifyPasswords } from "./postgres-passwords";
 
 async function verify() {
   const address = process.env.CASTLE_TEST_URL;
@@ -779,6 +780,7 @@ async function verify() {
   const saved = reopened.tasks.find(item => item.id === taskId);
   assert.equal(saved?.status, "Done");
   assert.deepEqual(saved.comments.map(item => item.body).sort(), comments.sort(), "A concurrent update was lost");
+  await verifyPasswords({ admin: fresh, ownerId, get, post, workspace, session, rejected, invitationLink });
   assert.equal((await post("auth", { type: "logout" }, fresh)).status, 200);
   console.log("Session revocation, sign-in and persisted changes passed.");
 }
