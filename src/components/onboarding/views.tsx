@@ -105,7 +105,9 @@ export function ListingTable({ data, open, today, page, changePage, total, pendi
             {!item.archived && <RiskIndicator listing={item} today={today}/>}
             {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
           </div></td>
-          <td><Assignee person={people.get(item.assigneeId)}/></td>
+          <td aria-label={item.assigneeId ? undefined : "Unassigned specialist"}>
+            {item.assigneeId && <Assignee person={people.get(item.assigneeId)}/>}
+          </td>
           <td><Progress item={item}/></td>
           <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>
           <td><span className={s.mobileLabel}>Target Launch</span>{item.targetDate ? formatDay(item.targetDate) : "—"}</td>
@@ -176,6 +178,7 @@ export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
           onDrop={e => { e.preventDefault(); void drop(stage); }}>
           <h2>{stage}<span>{count}</span></h2>
           {items.map(item => <button key={item.id} className={s.card} aria-label={"Open " + item.name}
+            aria-description={item.assigneeId ? undefined : "Unassigned specialist"}
             disabled={moving?.id === item.id} aria-busy={moving?.id === item.id}
             data-dragging={dragging?.id === item.id} draggable={!item.archived && !moving}
             onDragStart={e => { setError(""); setDragging(item); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); }}
@@ -189,7 +192,7 @@ export function Pipeline({ data, open, today, move, showAll }: ViewProps & {
               {stage !== "Live" && <small>Due {formatDay(deadline(item.plan, stages.indexOf(stage), item.approvedOn))}</small>}
             </span>
             {item.stage !== "Live" && (nextFollowUp(item) || item.nextStep) && <FollowUp item={item} today={today}/>}
-            <Assignee person={people.get(item.assigneeId)}/>
+            {item.assigneeId && <Assignee person={people.get(item.assigneeId)}/>}
           </button>)}
           {!count && <p>No Listings</p>}
           {count > items.length && <button className={s.showAll} onClick={() => showAll(stage)}>View All {count} <ArrowRight size={14}/></button>}

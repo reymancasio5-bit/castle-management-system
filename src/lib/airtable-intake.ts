@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CastleError } from "./domain";
-import { emptyListing, listingInputSchema, propertyTypes, type ListingInput } from "./onboarding";
+import { emptyListing, listingUpdateSchema, propertyTypes, type ListingInput } from "./onboarding";
 
 // 06- Listing Detail Information & Rules in Owner & Listing Database (Customer).
 export const airtableSource = { baseId: "appfDJnjWhO3wYr2I", tableId: "tblu2fDEkHsq15cEw" } as const;
@@ -22,14 +22,14 @@ const delivery = z.strictObject({
   guests: z.number().nullable().optional(),
 });
 
-export function intakeListing(payload: unknown, assigneeId: string): {
+export function intakeListing(payload: unknown): {
   baseId: string; tableId: string; recordId: string; input: ListingInput;
 } {
   const invalid = () => new CastleError("Check the Airtable listing fields and record identifiers.", "INVALID_INTAKE");
   const parsed = delivery.safeParse(payload);
   if (!parsed.success) throw invalid();
   const { baseId, tableId, recordId, ...fields } = parsed.data;
-  const input = listingInputSchema.safeParse({ ...emptyListing(assigneeId), ...fields });
+  const input = listingUpdateSchema.safeParse({ ...emptyListing(""), ...fields });
   if (!input.success) throw invalid();
   return { baseId, tableId, recordId, input: input.data };
 }

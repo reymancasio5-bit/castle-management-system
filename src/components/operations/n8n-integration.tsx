@@ -29,7 +29,6 @@ function CopyField({ label, value }: { label: string; value: string }) {
 
 export function N8nIntegration() {
   const [settings, setSettings] = useState<N8nSettings>();
-  const [specialist, setSpecialist] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<"rotate" | "disconnect">();
@@ -44,7 +43,6 @@ export function N8nIntegration() {
       if (controller.signal.aborted) return;
       const issued = command?.type === "connect" || command?.type === "rotate";
       setSettings({ ...result, key: issued ? result.key : undefined });
-      setSpecialist(result.assigneeId);
       return true;
     }).catch(reason => {
       if (!controller.signal.aborted) {
@@ -66,38 +64,22 @@ export function N8nIntegration() {
     setError("");
     setConfirm(undefined);
     void request(command).then(saved => {
-      if (saved && command?.type === "assign") notify("Onboarding specialist updated.");
       if (saved && command?.type === "disconnect") notify("n8n disconnected.");
     });
   }
 
-  const valid = settings?.people.some(p => p.id === specialist);
-  const stale = settings?.configured && !settings.people.some(p => p.id === settings.assigneeId);
-  const changed = settings?.assigneeId !== specialist;
   const status = !settings ? busy ? "Loading…" : "Unavailable" : !settings.configured ? "Not Connected"
-    : stale ? "Needs specialist" : settings.lastReceivedAt ? "Connected" : "Awaiting first listing";
+    : settings.lastReceivedAt ? "Connected" : "Awaiting first listing";
 
   return <section className={s.integration} aria-label="n8n" aria-busy={busy}>
     <div className={s.header}>
       <span className="ops-icon-tile"><GitFork size={20} aria-hidden/></span>
-      <div><h3>n8n</h3><small>New Airtable listings enter the Onboarding Team pipeline at Intake.</small></div>
+      <div><h3>n8n</h3><small>New Airtable listings start unassigned at Intake. Choose a specialist on the Onboarding Team page.</small></div>
       <span className={"ops-badge " + s.status} data-connected={status === "Connected"} role="status">{status}</span>
     </div>
-    {settings && <div className={s.fields}>
-      <label className={s.field}>Onboarding specialist
-        <select required value={valid ? specialist : ""} disabled={busy || !!settings.key}
-          onChange={event => setSpecialist(event.target.value)}>
-          <option value="" disabled>Choose a specialist</option>
-          {settings.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        {!settings.people.length ? <small>Give a team member Onboarding Team access to continue.</small>
-          : stale ? <small className="ops-error">Select a new specialist and save to resume imports.</small>
-          : <small>Applies to new listings only.</small>}
-      </label>
-      <div className={s.field}>Castle webhook URL
-        <CopyField label="Webhook URL" value={window.location.origin + "/api/webhooks/airtable"}/>
-        <small>Use this URL in the n8n HTTP Request node.</small>
-      </div>
+    {settings && <div className={s.field}>Castle webhook URL
+      <CopyField label="Webhook URL" value={window.location.origin + "/api/webhooks/airtable"}/>
+      <small>Use this URL in the n8n HTTP Request node.</small>
     </div>}
     {settings?.key && <div className={s.key}>
       <strong role="status">Copy your webhook key now</strong>
@@ -108,16 +90,15 @@ export function N8nIntegration() {
     {error && <p role="alert" className="ops-error">{error}</p>}
     <div className={s.actions}>
       {settings && <>
-        {!settings.key && (!settings.configured || changed) &&
-          <button type="button" className="ops-btn ops-primary" disabled={busy || !valid}
-            onClick={() => submit({ type: settings.configured ? "assign" : "connect", assigneeId: specialist })}>
-            {settings.configured ? "Save specialist" : <><KeyRound size={15} aria-hidden/>Create webhook key</>}
+        {!settings.configured &&
+          <button type="button" className="ops-btn ops-primary" disabled={busy} onClick={() => submit({ type: "connect" })}>
+            <KeyRound size={15} aria-hidden/>Create webhook key
           </button>}
         <a className="ops-btn" href="/integrations/airtable-intake.n8n.json" download>
           <Download size={15} aria-hidden/>Download workflow
         </a>
         {settings.configured && !settings.key && <>
-          <button type="button" className="ops-btn" disabled={busy || !valid || changed}
+          <button type="button" className="ops-btn" disabled={busy}
             onClick={() => setConfirm("rotate")}>Rotate key</button>
           <button type="button" className={s.danger} disabled={busy} onClick={() => setConfirm("disconnect")}>Disconnect</button>
         </>}
@@ -137,8 +118,7 @@ export function N8nIntegration() {
           : "Castle will revoke the key and stop accepting new listings from n8n. Existing listings will stay in Castle."}</DialogDescription>
         <div className={s.actions}>
           <button className="ops-btn" type="button" onClick={() => setConfirm(undefined)}>Cancel</button>
-          <button className="ops-btn ops-primary" type="button" onClick={() => submit(confirm === "rotate"
-            ? { type: "rotate", assigneeId: specialist } : { type: "disconnect" })}>
+          <button className="ops-btn ops-primary" type="button" onClick={() => submit({ type: confirm })}>
             {confirm === "rotate" ? "Rotate key" : "Disconnect"}
           </button>
         </div>

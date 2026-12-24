@@ -6,7 +6,7 @@ Wait for **Check Castle**, **Back up, migrate and deploy**, and **Verify the liv
 
 ## Connect Airtable and n8n
 
-The release applies `016_airtable_intake.sql` and includes the importable n8n workflow. After deployment, follow [Airtable intake setup](../airtable/README.md). The webhook credentials are managed in Castle, Airtable and n8n. No additional GitHub or Compose secrets are required.
+The release applies migrations 016 and 017 and includes the importable n8n workflow. Migration 017 removes the integration's default specialist while keeping existing listing assignments, webhook keys and delivery receipts. After deployment, follow [Airtable intake setup](../airtable/README.md). The webhook credentials are managed in Castle, Airtable and n8n. No additional GitHub or Compose secrets are required.
 
 ## Configure OpenAI
 

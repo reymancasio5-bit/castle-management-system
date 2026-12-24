@@ -93,12 +93,28 @@ test("property notes work on older listings without changing saved assignments o
   assert.equal(listingInputSchema.safeParse({ ...input, notes: "a".repeat(4001) }).success, false);
 });
 
-test("a current specialist is required at intake and each stage uses its assigned owner", () => {
+test("a current specialist is required for manual creation and each stage uses its assigned owner", () => {
   assert.equal(listingInputSchema.safeParse({ ...input, assigneeId: "" }).success, false);
   assert.throws(() => start({ assigneeId: "absent" }), { code: "INVALID_ASSIGNEE" });
   assert.throws(() => start({ plan: { ...plan, listingOwnerId: "absent" } }), { code: "INVALID_PLAN" });
   assert.deepEqual(phases.map((_, index) => phaseOwner(preparation, index, people)),
     [actor.id, actor.id, actor.id, writer.id, reviewer.id, lead.id]);
+});
+
+test("only unassigned Intake listings can stay blank during an edit", () => {
+  const assigned = start();
+  const input = { ...listingInput(assigned), assigneeId: "" };
+  const update = { type: "update", id: assigned.id, version: assigned.version, input } as const;
+  assert.equal(listingRequest.safeParse(update).success, true);
+  assert.equal(listingRequest.safeParse({ ...update, input: { ...preparation, assigneeId: "" } }).success, false);
+  assert.throws(() => changeListing(update, assigned, actor, people), { code: "INVALID_ASSIGNEE" });
+  assert.throws(() => changeListing({ type: "create", input }, undefined, actor, people), { code: "INVALID_ASSIGNEE" });
+  const unassigned = { ...assigned, assigneeId: "" };
+  assert.equal(changeListing(update, unassigned, actor, people).listing.assigneeId, "");
+  const selected = changeListing({ ...update, input: { ...input, assigneeId: writer.id } }, unassigned, actor, people);
+  assert.equal(selected.listing.assigneeId, writer.id);
+  assert.equal(selected.event.actorId, actor.id);
+  assert.equal(selected.event.text, "Assigned to " + writer.name);
 });
 
 test("unavailable past assignments do not prevent editing notes or grant approval to someone else", () => {

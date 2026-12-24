@@ -2,15 +2,10 @@ import { z } from "zod";
 import { requestJson } from "./api";
 import { CastleError } from "./domain";
 
-export const n8nCommand = z.union([
-  z.strictObject({ type: z.enum(["connect", "assign", "rotate"]), assigneeId: z.string().trim().min(1).max(120) }),
-  z.strictObject({ type: z.literal("disconnect") }),
-]);
+export const n8nCommand = z.strictObject({ type: z.enum(["connect", "rotate", "disconnect"]) });
 
 const settings = z.strictObject({
   configured: z.boolean(),
-  assigneeId: z.string(),
-  people: z.array(z.strictObject({ id: z.string(), name: z.string() })),
   lastReceivedAt: z.iso.datetime().nullable(),
   key: z.string().min(1).optional(),
 });

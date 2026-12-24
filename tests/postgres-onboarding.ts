@@ -350,8 +350,9 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   await verifyIntake({
     origin, admin, member, ownerId, rejected, assigneeId: employee.id,
     setEligible: enabled => workspace(admin, assign(enabled ? ONBOARDING_TEAM : employee.team)),
-    list: () => list(admin),
+    list: (assigneeId = "") => list(admin, { assigneeId }),
     detail: id => detail(admin, { type: "detail", id }),
+    update: ({ id, version }, input) => detail(admin, { type: "update", id, version, input }),
     remove: listing => ok(admin, batch("delete", [listing])),
   });
 }

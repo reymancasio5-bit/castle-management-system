@@ -15,7 +15,8 @@ import { PlanFields, Workflow, IssueReports } from "./workflow";
 import { formatDay } from "@/components/work/work-logic";
 import type { ListingFile } from "@/lib/listing-files";
 import {
-  channels, checklist, contactKinds, emptyListing, followUpDue, listingInput, listingInputSchema, nextFollowUp, propertyTypes, stages,
+  channels, checklist, contactKinds, emptyListing, followUpDue, listingInput, listingInputSchema, listingUpdateSchema,
+  nextFollowUp, propertyTypes, stages,
   type ContactKind, type Listing, type ListingEvent, type ListingInput, type Stage, type TeamMember,
 } from "@/lib/onboarding";
 import { AttachmentPicker, ListingAttachments } from "./listing-attachments";
@@ -71,7 +72,8 @@ function Routing({ input, change, people, creating }: { input: ListingInput; cha
     <label className={s.field}>
       Onboarding Specialist
       <span className={s.person}>
-        {member ? <i aria-hidden="true" style={{ background: member.color }}>{member.initials}</i> : <UserRound size={16}/>}
+        {member ? <i aria-hidden="true" style={{ background: member.color }}>{member.initials}</i> :
+          input.assigneeId && <UserRound size={16}/>}
         <select name="assigneeId" aria-label="Assigned to" value={input.assigneeId}
           onChange={event => change({ assigneeId: event.target.value })}>
           {!input.assigneeId && <option value="" disabled>Choose a specialist</option>}
@@ -379,7 +381,7 @@ export function ListingPanel({
   }
 
   function save(input: ListingInput, version?: number, form?: HTMLFormElement, change?: Partial<ListingInput>) {
-    const result = listingInputSchema.safeParse(input);
+    const result = (listing ? listingUpdateSchema : listingInputSchema).safeParse(input);
     if (!result.success) {
       const issue = result.error.issues[0];
       setError(issue.message);

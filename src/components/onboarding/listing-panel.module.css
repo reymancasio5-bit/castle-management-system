@@ -267,7 +267,7 @@
   line-height: 23px;
   font-style: normal;
 }
-.field .person select { padding-left: 39px; }
+.field .person :where(i, svg) + select { padding-left: 39px; }
 .plan {
   background: color-mix(in srgb, var(--link) 4%, var(--paper));
   border: 1px solid color-mix(in srgb, var(--link) 14%, var(--paper));

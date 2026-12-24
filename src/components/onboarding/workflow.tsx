@@ -106,9 +106,11 @@ function TaskDialog({ input, people, change, step, close }: Controls & { step: t
           {progressStates.map(value => <option key={value}>{value}</option>)}
         </select></label>
         <label className={s.field}>Responsible person<select value={owner} disabled={waiting} onChange={e => update({ ...task, ownerId: e.target.value })}>
+          {!owner && <option value="" disabled>{waiting ? "No specialist assigned" : "Choose a person"}</option>}
           {ownerOptions(people)}
         </select></label>
-        {waiting && <p className={s.hint}>The original assignee remains responsible for follow-up.</p>}
+        {waiting && <p className={s.hint}>{owner ? "The original assignee remains responsible for follow-up." :
+          "Assign an onboarding specialist to take responsibility for follow-up."}</p>}
         {(waiting || task.status === "On Hold") && <label className={s.field}>
           {waiting ? "Reason for waiting" : "Hold approval and reason"}
           <textarea required maxLength={1000} rows={2} value={task.reason} onChange={e => update({ ...task, reason: e.target.value })}/>
@@ -170,7 +172,7 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
             <small>{complete}/{group.length}</small><ChevronDown size={15}/>
           </button>
           {active && <div className={w.contents}>
-            <div><strong>{schedule[i].owner} · {owner?.name || "Unassigned"}</strong>
+            <div><strong>{schedule[i].owner}{(owner || input.assigneeId) && " · " + (owner?.name || "Unassigned")}</strong>
               <p>{schedule[i].trigger}</p>
             </div>
             {i === 4 && !reviewer && <p className={w.callout}>No active reviewer is available. Contact an administrator.</p>}
@@ -277,6 +279,7 @@ export function IssueReports({ input, change, people, archived }: Controls & { a
           <label className={s.field}>Proposed solution and next steps<textarea {...field("next")}/></label>
           <div className={s.pair}>
             <label className={s.field}>Responsible person<select required value={draft.ownerId} onChange={e => setDraft({ ...draft, ownerId: e.target.value })}>
+              {!draft.ownerId && <option value="" disabled>Choose a person</option>}
               {ownerOptions(people)}
             </select></label>
             <label className={s.field}>Estimated resolution<input type="date" required value={draft.estimated} onChange={e => setDraft({ ...draft, estimated: e.target.value })}/></label>

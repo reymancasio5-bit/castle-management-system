@@ -7,7 +7,7 @@ import { CastleError } from "@/lib/domain";
 import { downloadBlob, requestFile } from "@/lib/file-transfer";
 import { validateListingFiles, type FileMutation, type ListingFile } from "@/lib/listing-files";
 import {
-  detailSchema, listingInput, listingInputSchema, listingRequest, resultsSchema,
+  detailSchema, listingInput, listingUpdateSchema, listingRequest, resultsSchema,
   type Detail, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type ListingWrite, type Stage,
 } from "@/lib/onboarding";
 import { useCastle } from "../castle-context";
@@ -128,7 +128,7 @@ export function useListings(filters: ListingQuery, id?: string) {
     finally { if (files?.length) write.reset(); }
   }
   async function move(item: Listing, stage: Stage) {
-    const result = listingInputSchema.safeParse({ ...listingInput(item), stage });
+    const result = listingUpdateSchema.safeParse({ ...listingInput(item), stage });
     if (!result.success) throw new Error(result.error.issues[0].message);
     await write.mutateAsync({
       value: { type: "update", id: item.id, version: item.version, input: result.data },

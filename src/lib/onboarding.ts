@@ -43,10 +43,9 @@ const fields = z.strictObject({
     new Set(items).size === items.length && items.every(item => checklist.some(step => step.id === item)),
   "Select valid checklist items."),
 });
-export const listingInputSchema = fields.superRefine((input, ctx) => {
+const validatedFields = fields.superRefine((input, ctx) => {
   const { plan } = input;
   const problem = (message: string, path = "plan") => ctx.addIssue({ code: "custom", path: [path], message });
-  if (!input.assigneeId) problem("Assign an onboarding specialist.", "assigneeId");
   if (plan.prepDeadline && (plan.prepDeadline < businessDate(plan.start, 1) || businessDate(plan.prepDeadline) !== plan.prepDeadline))
     problem("Choose a business day on or after the start of preparation.");
   if (new Set(plan.issues.map(i => i.id)).size !== plan.issues.length) problem("Each report must have its own ID.");
@@ -67,6 +66,10 @@ export const listingInputSchema = fields.superRefine((input, ctx) => {
   if (blocked) problem(blocked);
   if (plan.licence === "Submitted" && !plan.licenceFollowUp) problem("Schedule a follow-up for the pending STR licence.");
 });
+const specialistRequired = { message: "Assign an onboarding specialist.", path: ["assigneeId"] };
+export const listingInputSchema = validatedFields.refine(input => !!input.assigneeId, specialistRequired);
+// Unassigned listings can be edited at Intake until the team chooses a specialist.
+export const listingUpdateSchema = validatedFields.refine(input => input.stage === "Intake" || !!input.assigneeId, specialistRequired);
 export type ListingInput = z.infer<typeof listingInputSchema>;
 export function emptyListing(assigneeId: string): ListingInput {
   return {
@@ -103,6 +106,8 @@ export type ListingEvent = z.infer<typeof eventSchema>;
 export const teamMemberSchema = z.object({ id, name: text(), initials: z.string(), color: z.string(),
   role: z.enum(["Administrator", "Manager", "Employee"]).optional() });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
+type ListingActor = Pick<TeamMember, "id" | "name" | "role">;
+export const airtableActor = { id: "airtable", name: "Airtable" } as const;
 
 export const filters = ["all", "active", "due", "blocked", "live", "archived"] as const;
 export const sorts = ["recent", "launch", "followUp", "name"] as const;
@@ -117,7 +122,7 @@ export const listingRequest = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("detail"), id, before: id.optional() }),
   z.strictObject({ type: z.literal("create"), input: listingInputSchema }),
-  z.strictObject({ type: z.literal("update"), id, version, input: listingInputSchema }),
+  z.strictObject({ type: z.literal("update"), id, version, input: listingUpdateSchema }),
   z.strictObject({ type: z.literal("archive"), id, version, archived: z.boolean() }),
   z.strictObject({
     type: z.literal("batch"), action: z.enum(["archive", "restore", "delete"]),
@@ -180,7 +185,7 @@ export function planListingBatch(command: ListingBatch, listings: Listing[], act
   }, item, actor, people)) };
 }
 
-function advancePlan(input: ListingInput, previous: Listing | undefined, actor: TeamMember, people: TeamMember[]) {
+function advancePlan(input: ListingInput, previous: Listing | undefined, actor: ListingActor, people: TeamMember[]) {
   const { plan } = input;
   const old = previous?.plan;
   const today = onboardingToday();
@@ -267,7 +272,7 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
 
 // Shared by demo storage and the authenticated transaction. Clients can submit
 // listing fields only. Identity, event content, time and revision come from here.
-export function changeListing(command: ListingWrite, previous: Listing | undefined, actor: TeamMember, people: TeamMember[]) {
+export function changeListing(command: ListingWrite, previous: Listing | undefined, actor: ListingActor, people: TeamMember[]) {
   if (command.type !== "create") {
     if (!previous || command.id !== previous.id) throw missingListing();
     if ("version" in command && command.version !== previous.version) {
@@ -294,7 +299,11 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
   if (!("input" in command)) throw missingListing();
   const input = structuredClone(command.input);
   const assignee = people.find(person => person.id === input.assigneeId);
-  if (!assignee) throw new CastleError("Choose a current onboarding team member or administrator.", "INVALID_ASSIGNEE", 400);
+  const unassignedIntake = !input.assigneeId && input.stage === "Intake" &&
+    (previous ? !previous.assigneeId : actor.id === airtableActor.id);
+  if (!assignee && !unassignedIntake) {
+    throw new CastleError("Choose a current onboarding team member or administrator.", "INVALID_ASSIGNEE", 400);
+  }
   const workflow = advancePlan(input, previous, actor, people);
   input.targetDate ||= deadline(input.plan, 5);
   const listing: Listing = { ...input, id: previous?.id ?? crypto.randomUUID(), version: (previous?.version ?? 0) + 1,

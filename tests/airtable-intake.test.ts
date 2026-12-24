@@ -45,7 +45,7 @@ async function trigger(values: Record<string, string>, status = "created", secre
   });
   await result;
   assert.equal(confirmation, status);
-  return intakeListing(payload, "specialist");
+  return intakeListing(payload);
 }
 
 test("the Airtable script maps bilingual listing fields and excludes unrequested information", async () => {
@@ -59,7 +59,7 @@ test("the Airtable script maps bilingual listing fields and excludes unrequested
   });
   assert.equal(listing.recordId, recordId);
   assert.equal(listing.input.stage, "Intake");
-  assert.equal(listing.input.assigneeId, "specialist");
+  assert.equal(listing.input.assigneeId, "");
   assert.equal(listing.input.name, "湖畔小屋");
   assert.equal(listing.input.address, "100 Example Street, Unit 2, Toronto, ON, A1A 1A1, CA");
   assert.equal(listing.input.propertyType, "House");

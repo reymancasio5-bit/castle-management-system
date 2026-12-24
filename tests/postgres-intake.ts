@@ -2,18 +2,19 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { airtableSource } from "../src/lib/airtable-intake";
 import type { N8nCommand, N8nSettings } from "../src/lib/n8n";
-import type { Detail, Listing, Results } from "../src/lib/onboarding";
+import { listingInput, type Detail, type Listing, type ListingInput, type Results } from "../src/lib/onboarding";
 
 // Use the disposable server's normal session and onboarding routes for all assertions.
-export async function verifyIntake({ origin, admin, member, ownerId, assigneeId, rejected, setEligible, list, detail, remove }: {
+export async function verifyIntake({ origin, admin, member, ownerId, assigneeId, rejected, setEligible, list, detail, update, remove }: {
   origin: string; admin: string; member: string; ownerId: string; assigneeId: string;
   rejected: (response: Response, status: number) => Promise<void>;
   setEligible: (enabled: boolean) => Promise<unknown>;
-  list: () => Promise<Results>;
+  list: (assigneeId?: string) => Promise<Results>;
   detail: (id: string) => Promise<Detail>;
+  update: (listing: Listing, input: ListingInput) => Promise<Detail>;
   remove: (listing: Listing) => Promise<unknown>;
 }) {
-  const settings = (cookie: string, command?: N8nCommand, overrides = {}) => fetch(origin + "/api/integrations/n8n", {
+  const settings = (cookie: string, command?: unknown, overrides = {}) => fetch(origin + "/api/integrations/n8n", {
     method: command ? "POST" : "GET", redirect: "error", body: JSON.stringify(command),
     headers: { origin, cookie, "X-Castle-Request": "workspace", "Content-Type": "application/json", ...overrides },
   });
@@ -21,7 +22,11 @@ export async function verifyIntake({ origin, admin, member, ownerId, assigneeId,
     const response = await settings(admin, command);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/i);
-    return response.json();
+    const data = await response.json();
+    if (!command || command.type === "disconnect") {
+      assert.deepEqual(Object.keys(data).sort(), ["configured", "lastReceivedAt"]);
+    }
+    return data;
   }
   const property = {
     name: "Cedar cottage", address: "280 Test Avenue, Unit 9", contactName: "Test Owner",
@@ -38,22 +43,22 @@ export async function verifyIntake({ origin, admin, member, ownerId, assigneeId,
     });
   };
 
-  const connect = { type: "connect", assigneeId: ownerId } as const;
+  const connect = { type: "connect" } as const;
   await rejected(await settings(""), 401);
   await rejected(await settings(member), 403);
   await rejected(await settings(member, connect), 403);
   await rejected(await settings(admin, connect, { origin: "https://other.example" }), 403);
   await rejected(await settings(admin, connect, { "X-Castle-Request": "" }), 403);
-  assert.equal((await configure()).configured, false);
+  await rejected(await settings(admin, { ...connect, assigneeId: ownerId }), 400);
+  assert.deepEqual(await configure(), { configured: false, lastReceivedAt: null });
 
-  await setEligible(true);
   const initial = await configure(connect);
   assert(initial.configured && typeof initial.key === "string" && initial.key.length >= 32);
-  await rejected(await settings(member, { type: "rotate", assigneeId }), 403);
-  const assignment = await configure({ type: "assign", assigneeId });
-  assert.equal(assignment.assigneeId, assigneeId);
-  assert(!("key" in assignment) && !JSON.stringify(assignment).includes(initial.key));
-  const { key } = await configure({ type: "rotate", assigneeId });
+  assert(!("assigneeId" in initial) && !("people" in initial));
+  await rejected(await settings(member, { type: "rotate" }), 403);
+  await rejected(await settings(admin, { type: "assign", assigneeId: ownerId }), 400);
+  await rejected(await settings(admin, { type: "rotate", assigneeId: ownerId }), 400);
+  const { key } = await configure({ type: "rotate" });
   assert(typeof key === "string" && key.length >= 32 && key !== initial.key);
   await rejected(await deliver(), 401);
   await rejected(await deliver(initial.key), 401);
@@ -62,7 +67,7 @@ export async function verifyIntake({ origin, admin, member, ownerId, assigneeId,
     { baseId: "app00000000000000" }, { tableId: "tbl00000000000000" }, { recordId: "invalid" },
     { address: "  " }, { stage: "Live" }, { assigneeId: ownerId }, { credentials: "unrelated field" },
   ]) await rejected(await deliver(key, invalid), 400);
-  assert.equal((await configure()).lastReceivedAt, null);
+  assert.deepEqual(await configure(), { configured: true, lastReceivedAt: null });
   assert.equal((await list()).counts.all, 0);
 
   // A simultaneous retry must commit one listing, one activity and one receipt.
@@ -78,29 +83,43 @@ export async function verifyIntake({ origin, admin, member, ownerId, assigneeId,
   assert.equal(counts.all, 1);
   const saved = await detail(listings[0].id);
   assert.equal(saved.listing.stage, "Intake");
-  assert.equal(saved.listing.assigneeId, assigneeId);
+  assert.equal(saved.listing.assigneeId, "");
+  assert.deepEqual((await list("unassigned")).listings.map(row => row.id), [saved.listing.id]);
   for (const field of Object.keys(property) as (keyof typeof property)[]) {
     assert.equal(saved.listing[field], property[field]);
   }
   assert.equal(saved.events.length, 1);
-  assert.equal(saved.events[0].actorId, assigneeId);
+  assert.equal(saved.events[0].actorId, "airtable");
+  assert.equal(saved.events[0].actorName, "Airtable");
   assert.match(saved.events[0].text, /Airtable/i);
   assert(!JSON.stringify(saved).includes(key));
+
+  // Intake stays editable before a specialist is chosen on the Onboarding page.
+  const edited = await update(saved.listing, { ...listingInput(saved.listing), notes: "Confirm parking with owner." });
+  assert.equal(edited.listing.stage, "Intake");
+  assert.equal(edited.listing.assigneeId, "");
+  assert.equal(edited.listing.notes, "Confirm parking with owner.");
+  assert.deepEqual(await detail(saved.listing.id), edited);
+  await setEligible(true);
+  const assigned = await update(edited.listing, { ...listingInput(edited.listing), assigneeId });
+  assert.equal(assigned.listing.assigneeId, assigneeId);
+  assert.equal(assigned.listing.stage, "Intake");
+  assert.deepEqual((await list("unassigned")).listings, []);
+  assert.deepEqual((await list(assigneeId)).listings.map(row => row.id), [saved.listing.id]);
   const retry = await deliver(key, { name: "Changed title", address: "18 Another Street" });
   assert.equal(retry.status, 200);
   assert.deepEqual(await retry.json(), { status: "duplicate" });
   await rejected(await deliver(key, { recordId: recordId(), address: "280 TEST   Avenue, Unit 9" }), 409);
-  assert.deepEqual(await detail(saved.listing.id), saved);
-  await remove(saved.listing);
+  assert.deepEqual(await detail(saved.listing.id), assigned);
+  await remove(assigned.listing);
   const replay = await deliver(key);
   assert.equal(replay.status, 200);
   assert.deepEqual(await replay.json(), { status: "duplicate" });
 
   await setEligible(false);
-  await rejected(await deliver(key, { recordId: recordId() }), 409);
   assert.equal((await configure({ type: "disconnect" })).configured, false);
   await rejected(await deliver(key, { recordId: recordId() }), 401);
   const remaining = await list();
   assert.equal(remaining.counts.all + remaining.counts.archived, 0);
-  console.log("Airtable intake permissions, key rotation, assignment, deduplication and disconnection passed.");
+  console.log("Airtable intake permissions, key rotation, unassigned edits, manual assignment and deduplication passed.");
 }
