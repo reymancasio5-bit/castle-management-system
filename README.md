@@ -76,11 +76,17 @@ Check **Pending invitations** for outstanding links and **Access history** to se
 
 Use the sparkle button in the top right corner. Castle sends the question, up to six previous messages and a limited summary of visible tasks and projects to OpenAI. Task and project titles may contain sensitive information. Leave credentials and confidential details out of titles and chat. Clear the conversation with the trash button. Chat stays in the current browser session's memory. The assistant cannot edit records.
 
-Opening an active listing automatically requests a brief analysis in the Next Step area for users with both Onboarding Team and Assistant access. The analysis uses stage, checklist progress, risk, issue counts and dates. It excludes the address, contact details, files, property notes and other free text. Manual next steps stay separate. The browser can reuse a result for ten minutes for that viewer, listing revision and day.
+Opening an active listing shows a brief analysis in the Next Step area for users with both Onboarding Team and Assistant access. The analysis uses stage, checklist progress, risk, issue counts and dates. It excludes the address, contact details, files, property notes and other free text. Manual next steps stay separate.
+
+The browser saves your last successful analysis for each listing. Reopening or reloading an unchanged listing reuses it, even on another day. Check the generated date when reading time-sensitive advice. Castle requests a new analysis when the listing version or last update changes, or when this browser has no saved result for your account.
 
 ### Analyze a listing file
 
-Open a listing, choose **Files** and select **Analyze with AI** under a file. You need Onboarding Team and Assistant access. Castle sends that file's contents and a limited listing status summary to OpenAI only when you select the action. Each request may incur API charges. Review the file for confidential information, including embedded data, before sending it. The analysis appears below the file and clears when you dismiss it or leave the Files tab. Castle does not save it to the listing or chat.
+Open a listing, choose **Files** and select **Analyze with AI** under a file. You need Onboarding Team and Assistant access. Each generation sends that file's contents and a limited listing status summary to OpenAI and may incur API charges. Review the file for confidential information, including embedded data, before sending it.
+
+Your last successful analysis appears below the file even after you reload or edit the listing. **Show analysis** reopens a dismissed result for free. Select **Generate** to request a fresh analysis. If you cancel or the request fails, the previous result stays available.
+
+Listing and file analyses are saved in this browser's site data for your account. They can remain on the device after sign-out. Clearing site data removes them. The cache stores the answer, date and record identifiers without copying the original file into browser storage. Castle keeps these answers separate from the listing and chat.
 
 The assistant reads multilingual documents, including Chinese meeting transcripts, and reports key decisions, risks, dates and recommended actions in English. Check the source before acting on the findings.
 

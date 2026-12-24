@@ -52,7 +52,8 @@ async function openFiles(page: Page, options: {
   await page.goto("/#castle/onboarding");
   await page.getByRole("button", { name: "Open Cedar House", exact: true }).click();
   const panel = page.getByRole("dialog", { name: listing.name, exact: true });
-  await panel.getByRole("button", { name: "Files", exact: true }).click();
+  const filesTab = panel.getByRole("button", { name: "Files", exact: true });
+  await filesTab.click();
   const rows = panel.getByRole("list", { name: "Listing files" }).getByRole("listitem");
   const file = rows.filter({ hasText: fileName });
   const zip = rows.filter({ hasText: "photos.zip" });
@@ -60,12 +61,12 @@ async function openFiles(page: Page, options: {
   const analysis = file.getByRole("region", { name: "AI Analysis" });
   await expect(file).toBeVisible();
   expect(requests).toEqual([]);
-  return { requests, downloads, panel, file, zip, analyze, analysis };
+  return { requests, downloads, panel, file, zip, analyze, analysis, filesTab, listing, workspace };
 }
 
 test("analysis sends only the selected file reference and displays the response beside that file", async ({ page }, info) => {
   const response = Promise.withResolvers<void>();
-  const { requests, downloads, zip, analyze, analysis } = await openFiles(page, {
+  const { requests, downloads, file, zip, analyze, analysis } = await openFiles(page, {
     respond: async route => {
       await response.promise;
       await success(route);
@@ -87,6 +88,68 @@ test("analysis sends only the selected file reference and displays the response 
   await page.screenshot({ path: info.outputPath("attachment-analysis.png"), animations: "disabled" });
   await analysis.getByRole("button", { name: "Dismiss analysis" }).click();
   await expect(analysis).toHaveCount(0);
+  await file.getByRole("button", { name: "Show analysis" }).click();
+  await expect(analysis.getByText(answer)).toBeVisible();
+  expect(requests).toEqual([requestBody]);
+});
+
+test("file analysis survives listing edits and reloads until Generate succeeds", async ({ page }) => {
+  const updated = "Confirm the parking space number with the owner.";
+  const { requests, analyze, analysis, filesTab, listing } = await openFiles(page, {
+    respond: (route, attempt) => {
+      if (attempt === 1) return success(route);
+      if (attempt === 2) return route.fulfill({ json: { text: updated } });
+      return route.fulfill({ status: 503, json: { error: { code: "AI_UNAVAILABLE", message: "Try again later." } } });
+    },
+  });
+  const generate = analysis.getByRole("button", { name: "Generate", exact: true });
+  await analyze.click();
+  await expect(analysis.getByText(answer)).toBeVisible();
+  listing.version++;
+  await page.reload();
+  await filesTab.click();
+  await expect(analysis.getByText(answer)).toBeVisible();
+  expect(requests).toEqual([requestBody]);
+
+  await generate.click();
+  await expect(analysis.getByText(updated)).toBeVisible();
+  await expect(analysis).not.toContainText(answer);
+  await page.reload();
+  await filesTab.click();
+  await expect(analysis.getByText(updated)).toBeVisible();
+  expect(requests).toEqual([requestBody, requestBody]);
+
+  await generate.click();
+  await expect(analysis.getByRole("alert")).toContainText("Try again later.");
+  await expect(analysis.getByText(updated)).toBeVisible();
+  await page.reload();
+  await filesTab.click();
+  await expect(analysis.getByText(updated)).toBeVisible();
+  await expect(analysis.getByRole("alert")).toHaveCount(0);
+  expect(requests).toHaveLength(3);
+});
+
+test("blocked browser storage still allows analysis and warns that it could not be saved", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Storage blocked", "SecurityError"); } });
+  });
+  const { analyze, analysis, requests } = await openFiles(page);
+  await analyze.click();
+  await expect(analysis.getByText(answer)).toBeVisible();
+  await expect(analysis).toContainText("Couldn’t save this analysis");
+  expect(requests).toEqual([requestBody]);
+});
+
+test("a second specialist using the same browser cannot see the first specialist's saved analysis", async ({ page }) => {
+  const { analyze, analysis, filesTab, workspace, requests } = await openFiles(page);
+  await analyze.click();
+  await expect(analysis.getByText(answer)).toBeVisible();
+  workspace.viewerId = "e7";
+  await page.reload();
+  await filesTab.click();
+  await expect(analyze).toBeVisible();
+  await expect(analysis).toHaveCount(0);
+  expect(requests).toEqual([requestBody]);
 });
 
 test("a failed analysis can be retried on a narrow screen with a long Chinese file name", async ({ page }, info) => {

@@ -20,6 +20,7 @@ import {
   type ContactKind, type Listing, type ListingEvent, type ListingInput, type Stage, type TeamMember,
 } from "@/lib/onboarding";
 import { AttachmentPicker, ListingAttachments } from "./listing-attachments";
+import { analysisKey, readAnalysis, saveAnalysis } from "./analysis-cache";
 import { ListingActions, ListingConfirmation, type ApplyListingAction, type ListingTarget } from "./listing-actions";
 import s from "./listing-panel.module.css";
 
@@ -176,14 +177,29 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
   </form>;
 }
 
-function NextStep({ listing, today }: { listing: Listing; today: string }) {
+function NextStep({ listing }: { listing: Listing }) {
   const { employee, localAuth, mode } = useCastle();
-  const { id, version, nextStep } = listing;
-  const enabled = localAuth && hasPage(employee, "assistant") && !listing.archived && listing.stage !== "Live";
+  const { id, version, updatedAt, nextStep } = listing;
+  const enabled = localAuth && hasPage(employee, "assistant") && hasPage(employee, "onboarding") &&
+    !listing.archived && listing.stage !== "Live";
+  const key = analysisKey(mode, employee.id, id);
+  // Logging activity can change follow-up risk without incrementing the editable version.
+  const revision = version + ":" + updatedAt;
   const analysis = useQuery({
-    queryKey: ["onboarding", mode, employee.id, "analysis", id, version, today],
-    queryFn: ({ signal }) => analyzeListing(id, version, signal),
-    enabled, staleTime: 10 * 60_000, gcTime: 10 * 60_000,
+    queryKey: ["onboarding", mode, employee.id, "analysis", id, revision],
+    initialData: () => enabled ? readAnalysis(key, revision) : undefined,
+    queryFn: async ({ signal }) => {
+      async function load() {
+        // Another tab may have finished while this one waited for the lock.
+        const saved = readAnalysis(key, revision);
+        if (saved) return saved;
+        const text = await analyzeListing(id, version, signal);
+        signal.throwIfAborted();
+        return saveAnalysis(key, text, revision);
+      }
+      return navigator.locks ? navigator.locks.request(key, { signal }, load) : load();
+    },
+    enabled, staleTime: Infinity,
     retry: false, retryOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   const error = analysis.error instanceof CastleError ? analysis.error : null;
@@ -193,13 +209,16 @@ function NextStep({ listing, today }: { listing: Listing; today: string }) {
   return <>
     {(nextStep || !showAnalysis) && <div><span>Next Step</span><p>{nextStep || "No next step recorded."}</p></div>}
     {showAnalysis && <div className={s.analysis}>
-      <span><Sparkles size={14} aria-hidden/> AI Analysis</span>
+      <span><Sparkles size={14} aria-hidden/> AI Analysis
+        {analysis.isSuccess && <time dateTime={analysis.data.generatedOn}>Generated {formatDay(analysis.data.generatedOn)}</time>}
+      </span>
       <p role="status" className={analysis.isSuccess ? undefined : s.hint}>
-        {analysis.isPending ? "Reviewing listing progress…" : analysis.isSuccess ? analysis.data :
+        {analysis.isPending ? "Reviewing listing progress…" : analysis.isSuccess ? analysis.data.text :
           needsSetup ? "Set up AI on the server to enable listing analysis." :
           error?.status === 409 ? "Reopen the listing to review the latest changes." :
           error?.code.startsWith("AI_") || error?.code === "RATE_LIMITED" ? error.message : "Analysis is temporarily unavailable."}
       </p>
+      {analysis.isSuccess && !analysis.data.persisted && <small className={s.hint}>Couldn’t save this analysis in your browser.</small>}
       {analysis.isError && !needsSetup && error?.status !== 409 &&
         <button type="button" onClick={() => void analysis.refetch()}>Retry analysis</button>}
     </div>}
@@ -230,7 +249,7 @@ function ListingDetails({ listing, people, change, confirmAction }: {
               <strong>{targetDate ? formatDay(targetDate) : "Not Scheduled"}</strong>
             </div>
           </div>
-          <NextStep listing={listing} today={today}/>
+          <NextStep listing={listing}/>
           {listing.blocker && <div className={s.blocker}>
             <span><CircleAlert size={14}/> Blocker</span><p>{listing.blocker}</p>
           </div>}

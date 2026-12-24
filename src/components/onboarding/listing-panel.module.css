@@ -280,6 +280,8 @@
 .plan span { font-size: 12px; font-weight: 570; color: var(--secondary); margin-bottom: 4px; }
 .plan > div + div { border-top: 1px solid color-mix(in srgb, var(--link) 12%, transparent); padding-top: 11px; }
 .analysis span, .analysis button { color: var(--link); }
+.analysis span { flex-wrap: wrap; }
+.analysis time { margin-left: auto; color: var(--muted); font-weight: 450; }
 .analysis p { line-height: 1.55; }
 .analysis button { margin-top: 4px; font-size: 12px; font-weight: 600; }
 .analysis button:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -413,7 +415,10 @@
   border-radius: 12px;
   line-height: 1.55;
 }
-.analysisHeader { display: flex; align-items: center; justify-content: space-between; }
+.analysisHeader { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.analysisHeader strong { margin-right: auto; }
+.generateAnalysis { align-self: stretch; padding-inline: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.generateAnalysis:enabled:hover { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .analysisHeader strong, .analyzeFile {
   display: inline-flex;
   align-items: center;

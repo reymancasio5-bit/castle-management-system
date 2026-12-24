@@ -2,11 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Download, FileText, ImageIcon, Paperclip, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { formatDay } from "@/components/work/work-logic";
 import { attachmentAnalysisIssue } from "@/lib/ai";
 import { analyzeAttachment } from "@/lib/ai-client";
 import { CastleError } from "@/lib/domain";
 import { listingUploadBytes, listingUploadCount, validateListingFiles, type ListingFile } from "@/lib/listing-files";
 import { hasPage } from "@/lib/page-access";
+import { analysisKey, readAnalysis, saveAnalysis, type AnalysisResult } from "./analysis-cache";
 import s from "./listing-panel.module.css";
 
 function fileSize(bytes: number) {
@@ -84,12 +86,12 @@ export function AttachmentPicker({ pending, choose, disabled }: {
   </>;
 }
 
-type Analysis = { status: "loading" } | { status: "done" | "error"; text: string };
+type Analysis = { result?: AnalysisResult; loading?: boolean; hidden?: boolean; error?: string };
 
-function AttachmentAnalysis({ listingId, fileId, description }: {
-  listingId: string; fileId: string; description: string;
+function AttachmentAnalysis({ listingId, fileId, cacheKey, description }: {
+  listingId: string; fileId: string; cacheKey: string; description: string;
 }) {
-  const [analysis, setAnalysis] = useState<Analysis>();
+  const [{ result, loading, hidden, error }, setAnalysis] = useState<Analysis>(() => ({ result: readAnalysis(cacheKey) }));
   const request = useRef<AbortController | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -97,7 +99,7 @@ function AttachmentAnalysis({ listingId, fileId, description }: {
   function dismiss() {
     request.current?.abort();
     request.current = null;
-    setAnalysis(undefined);
+    setAnalysis({ result, hidden: !loading });
   }
 
   async function analyze() {
@@ -105,34 +107,40 @@ function AttachmentAnalysis({ listingId, fileId, description }: {
     const controller = new AbortController();
     request.current = controller;
     trigger.current?.focus({ preventScroll: true });
-    setAnalysis({ status: "loading" });
+    setAnalysis({ result, loading: true });
     try {
       const text = await analyzeAttachment(listingId, fileId, controller.signal);
-      if (!controller.signal.aborted) setAnalysis({ status: "done", text });
+      if (!controller.signal.aborted) setAnalysis({ result: saveAnalysis(cacheKey, text) });
     } catch (error) {
       if (controller.signal.aborted) return;
       const text = error instanceof CastleError ? error.message : "Unable to analyze this file. Please try again.";
-      setAnalysis({ status: "error", text });
+      setAnalysis({ result, error: text });
     } finally {
       if (request.current === controller) request.current = null;
     }
   }
 
-  const closeLabel = analysis?.status === "loading" ? "Cancel analysis" : "Dismiss analysis";
-  return <div className={s.fileAnalysis} role={analysis && "region"} aria-label={analysis && "AI Analysis"}>
+  const open = !hidden && !!(result || loading || error);
+  const closeLabel = loading ? "Cancel analysis" : "Dismiss analysis";
+  return <div className={s.fileAnalysis} role={open ? "region" : undefined} aria-label={open ? "AI Analysis" : undefined}>
     <div className={s.analysisHeader}>
-      {analysis && <strong><Sparkles size={14} aria-hidden/>AI Analysis</strong>}
-      <button type="button" ref={trigger} className={analysis ? s.dismissAnalysis : s.analyzeFile}
-        aria-describedby={analysis ? undefined : description} aria-label={analysis && closeLabel}
-        title={analysis && closeLabel} onClick={analysis ? dismiss : analyze}>
-        {analysis ? <X size={16} aria-hidden/> : <><Sparkles size={14} aria-hidden/>Analyze with AI</>}
+      {open && <strong><Sparkles size={14} aria-hidden/>AI Analysis</strong>}
+      {open && result && !loading && <button type="button" className={s.generateAnalysis}
+        onClick={analyze} aria-describedby={description}>Generate</button>}
+      <button type="button" ref={trigger} className={open ? s.dismissAnalysis : s.analyzeFile}
+        aria-describedby={open ? undefined : description} aria-label={open ? closeLabel : undefined}
+        title={open ? closeLabel : undefined} onClick={open ? dismiss : result ? () => setAnalysis({ result }) : analyze}>
+        {open ? <X size={16} aria-hidden/> : <><Sparkles size={14} aria-hidden/>{result ? "Show analysis" : "Analyze with AI"}</>}
       </button>
     </div>
-    {analysis && <p role={analysis.status === "error" ? "alert" : "status"}
-      className={analysis.status === "loading" ? s.hint : analysis.status === "error" ? s.fileError : undefined}>
-      {analysis.status === "loading" ? "Analyzing file…" : analysis.text}
-    </p>}
-    {analysis?.status === "error" && <button type="button" className={s.analyzeFile}
+    {loading && <p role="status" className={s.hint}>Analyzing file…</p>}
+    {error && <p role="alert" className={s.fileError}>{error}</p>}
+    {open && result && <>
+      <p role="status">{result.text}</p>
+      <small><time dateTime={result.generatedOn}>Generated {formatDay(result.generatedOn)}</time>
+        {!result.persisted && " · Couldn’t save this analysis in your browser."}</small>
+    </>}
+    {error && !result && <button type="button" className={s.analyzeFile}
       onClick={analyze} aria-describedby={description}>Retry analysis</button>}
   </div>;
 }
@@ -142,7 +150,7 @@ export function ListingAttachments({ listingId, files, archived, busy, attach, r
   attach: (files: File[]) => Promise<void>; remove: (id: string) => Promise<void>;
   download: (file: ListingFile) => Promise<void>;
 }) {
-  const { localAuth, employee } = useCastle();
+  const { localAuth, employee, mode } = useCastle();
   const canAnalyze = localAuth && hasPage(employee, "assistant") && hasPage(employee, "onboarding");
   const notice = useId();
   const [removing, setRemoving] = useState<string>();
@@ -162,7 +170,7 @@ export function ListingAttachments({ listingId, files, archived, busy, attach, r
     {archived ? <p className={s.hint}>Restore this listing to add or remove files.</p>
       : <AttachmentPicker disabled={busy} choose={selection => void perform("Uploading…", () => attach(selection))}/>}
     {canAnalyze && files.some(file => !attachmentAnalysisIssue(file)) && <p id={notice} className={s.hint}>
-      Analysis sends the selected file to OpenAI along with a listing status summary. Avoid sensitive files.
+      Analysis sends the selected file to OpenAI along with a listing status summary. This browser saves the result. Avoid sensitive files.
     </p>}
     {!files.length ? <p className={s.noFiles}><Paperclip size={17}/> No files attached.</p>
       : <ul className={s.files} aria-label="Listing files">
@@ -170,6 +178,7 @@ export function ListingAttachments({ listingId, files, archived, busy, attach, r
           const date = new Date(file.createdAt);
           const issue = canAnalyze && attachmentAnalysisIssue(file);
           const nameId = notice + file.id;
+          const cacheKey = analysisKey(mode, employee.id, listingId, file.id);
           return <li key={file.id}>
             <FileIcon name={file.name}/>
             <div>
@@ -184,7 +193,7 @@ export function ListingAttachments({ listingId, files, archived, busy, attach, r
             {!archived && <button type="button" aria-label={"Remove " + file.name} title="Remove File"
               onClick={() => setRemoving(file.id)}><Trash2 size={16}/></button>}
             {canAnalyze && !issue && !(removing === file.id && busy) &&
-              <AttachmentAnalysis key={employee.id + ":" + listingId} listingId={listingId}
+              <AttachmentAnalysis key={cacheKey} cacheKey={cacheKey} listingId={listingId}
                 fileId={file.id} description={nameId + " " + notice}/>}
           </li>;
         })}

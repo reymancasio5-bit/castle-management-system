@@ -11,6 +11,7 @@ import {
   type Detail, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type ListingWrite, type Stage,
 } from "@/lib/onboarding";
 import { useCastle } from "../castle-context";
+import { analysisKey, removeAnalysis } from "./analysis-cache";
 
 const filesUrl = "/api/onboarding/files";
 type Write = ListingWrite | FileMutation;
@@ -84,7 +85,10 @@ export function useListings(filters: ListingQuery, id?: string) {
       if (waitForList) await refresh;
       if (value.type === "create") notify("Listing created.");
       else if (files?.length) notify(files.length === 1 ? "File attached." : files.length + " files attached.");
-      else if (value.type === "removeFile") notify("File removed.");
+      else if (value.type === "removeFile") {
+        removeAnalysis(analysisKey(mode, employee.id, value.id, value.fileId));
+        notify("File removed.");
+      }
       if (value.type === "archive") notify(value.archived ? "Listing archived." : "Listing restored.");
     },
     onError: error => {
@@ -102,6 +106,9 @@ export function useListings(filters: ListingQuery, id?: string) {
       }
     },
     onSuccess: async (_, { action, listings }) => {
+      if (action === "delete") {
+        for (const { id } of listings) removeAnalysis(analysisKey(mode, employee.id, id));
+      }
       // The drawer closes after success. Do not refetch a deleted listing as it closes.
       cache.removeQueries({ queryKey: [...scope, "list"], type: "inactive" });
       void cache.invalidateQueries({ queryKey: [...scope, "alerts"] });

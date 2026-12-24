@@ -10,7 +10,7 @@ const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, ex
 const intake = checklist.filter(step => step.phase === 0);
 const firstStep = intake[0].label;
 
-test("listing analysis loads automatically, preserves manual steps and respects assistant access", async ({ page }, info) => {
+test("listing analysis survives reloads until the record changes and respects assistant access", async ({ page }, info) => {
   const workspace = createSeed();
   const createdAt = new Date().toISOString();
   const listing = {
@@ -19,6 +19,8 @@ test("listing analysis loads automatically, preserves manual steps and respects 
   };
   const requests: unknown[] = [];
   const answer = "Confirm the signed agreement and schedule the first owner call.";
+  const updated = "Verify the intake form before the owner call.";
+  const afterContact = "Confirm the follow-up date with the owner.";
   const response = Promise.withResolvers<void>();
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -38,7 +40,10 @@ test("listing analysis loads automatically, preserves manual steps and respects 
       await response.promise;
       return route.fulfill({ json: { text: answer } });
     }
-    return route.fulfill({ status: 503, json: { error: { code: "AI_NOT_CONFIGURED", message: "AI unavailable." } } });
+    if (requests.length === 2) {
+      return route.fulfill({ status: 503, json: { error: { code: "AI_NOT_CONFIGURED", message: "AI unavailable." } } });
+    }
+    return route.fulfill({ json: { text: listing.updatedAt === createdAt ? updated : afterContact } });
   });
   await page.goto(route);
   await button(page, "Open Grove House").click();
@@ -52,6 +57,9 @@ test("listing analysis loads automatically, preserves manual steps and respects 
   await button(detail, "Activity").click();
   await button(detail, "Onboarding").click();
   await expect(detail.getByText(answer)).toBeVisible();
+  await page.clock.setFixedTime(new Date(Date.now() + 86_400_000));
+  await page.reload();
+  await expect(detail.getByText(answer)).toBeVisible();
   expect(requests).toEqual([{ type: "listing", id: listing.id, version: 1 }]);
 
   await button(detail, "Edit listing").click();
@@ -63,6 +71,21 @@ test("listing analysis loads automatically, preserves manual steps and respects 
   await expect(detail).toContainText("Call the owner on Tuesday.");
   await expect(detail).not.toContainText(answer);
   expect(requests[1]).toEqual({ type: "listing", id: listing.id, version: 2 });
+  expect(requests).toHaveLength(2);
+
+  // Failed attempts are not saved. The next successful analysis replaces the prior revision.
+  await page.reload();
+  await expect(detail.getByText(updated)).toBeVisible();
+  expect(requests[2]).toEqual({ type: "listing", id: listing.id, version: 2 });
+  await page.reload();
+  await expect(detail.getByText(updated)).toBeVisible();
+  expect(requests).toHaveLength(3);
+
+  // Contact activity updates the record timestamp without changing the editable version.
+  listing.updatedAt = new Date(Date.parse(createdAt) + 60_000).toISOString();
+  await page.reload();
+  await expect(detail.getByText(afterContact)).toBeVisible();
+  expect(requests[3]).toEqual({ type: "listing", id: listing.id, version: 2 });
 
   const specialist = workspace.employees.find(person => person.id === "e6")!;
   specialist.pageAccess = { assistant: false };
@@ -70,7 +93,7 @@ test("listing analysis loads automatically, preserves manual steps and respects 
   await page.reload();
   await expect(detail).toContainText("Call the owner on Tuesday.");
   await expect(detail).not.toContainText("AI Analysis");
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(4);
 });
 
 test("listing stage shows a risk dot and explains its color on hover and keyboard focus", async ({ page }, info) => {
