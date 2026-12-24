@@ -132,7 +132,7 @@ function initialWorkspace(name: string, email: string): Workspace {
   };
 }
 
-async function requireAdministrator(db: PoolClient, session: string) {
+export async function requireAdministrator(db: PoolClient, session: string) {
   const employeeId = await sessionViewer(db, session);
   const employee = await db.query("SELECT role, data->>'name' AS name FROM employees WHERE id = $1", [employeeId]);
   if (employee.rows[0]?.role !== "Administrator") {

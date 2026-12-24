@@ -2,6 +2,33 @@ import { expect, test } from "@playwright/test";
 import { createSeed } from "../src/lib/seed";
 import { dayOffset } from "../src/components/operations/metrics";
 
+test("Employee Performance centers single and double initials inside each avatar", async ({ page }, info) => {
+  const workspace = createSeed();
+  // Seed IDs render portraits. Ordinary accounts use their initials.
+  const member = workspace.employees[2];
+  workspace.employees.unshift(
+    { ...member, id: "member-j", name: "Jordan", initials: "J", email: "jordan@castle.example" },
+    { ...member, id: "member-rc", name: "Robin Chan", initials: "RC", email: "robin@castle.example" },
+  );
+  await page.route("**/api/workspace", route => route.fulfill({ json: { mode: "demo", workspace } }));
+  await page.goto("/#castle/dashboard");
+  const table = page.getByRole("table", { name: "Employee Performance" });
+  for (const initials of ["J", "RC"]) {
+    const avatar = table.getByText(initials, { exact: true });
+    await expect(avatar).toBeVisible();
+    const offset = await avatar.evaluate(async element => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      const circle = element.getBoundingClientRect();
+      return Math.abs(text.left + text.width / 2 - circle.left - circle.width / 2);
+    });
+    expect(offset).toBeLessThan(1);
+  }
+  await table.screenshot({ path: info.outputPath("employee-performance.png") });
+});
+
 test("overview uses local calendar days and opens the selected task group", async ({ page }, info) => {
   const workspace = createSeed();
   workspace.tasks[0].dueDate = dayOffset(0);

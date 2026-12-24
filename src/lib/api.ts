@@ -6,6 +6,7 @@ import { MockCastleApi } from "./mock-api";
 import type { ListingRequest } from "./onboarding";
 import type { AlertAction } from "./listing-alert-reads";
 import type { AiRequest } from "./ai";
+import type { N8nCommand } from "./n8n";
 
 type AuthRequest =
   | { type: "setup"; name: string; code: string; email: string; password: string }
@@ -17,9 +18,9 @@ type AuthRequest =
 type AuthAction = AuthRequest | { type: "invitationLink"; invitationId: string }
   | { type: "forgotPassword"; email: string }
   | { type: "setMemberPassword"; employeeId: string; revision: number; password: string };
-type RequestBody = Command | AuthAction | ListingRequest | AccessQuery | AlertAction | AiRequest;
+type RequestBody = Command | AuthAction | ListingRequest | AccessQuery | AlertAction | AiRequest | N8nCommand;
 
-export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access" | "/api/ai", body?: RequestBody, signal?: AbortSignal) {
+export async function requestJson(path: "/api/workspace" | "/api/commands" | "/api/auth" | "/api/onboarding" | "/api/notifications/status" | "/api/notifications/onboarding" | "/api/access" | "/api/ai" | "/api/integrations/n8n", body?: RequestBody, signal?: AbortSignal) {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -34,7 +35,7 @@ export async function requestJson(path: "/api/workspace" | "/api/commands" | "/a
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = errorEnvelope.safeParse(data);
-    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" || path === "/api/ai" ||
+    const needsSession = path === "/api/commands" || path === "/api/onboarding" || path === "/api/access" || path === "/api/ai" || path === "/api/integrations/n8n" ||
       body?.type === "invitationLink" || body?.type === "setMemberPassword" || body?.type === "changePassword";
     if (needsSession && response.status === 401 && failure.data?.error.code === "SIGN_IN_REQUIRED" && typeof window !== "undefined") {
       window.location.reload();

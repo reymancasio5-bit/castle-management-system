@@ -4,6 +4,10 @@ The repository owner can open [Deploy to Hostinger VPS](https://github.com/reyma
 
 Wait for **Check Castle**, **Back up, migrate and deploy**, and **Verify the live website** to turn green. Open [Castle](https://castle.srv2303194.hstgr.cloud), sign in and check the feature that changed. App replacement may briefly interrupt requests. A repeat run of an already healthy revision skips the database and app changes.
 
+## Connect Airtable and n8n
+
+The release applies `016_airtable_intake.sql` and includes the importable n8n workflow. After deployment, follow [Airtable intake setup](../airtable/README.md). The webhook credentials are managed in Castle, Airtable and n8n. No additional GitHub or Compose secrets are required.
+
 ## Configure OpenAI
 
 Castle reads a Docker secret from `/run/secrets/openai_api_key` in the web container. Keep the actual key on the VPS only. The release workflow sends a commit ID to the server and needs no additional GitHub secret. The migration container reads `/docker/castle/.env`, so keep the AI credential out of that file as well.

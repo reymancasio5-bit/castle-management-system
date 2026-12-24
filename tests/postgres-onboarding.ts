@@ -9,6 +9,7 @@ import {
 import { listingAlerts } from "../src/lib/onboarding-alerts";
 import { blankTask, businessDate, onboardingToday } from "../src/lib/onboarding-plan";
 import { ONBOARDING_TEAM } from "../src/lib/teams";
+import { verifyIntake } from "./postgres-intake";
 
 type Upload = Extract<ListingRequest, { type: "create" | "update" }> | { type: "attach"; id: string };
 function batch(action: ListingBatch["action"], listings: Listing[]): ListingBatch {
@@ -346,4 +347,11 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   const remaining = await list(admin);
   assert.equal(remaining.counts.all + remaining.counts.archived, 0);
   console.log("Listing onboarding access, alerts, filters, history, version checks, files, batch actions and revocation passed.");
+  await verifyIntake({
+    origin, admin, member, ownerId, rejected, assigneeId: employee.id,
+    setEligible: enabled => workspace(admin, assign(enabled ? ONBOARDING_TEAM : employee.team)),
+    list: () => list(admin),
+    detail: id => detail(admin, { type: "detail", id }),
+    remove: listing => ok(admin, batch("delete", [listing])),
+  });
 }

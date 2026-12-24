@@ -16,6 +16,14 @@ The only success payload is `{text}`, returned as private and noncacheable. The 
 
 Castle returns its own error codes and fixed messages. It never forwards provider error bodies, authentication headers or partial output. HTTP 401 and 403 refer to Castle access. An OpenAI authentication failure returns HTTP 502 `AI_AUTH_FAILED`. Other 502 responses distinguish provider permissions, model availability, connection failures and unusable answers. HTTP 503 identifies missing configuration, API quota, exhausted credits or spend limits. HTTP 429 indicates throttling, 504 a timeout and 422 a refusal.
 
+## Airtable intake through n8n
+
+In PostgreSQL mode, `GET /api/integrations/n8n` requires an active administrator session. `POST` also requires the usual Castle origin and mutation headers. Send `{type:"connect"|"assign"|"rotate",assigneeId}` or `{type:"disconnect"}`. The response contains `configured`, `assigneeId`, eligible `people`, and `lastReceivedAt`. Only connect and rotate return the new random `key`. Save it in n8n Header Auth. Castle retains only its digest. Reassigning a specialist affects future deliveries. Disconnect removes the credential and preserves receipts.
+
+`POST /api/webhooks/airtable` accepts HTTPS requests (HTTP only on loopback) with `X-Castle-Webhook-Key` and `application/json`, at most 16 KiB. Only the configured base and table 06 are accepted. Each request requires `baseId`, `tableId`, `recordId`, `name` and `address`. Optional fields are `contactName`, `contactEmail`, `contactPhone`, `propertyType`, `bedrooms`, `bathrooms` and `guests`. Unknown fields are rejected. An authenticated sender can create listings only. Castle sets Intake, the assigned specialist, dates and the checklist using the same rules as manual creation.
+
+The record receipt, listing and activity are atomic. A first delivery returns 201 `{"status":"created"}`. A repeat returns 200 `{"status":"duplicate"}` without modifying or recreating the listing. Missing or invalid credentials return 401. Invalid listing data returns 400, another active listing at the address or an unavailable specialist returns 409, and the integration limit of 300 accepted deliveries per five minutes returns 429. No listing data or secret is returned to the sender. See [setup and recovery](deploy/airtable/README.md).
+
 ## Built-in PostgreSQL backend
 
 `CASTLE_DATA_MODE=postgres` uses the server-only `DATABASE_URL`. Both workspace endpoints return `{ mode: "api", localAuth: true, workspace }`. Workspace reads before setup return HTTP 401 with `SETUP_REQUIRED`. After setup, unauthenticated reads return HTTP 401 with `SIGN_IN_REQUIRED`. Writes require an exact same-origin `Origin` and `X-Castle-Request: workspace`. JSON bodies are limited to 2 MiB.

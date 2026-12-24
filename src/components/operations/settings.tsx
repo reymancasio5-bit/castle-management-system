@@ -9,6 +9,7 @@ import { z } from "zod";
 import { teamLabel } from "@/lib/teams";
 import { useCastle } from "@/components/castle-context";
 import { PageHeading, SectionTitle } from "./presentation";
+import { N8nIntegration } from "./n8n-integration";
 
 const profileSchema = z.object({displayName:z.string().trim().min(1,"Enter your name.").max(180),email:z.string().trim().email("Enter a valid email address.")});
 const orgSchema = z.object({organization:z.string().trim().min(1,"Enter an organization name.").max(180),teamName:z.string().trim().min(1,"Enter a team name.").max(180)});
@@ -58,8 +59,20 @@ function Organization() {
 }
 
 function Integrations() {
-  return <section className="ops-card"><SectionTitle icon={Cable} title="Integrations" detail="These integrations are currently unavailable."/>
-    {[{name:"n8n",description:"Workflow automation",icon:GitFork},{name:"Plaky",description:"Project and task synchronization",icon:PanelsTopLeft}].map(({name,description,icon:Icon}) => <div className="ops-integration" key={name}><span className="ops-icon-tile"><Icon size={20}/></span><div><h3>{name}</h3><small>{description}</small></div><span className="ops-badge">Not Connected</span></div>)}</section>;
+  const { employee, localAuth } = useCastle();
+  const admin = localAuth && employee.role === "Administrator";
+  return <section className="ops-card"><SectionTitle icon={Cable} title="Integrations"/>
+    {admin ? <N8nIntegration key={employee.id}/> : <div className="ops-integration">
+      <span className="ops-icon-tile"><GitFork size={20} aria-hidden/></span>
+      <div><h3>n8n</h3><small>Workflow automation</small></div>
+      <span className="ops-badge">{localAuth ? "Admin only" : "Not Connected"}</span>
+    </div>}
+    <div className="ops-integration">
+      <span className="ops-icon-tile"><PanelsTopLeft size={20} aria-hidden/></span>
+      <div><h3>Plaky</h3><small>Project and task synchronization</small></div>
+      <span className="ops-badge">Not Connected</span>
+    </div>
+  </section>;
 }
 
 function SettingsActions() {

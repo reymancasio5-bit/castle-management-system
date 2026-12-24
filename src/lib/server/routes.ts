@@ -10,12 +10,17 @@ import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./data
 import { downloadFile, removeUnlinkedFiles, uploadFiles, validateFileCommand } from "./files";
 import { deletesItems } from "../file-links";
 
-export function sessionCookie(request: NextRequest) {
+export function requireSecureTransport(request: NextRequest) {
   const secure = request.nextUrl.protocol === "https:";
   const host = request.headers.get("host") ?? request.nextUrl.host;
   if (!secure && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) {
     throw new CastleError("Open Castle on localhost or use HTTPS.", "HTTPS_REQUIRED", 403);
   }
+  return secure;
+}
+
+export function sessionCookie(request: NextRequest) {
+  const secure = requireSecureTransport(request);
   const name = secure ? "__Host-castle_session" : "castle_local_session";
   return { secure, name, value: request.cookies.get(name)?.value ?? "" };
 }

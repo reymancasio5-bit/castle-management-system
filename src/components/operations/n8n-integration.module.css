@@ -1,0 +1,50 @@
+.integration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0 22px;
+  border-bottom: 1px solid var(--op-line);
+  container-type: inline-size;
+}
+.header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+.header h3 { font-size: 1rem; font-weight: 620; }
+.header .status[data-connected=true] {
+  background: color-mix(in srgb, var(--op-green) 9%, var(--op-paper));
+  border-color: color-mix(in srgb, var(--op-green) 24%, var(--op-line));
+  color: var(--op-green);
+}
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 18px; max-width: 990px; }
+.field, .key { min-width: 0; display: grid; align-content: start; gap: 7px; font-size: .83rem; font-weight: 600; }
+.field small { font-weight: 430; }
+.field select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.copy { display: flex; gap: 8px; }
+.copy input { flex: 1; width: 0; font-family: ui-monospace, monospace; font-size: .8rem; }
+.key {
+  max-width: 990px;
+  padding: 15px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--op-green) 6%, var(--op-paper));
+  border: 1px solid color-mix(in srgb, var(--op-green) 21%, var(--op-line));
+  overflow-wrap: anywhere;
+}
+.key p { font-weight: 420; line-height: 1.5; }
+.key > button { justify-self: start; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.actions a { text-decoration: none; color: inherit; }
+.actions .danger { color: var(--warn, #b53738); font-weight: 600; font-size: .83rem; min-height: 38px; }
+.actions .danger:hover { text-decoration: underline; }
+.confirm:global(.castle-dialog) { width: min(440px, calc(100vw - 32px)); gap: 12px; }
+.confirm .actions { justify-content: flex-end; }
+@container (max-width: 705px) {
+  .fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@container (max-width: 520px) {
+  .header { grid-template-columns: auto minmax(0, 1fr); }
+  .header .status { grid-column: 2; justify-self: start; margin-left: 0; margin-top: 4px; }
+  .fields select, .copy input { font-size: 1rem; }
+}

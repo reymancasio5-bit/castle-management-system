@@ -36,7 +36,7 @@
   background: radial-gradient(ellipse 80% 520px at 72% 0%, #2144677a, transparent), #191d35;
 }
 .heading, .actions, .heading time, .actions button, .panelTitle, .panelTitle h2, .panelTitle .link,
-.summary, .summary span, .summary button, .legend button, .performance td span, .performance th span,
+.summary, .summary span, .summary button, .legend button, .performance td span, .performance th > span,
 .projects span, .taskList button, .feed li > * {
   display: flex;
   align-items: center;

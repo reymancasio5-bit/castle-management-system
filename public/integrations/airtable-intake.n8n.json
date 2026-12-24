@@ -1,0 +1,75 @@
+{
+  "name": "Airtable to Castle • Onboarding intake",
+  "active": false,
+  "nodes": [
+    {
+      "id": "43d340a9-6e5d-4bb4-b728-617dd5c5be2b",
+      "name": "Connect Airtable and Castle",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-128, -312],
+      "parameters": {
+        "width": 704,
+        "height": 248,
+        "color": 5,
+        "content": "## New Airtable listing → Castle Intake\nCreate two **Header Auth** credentials in n8n. Store each value in its credential only.\n\n1. **Receive listing** uses `X-Airtable-Webhook-Key`. Generate a random secret and store the same value as a secret in the Airtable automation.\n2. **Create Intake listing** uses `X-Castle-Webhook-Key`. Get this separate key in Castle under **Workspace Settings → Integrations → n8n**.\n3. Publish this workflow and copy the **Production URL** from **Receive listing** to the Airtable automation. Turn on the automation after both credentials are in place."
+      }
+    },
+    {
+      "id": "2fa30ef2-b904-4559-86a4-526253a70a40",
+      "name": "Receive listing",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "537d66e6-d223-4bee-a47e-108281f5fc9b",
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "castle-airtable-intake",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      }
+    },
+    {
+      "id": "607069b8-baf2-40b0-935d-4592aba630d7",
+      "name": "Create Intake listing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [320, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "stopWorkflow",
+      "parameters": {
+        "method": "POST",
+        "url": "https://castle.srv2303194.hstgr.cloud/api/webhooks/airtable",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {
+          "timeout": 7000,
+          "redirect": { "redirect": { "followRedirects": false } },
+          "response": { "response": { "responseFormat": "json", "neverError": false } }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive listing": {
+      "main": [[{ "node": "Create Intake listing", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "none",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 28
+  }
+}
