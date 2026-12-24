@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { changeSession, forgotPassword } from "@/lib/api";
+import { loginPasswordLimits, newPasswordHint, newPasswordLimits } from "@/lib/password-policy";
 
 const forms = {
   setup: {
@@ -108,16 +109,17 @@ export function AuthScreen(props: AuthScreenProps) {
           <label htmlFor="password">{type === "changePassword" ? "New Password" : "Password"}</label>
           <div>
             <input id="password" name="password" type={visible ? "text" : "password"} required autoCapitalize="none" spellCheck={false}
-              minLength={type === "login" ? undefined : 12} maxLength={128} autoComplete={type === "login" ? "current-password" : "new-password"}
+              {...(type === "login" ? loginPasswordLimits : newPasswordLimits)}
+              autoComplete={type === "login" ? "current-password" : "new-password"}
               aria-describedby={type === "login" ? undefined : "password-hint"} />
             <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)}>
               {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
             </button>
           </div>
-          {type !== "login" && <small id="password-hint">Use 12–128 characters.</small>}
+          {type !== "login" && <small id="password-hint">{newPasswordHint}</small>}
         </div>}
         {type === "changePassword" && <label>Confirm New Password
-          <input name="confirm" type={visible ? "text" : "password"} required minLength={12} maxLength={128}
+          <input name="confirm" type={visible ? "text" : "password"} required {...newPasswordLimits}
             autoCapitalize="none" spellCheck={false} autoComplete="new-password" />
         </label>}
         {type === "setup" && <div>

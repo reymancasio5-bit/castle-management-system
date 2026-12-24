@@ -23,7 +23,7 @@ export function AccessHistory() {
   return <section className={styles.directory} aria-label="Access changes">
     {events.length > 0 ? <ol className={styles.history}>
       {events.map(event => <li key={event.id}>
-        <div><strong>{event.target}</strong><small>{event.email}</small></div>
+        <div><strong>{event.target}</strong>{event.email && <small>{event.email}</small>}</div>
         <div><strong>{event.action}</strong><small>{event.detail}</small></div>
         <div><span>By {event.actor}</span><small><time dateTime={event.createdAt}>{timestamp.format(new Date(event.createdAt))}</time></small></div>
       </li>)}

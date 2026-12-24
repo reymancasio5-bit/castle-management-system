@@ -11,7 +11,7 @@ import { useCastle } from "../castle-context";
 import { Avatar } from "../work/elements";
 import { Empty, PageHeading, SectionTitle } from "./presentation";
 import { prettyDate } from "./metrics";
-import { MemberDialog } from "./access-dialog";
+import { MemberDialog, type InitialMemberAction } from "./access-dialog";
 import { AccessHistory } from "./access-history";
 import styles from "./access.module.css";
 
@@ -77,7 +77,7 @@ function Members({ people, status }: { people: Employee[]; status: NonNullable<E
   const removed = status === "removed";
   const [search, setSearch] = useState("");
   const [team, setTeam] = useState("");
-  const [selected, setSelected] = useState<{id: string; action?: "pages" | "reactivate"}>();
+  const [selected, setSelected] = useState<{id: string; action?: InitialMemberAction}>();
   const selectedPerson = people.find(p => p.id === selected?.id);
   const teams = teamChoices(workspace, people);
   const query = search.trim().toLowerCase();
@@ -97,7 +97,7 @@ function Members({ people, status }: { people: Employee[]; status: NonNullable<E
       </select>
       <small role="status">{members.length} of {people.length} {people.length === 1 ? "user" : "users"}</small>
     </div>
-    <div className={styles.directory}>
+    <div className={styles.directory} data-removed={removed}>
       {members.length ? <>
         <div className={styles.columns} aria-hidden>
           <span>User</span><span>{inactive ? "Role" : "Role And Pages"}</span><span>Team</span><span>Access</span>
@@ -122,11 +122,15 @@ function Members({ people, status }: { people: Employee[]; status: NonNullable<E
             </div>
             {inactive ? <span className={styles.oldTeam}>{teamLabel(person.team)}</span> :
               <MemberTeamEditor key={person.team} person={person} teams={teams} />}
-            {person.role === "Administrator" && (!person.roleBeforeAdmin || person.id === employee.id) ?
+            {person.role === "Administrator" && (inactive || !person.roleBeforeAdmin || person.id === employee.id) ?
               <small className={styles.protected} title="Administrator access is protected">
               <ShieldCheck size={16} aria-hidden />Protected</small> : removed ?
-              <button className={"ops-btn " + styles.manage} aria-label={"Restore Access for " + person.name} aria-haspopup="dialog"
-                onClick={() => setSelected({ id: person.id, action: "reactivate" })}>Restore</button> :
+              <div className={styles.removedActions}>
+                <button className={"ops-btn " + styles.manage} aria-label={"Restore Access for " + person.name} aria-haspopup="dialog"
+                  onClick={() => setSelected({ id: person.id, action: "reactivate" })}>Restore</button>
+                <button className={"ops-btn " + styles.deleteUser} aria-label={"Delete User " + person.name} aria-haspopup="dialog"
+                  onClick={() => setSelected({ id: person.id, action: "delete" })}>Delete User</button>
+              </div> :
               <button className={"ops-btn " + styles.manage} aria-label={"Manage " + person.name} onClick={() => setSelected({id:person.id})}>Manage</button>}
           </li>)}
         </ul>

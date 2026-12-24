@@ -34,7 +34,7 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
   if (project && role==="Employee") return <Modal title={project.name} onClose={onClose}>
     <div className="bd-form">
       <p>{project.description || "No description added."}</p>
-      <p>Project owner · {workspace.employees.find(p=>p.id===project.ownerId)?.name}</p>
+      <p>Project owner · {workspace.employees.find(p=>p.id===project.ownerId)?.name ?? "Deleted user"}</p>
       <p>Target date · {project.targetDate}</p>
     </div>
   </Modal>;

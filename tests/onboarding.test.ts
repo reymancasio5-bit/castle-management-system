@@ -77,12 +77,41 @@ test("intake accepts partial property information and rejects unsafe URLs or for
   assert.ok(listingInputSchema.safeParse({ ...input, listingUrl: "https://example.org/listing" }).success);
 });
 
+test("property notes work on older listings without changing saved assignments or copying notes to activity", () => {
+  const legacy: Partial<Listing> = start({ plan: { ...plan, reviewerId: lead.id } }, lead);
+  delete legacy.notes;
+  const previous = listingSchema.parse(legacy);
+  assert.equal(previous.notes, "");
+  const notes = "Parking in the rear.\nUse the side entrance.";
+  const { listing, event } = edit(previous, { notes });
+  assert.equal(listing.notes, notes);
+  assert.equal(listing.plan.listingOwnerId, writer.id);
+  assert.equal(listing.plan.reviewerId, lead.id);
+  assert.equal(event.text, "Updated property notes");
+  assert.equal(edit(listing, { bedrooms: 3 }).listing.notes, notes);
+  assert.equal(edit(listing, { notes: "" }).listing.notes, "");
+  assert.equal(listingInputSchema.safeParse({ ...input, notes: "a".repeat(4001) }).success, false);
+});
+
 test("a current specialist is required at intake and each stage uses its assigned owner", () => {
   assert.equal(listingInputSchema.safeParse({ ...input, assigneeId: "" }).success, false);
   assert.throws(() => start({ assigneeId: "absent" }), { code: "INVALID_ASSIGNEE" });
   assert.throws(() => start({ plan: { ...plan, listingOwnerId: "absent" } }), { code: "INVALID_PLAN" });
   assert.deepEqual(phases.map((_, index) => phaseOwner(preparation, index, people)),
     [actor.id, actor.id, actor.id, writer.id, reviewer.id, lead.id]);
+});
+
+test("unavailable past assignments do not prevent editing notes or grant approval to someone else", () => {
+  const previous = start({ ...verification, plan: { ...plan, reviewerId: lead.id } }, lead);
+  const command = { type: "update", id: previous.id, version: previous.version,
+    input: { ...listingInput(previous), notes: "Front door faces Maple Lane." } } as const;
+  const remaining = [actor, reviewer];
+  const { listing } = changeListing(command, previous, actor, remaining);
+  assert.equal(listing.notes, command.input.notes);
+  assert.equal(listing.plan.reviewerId, lead.id);
+  assert.equal(listing.plan.listingOwnerId, writer.id);
+  assert.throws(() => changeListing({ ...command, input: { ...command.input, checklist: through(4) } },
+    previous, reviewer, remaining), { code: "FORBIDDEN" });
 });
 
 test("waiting requires a reason, expected completion and next contact, with the original owner retained", () => {
@@ -149,6 +178,8 @@ test("only administrators designate a reviewer and a missing reviewer cannot be 
   const command = { type: "update", id: ready.id, version: ready.version,
     input: { ...verification, checklist: through(4) } } as const;
   assert.throws(() => changeListing(command, ready, actor, [actor, lead, writer]), { code: "FORBIDDEN" });
+  assert.throws(() => changeListing(command, ready, lead, people), { code: "FORBIDDEN" });
+  assert.ok(changeListing(command, ready, lead, [actor, lead, writer]).listing.approvedOn);
 });
 
 test("only a reviewer can return or approve a listing, with publication and handover following verification", () => {

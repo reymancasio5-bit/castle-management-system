@@ -130,7 +130,7 @@ function MistakeRow({ item, onEdit }: { item: Mistake; onEdit: () => void }) {
   return <article className={styles.issue}>
     <div>
       <div className={styles.meta}>
-        <span className={styles.person}><Avatar person={member}/>{member?.name}</span>
+        <span className={styles.person}><Avatar person={member}/>{member?.name ?? "Deleted user"}</span>
         <span className={styles.badge} data-tone={item.severity}>{item.severity} severity</span>
         {item.repeat && <span className={styles.badge} data-tone="High">Repeat Issue</span>}
         <span className={styles.badge} data-tone={item.status}>{item.status}</span>

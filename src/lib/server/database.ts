@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Pool, type PoolClient } from "pg";
 import { CastleError, workspaceSchema, type Command, type Workspace } from "../domain";
 import { projectTaskIds } from "../delete-rows";
+import { deleteMemberAccount } from "./delete-member";
 import { tunnelPoolConfig } from "./postgres-tunnel";
 
 // Keep a single pool across Next.js dev reloads. Do not connect during builds.
@@ -93,6 +94,8 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   const projects = new Set(command?.type === "deleteProjects" ? command.ids : []);
   const tasks = new Set(command?.type === "deleteTasks" ? command.ids
     : projects.size && previous ? projectTaskIds(previous.tasks, projects) : []);
+  const deleted = command?.type === "deleteMember"
+    ? previous?.employees.find(p => p.id === command.employeeId && p.accessStatus === "removed") : undefined;
   if (!previous || previous.settings.organization !== state.settings.organization ||
       previous.settings.teamName !== state.settings.teamName || !isDeepStrictEqual(previous.boards, state.boards)) {
     await db.query("UPDATE workspace SET organization = $1, team_name = $2, boards = $3",
@@ -100,7 +103,8 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
 
   for (const table of collections) {
-    const existing = new Map<string, { id: string; taskId?: string; projectId?: string | null; boardId?:string; rowId?:string }>();
+    const existing = new Map<string, { id: string; taskId?: string; projectId?: string | null; boardId?:string; rowId?:string;
+      recipientId?: string; email?: string }>();
     for (const item of previous?.[table] ?? []) existing.set(item.id, item);
     const changed = state[table].filter(item => {
       const old = existing.get(item.id);
@@ -119,7 +123,10 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
       await db.query(`INSERT INTO ${table} (data) SELECT value FROM jsonb_array_elements($1::jsonb)
         ON CONFLICT (id) DO UPDATE SET data = ${data}`, [JSON.stringify(changed)]);
     }
-    if (table === "tasks" || table === "projects") {
+    if (table === "employees" && deleted) {
+      // The account and employee must be deleted last, after all references are detached.
+      if (existing.size !== 1 || !existing.has(deleted.id)) throw new Error("Unexpected employee deletion");
+    } else if (table === "tasks" || table === "projects") {
       // Never infer a deletion from a filtered snapshot. Only remove the
       // authorized rows, after their dependent records have been reconciled.
       const expected = table === "tasks" ? tasks : projects;
@@ -128,6 +135,8 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
       }
     } else if (existing.size) {
       for (const item of existing.values()) {
+        if (deleted && table === "notifications" && item.recipientId === deleted.id) continue;
+        if (deleted && table === "invitations" && item.email === deleted.email.toLowerCase()) continue;
         if (table==="notifications" && command?.type==="changeBoard" && item.boardId===command.boardId &&
             (command.action.kind==="deleteBoard" || (command.action.kind==="deleteItems" &&
               !state.boards.standalone?.find(b=>b.id===item.boardId)?.rows.some(row=>row.id===item.rowId)))) continue;
@@ -144,5 +153,6 @@ export async function saveWorkspace(db: PoolClient, previous: Workspace | null, 
   }
   if (tasks.size) await db.query("DELETE FROM tasks WHERE id = ANY($1::text[])", [[...tasks]]);
   if (projects.size) await db.query("DELETE FROM projects WHERE id = ANY($1::text[])", [[...projects]]);
+  if (deleted) await deleteMemberAccount(db, deleted, state.viewerId);
   return state;
 }

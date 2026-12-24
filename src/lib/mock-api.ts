@@ -60,24 +60,25 @@ export class MockCastleApi implements CastleApi {
       const previous = this.readLatest();
       const next = applyCommand(previous, command, this.actorId);
       const save = () => this.storage?.setItem(storageKey, JSON.stringify(next));
-      if (hasWorkAction(command)) {
+      if (hasWorkAction(command) || command.type === "deleteMember") {
         const crm = await import("./onboarding-demo");
-        const handoff = () => {
-          const count = crm.demoListingCount(previous, command.employeeId);
-          checkListingCount(command, count);
+        const updateListings = () => {
+          if (command.type !== "deleteMember") checkListingCount(command, crm.demoListingCount(previous, command.employeeId));
           save();
-          if (count && command.toId) {
-            const person = (id: string) => previous.employees.find(p => p.id === id)!;
-            try {
+          try {
+            if (command.type === "deleteMember") {
+              crm.demoDeleteMemberListings(previous, command.employeeId, next.viewerId);
+            } else if (command.toId) {
+              const person = (id: string) => previous.employees.find(p => p.id === id)!;
               crm.demoTransferListings(previous, person(command.employeeId), person(command.toId), person(this.actorId));
-            } catch (error) {
-              this.storage?.setItem(storageKey, JSON.stringify(previous));
-              throw error;
             }
+          } catch (error) {
+            this.storage?.setItem(storageKey, JSON.stringify(previous));
+            throw error;
           }
         };
-        if (typeof window !== "undefined" && navigator.locks) await navigator.locks.request(crm.storageKey, handoff);
-        else handoff();
+        if (typeof window !== "undefined" && navigator.locks) await navigator.locks.request(crm.storageKey, updateListings);
+        else updateListings();
       } else save();
       this.state = next;
       this.actorId = next.viewerId;

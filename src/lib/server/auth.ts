@@ -5,14 +5,15 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { CastleError, defaultBoards, type AccessEvent, type Workspace } from "../domain";
 import { hasPage, type PageId } from "../page-access";
+import { loginPasswordLimits, newPasswordHint, newPasswordLimits } from "../password-policy";
 import { acceptVerifiedInvitation } from "../workspace";
 import { database, loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { getPasswordMailer } from "./password-mail";
 
 const email = z.string().trim().max(254).email().toLowerCase();
-const password = z.string().min(12, "Use at least 12 characters.").max(128);
+const password = z.string().min(newPasswordLimits.minLength, newPasswordHint).max(newPasswordLimits.maxLength, newPasswordHint);
 const authSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("login"), email, password: z.string().min(1).max(128) }),
+  z.strictObject({ type: z.literal("login"), email, password: z.string().min(1).max(loginPasswordLimits.maxLength) }),
   z.strictObject({ type: z.literal("forgotPassword"), email }),
   z.strictObject({ type: z.literal("changePassword"), password }),
   z.strictObject({ type: z.literal("setMemberPassword"), employeeId: z.string().trim().min(1).max(120),
@@ -158,7 +159,7 @@ async function requestRecovery(address: string) {
   await limitAttempts("recovery:" + address, 2);
   // Use readable characters and omit visually ambiguous ones.
   const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const temporary = Array.from({ length: 20 }, () => alphabet[randomInt(alphabet.length)]).join("");
+  const temporary = Array.from({ length: newPasswordLimits.maxLength }, () => alphabet[randomInt(alphabet.length)]).join("");
   const hash = await encode(temporary);
   const account = await transaction(async db => {
     await lockWorkspace(db);

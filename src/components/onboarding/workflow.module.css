@@ -13,6 +13,14 @@
   font-weight: 600;
 }
 .risk::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.indicator { width: 24px; height: 24px; padding: 0; justify-content: center; border-radius: 50%; cursor: help; }
+.indicator::before { width: 9px; height: 9px; }
+.tooltip {
+  position: absolute; z-index: 1; bottom: calc(100% + 5px); left: 0;
+  width: max-content; max-width: min(240px, 80cqw); padding: 6px 9px; border-radius: 6px;
+  background: var(--bd-strong); color: var(--bd-panel); font-size: 12px; line-height: 1.4;
+  pointer-events: none;
+}
 .risk[data-level=Yellow] { --accent: #8e5a00; }
 .risk[data-level=Red], .risk[data-level=Escalation] { --accent: #b53631; }
 .risk[data-level=Escalation] { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent); }

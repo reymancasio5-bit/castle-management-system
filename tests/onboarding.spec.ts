@@ -7,6 +7,32 @@ const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, ex
 const intake = checklist.filter(step => step.phase === 0);
 const firstStep = intake[0].label;
 
+test("listing stage shows a risk dot and explains its color on hover and keyboard focus", async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date("2030-04-01T16:00:00Z"));
+  await page.goto(route);
+  const row = page.getByRole("row").filter({ has: button(page, "Open Lakeside Loft") });
+  const stage = row.getByRole("cell").nth(1);
+  const dot = button(stage, "Yellow risk");
+  const reason = "Due within one business day";
+  const tooltip = stage.getByRole("tooltip");
+  await expect(stage).toHaveText("Intake", { useInnerText: true });
+  await expect(dot).toHaveAccessibleDescription(reason);
+  await dot.hover();
+  await expect(tooltip).toHaveText(reason);
+  await page.screenshot({ path: info.outputPath("listing-risk.png"), animations: "disabled" });
+  await button(row, "Open Lakeside Loft").hover();
+  await expect(tooltip).toBeHidden();
+  await button(row, "Open Lakeside Loft").focus();
+  await page.keyboard.press("Tab");
+  await expect(dot).toBeFocused();
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+  await dot.click();
+  await expect(tooltip).toBeVisible();
+  await expect(dialog(page, "Lakeside Loft")).toHaveCount(0);
+});
+
 test("intake validates required fields and duplicate addresses without losing a draft", async ({ page }) => {
   await page.goto(route);
   await button(page, "New Listing").click();
@@ -29,7 +55,7 @@ test("intake validates required fields and duplicate addresses without losing a 
   await form.getByLabel("Sales form completed").fill("2030-04-01");
   await expect(form.getByLabel("Preparation deadline")).toHaveValue("2030-04-10");
   await expect(form.getByLabel("Target Launch")).toHaveValue("2030-04-18");
-  await form.getByLabel("Designated reviewer").selectOption({ label: "Echo" });
+  await expect(form.getByLabel(/Data & Listing Team|Designated reviewer/)).toHaveCount(0);
   await create.click();
   const detail = dialog(page, "Linden House");
   await expect(detail).toContainText("39 Linden Lane, Toronto");
@@ -41,7 +67,40 @@ test("intake validates required fields and duplicate addresses without losing a 
   await button(detail, "Edit listing").click();
   const edit = dialog(page, "Edit Listing");
   await expect(edit.getByLabel("Sales form completed")).toHaveValue("2030-04-01");
-  await expect(edit.getByLabel("Designated reviewer").locator("option:checked")).toHaveText("Echo");
+  await expect(edit.getByLabel(/Data & Listing Team|Designated reviewer/)).toHaveCount(0);
+});
+
+test("property notes support multiple lines and persist when created, edited and cleared", async ({ page }, info) => {
+  await page.goto(route);
+  await button(page, "New Listing").click();
+  const form = dialog(page, "New Listing");
+  const notes = (editor: Locator) => editor.locator("section").filter({ hasText: "Property Details" })
+    .locator('label:has-text("Listing URL") + label').getByRole("textbox", { name: "Notes", exact: true });
+  const original = "Parking is behind the house.\nUse the side entrance.";
+  const updated = "Use the front entrance instead.";
+  await form.getByLabel("Listing Name", { exact: true }).fill("Birch House");
+  await form.getByLabel("Property Address").fill("41 Birch Lane, Toronto");
+  await expect(notes(form)).toHaveValue("");
+  await notes(form).fill(original);
+  await expect(notes(form)).toHaveValue(original);
+  await page.screenshot({ path: info.outputPath("property-notes.png"), animations: "disabled" });
+  await button(form, "Create Listing").click();
+
+  const detail = dialog(page, "Birch House");
+  const edit = dialog(page, "Edit Listing");
+  for (const [saved, next] of [[original, updated], [updated, ""]]) {
+    await expect(detail).toContainText(saved);
+    await page.reload();
+    await expect(detail).toContainText(saved);
+    await button(detail, "Edit listing").click();
+    await expect(notes(edit)).toHaveValue(saved);
+    await notes(edit).fill(next);
+    await button(edit, "Save Changes").click();
+  }
+  await expect(detail).toBeVisible();
+  await page.reload();
+  await button(detail, "Edit listing").click();
+  await expect(notes(edit)).toHaveValue("");
 });
 
 test("the pipeline, checklist, owner contact and activity history reflect saved changes", async ({ page }, info) => {
@@ -211,10 +270,7 @@ test("reviewer approval opens same-day handover and completing it closes the lis
   const detail = dialog(page, "The Harbour Suite");
   const stage = detail.getByLabel("Stage", { exact: true });
   await expect(stage).toHaveValue("Listing Verification");
-  await button(detail, "Edit listing").click();
-  const edit = dialog(page, "Edit Listing");
-  await edit.getByLabel("Designated reviewer").selectOption({ label: "Arfey Li" });
-  await button(edit, "Save Changes").click();
+  await expect(detail.locator("strong").filter({ hasText: /reviewer · Arfey Li/i })).toBeVisible();
   for (const step of checklist.filter(s => s.phase === 4 || s.phase === 5)) {
     await expect(stage).toHaveValue(phases[step.phase]);
     const task = detail.getByRole("checkbox", { name: step.label, exact: true });

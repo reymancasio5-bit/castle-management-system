@@ -18,7 +18,7 @@ export const schedule = [
   { days: "Days 11–12", owner: "Data & Listing Team", due: 12,
     trigger: "Descriptions, neighbourhood information and basic content can be prepared early.",
     done: "Ensure the listing and all system settings are ready for verification." },
-  { days: "Day 13", owner: "Reyman or designated reviewer", due: 13,
+  { days: "Day 13", owner: "Listing reviewer", due: 13,
     trigger: "Return failed items to the Listing Team for correction and resubmission.",
     done: "Verify the listing, system settings and rental model before approval." },
   { days: "Day 14", owner: "Arfey and relevant departments", due: 14,
@@ -148,7 +148,7 @@ export function lead(people: TeamMember[]) {
 }
 export function reviewerId(plan: Plan, people: TeamMember[]) {
   if (plan.reviewerId) return people.find(person => person.id === plan.reviewerId)?.id;
-  return people.find(person => person.role === "Administrator" && /^reyman\b/i.test(person.name))?.id;
+  return people.find(person => person.role === "Administrator" && /^reyman\b/i.test(person.name))?.id ?? lead(people)?.id;
 }
 export function phaseOwner(input: ListingInput, phase: number, people: TeamMember[]) {
   const assigned = phase === 3 ? input.plan.listingOwnerId :

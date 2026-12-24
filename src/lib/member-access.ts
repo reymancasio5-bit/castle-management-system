@@ -5,6 +5,7 @@ import { isActiveMember } from "./teams";
 import { pageIds, pageLabels } from "./page-access";
 import { transferSummary, transferWork } from "./member-transfer";
 import { readList } from "./workspace-lists";
+import { deleteMember } from "./delete-member";
 
 // Compare the final records so duplicates, bulk edits and column conversions follow
 // the same rules as a normal edit. Historical links can be left as they are.
@@ -85,6 +86,17 @@ export function updateMember(state: Workspace, actor: Employee, command: MemberC
     throw new CastleError("Administrator accounts are protected.", "FORBIDDEN", 403);
   }
   if (command.revision !== undefined && command.revision !== (person.accessRevision ?? 0)) stale();
+  if (command.type === "deleteMember") {
+    if (person.accessStatus !== "removed") stale();
+    // Work that was complete at removal may have been reopened since then.
+    const { tasks, projects } = transferSummary(state, person);
+    if (tasks || projects) {
+      throw new CastleError("Reassign this user’s reopened work before deleting their account.", "TRANSFER_REQUIRED", 409);
+    }
+    recordAccess(state, actor, person, "Deleted", "Account permanently deleted.", now);
+    deleteMember(state, person, actor);
+    return;
+  }
   if (command.type === "reactivateMember") {
     if (isActiveMember(person)) stale();
   } else if (person.accessStatus === "removed" ||

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { CastleError, type Employee, type Workspace } from "./domain";
+import { CastleError, deletedMemberId, type Employee, type Workspace } from "./domain";
 import { castleApi } from "./api";
 import { browserFiles } from "./browser-files";
-import { listingTransferText } from "./member-transfer";
+import { detachListingMember, listingTransferText } from "./member-transfer";
 import {
   attachRequest, fileEvent, fileReference, listingFile, listingFileSchema, validateListingFiles,
   type FileMutation, type ListingFile,
@@ -138,6 +138,24 @@ export function demoTransferListings(workspace: Workspace, from: Employee, to: E
   }
   publish(state, false);
   return listings.length;
+}
+
+export function demoDeleteMemberListings(workspace: Workspace, employeeId: string, adminId: string) {
+  const state = read(eligiblePeople(workspace));
+  const now = new Date().toISOString();
+  let changed = false;
+  for (const item of state.listings) {
+    if (detachListingMember(item, employeeId, adminId, now)) changed = true;
+  }
+  for (const records of [...Object.values(state.history), ...Object.values(state.files)]) {
+    for (const record of records) {
+      if (record.actorId !== employeeId) continue;
+      record.actorId = deletedMemberId;
+      record.actorName = "Deleted user";
+      changed = true;
+    }
+  }
+  if (changed) publish(state, false);
 }
 
 async function withListings<T>(operation: (state: Storage, actor: TeamMember, people: TeamMember[]) => Promise<T>) {

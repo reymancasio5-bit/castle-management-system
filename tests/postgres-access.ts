@@ -39,7 +39,7 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
   await rejected(await post("access", admin, history, false), 403);
   for (const cookie of [member, manager]) await rejected(await post("access", cookie, history), 403);
   const name = "Access Test Member", email = "access-test@castle.example";
-  const password = randomBytes(24).toString("hex");
+  const password = randomBytes(7).toString("hex");
   const invite = await workspace(admin, { type: "inviteUser", input: { name, email, role: "Employee" } });
   const invitation = invite.invitations.find(item => item.email === email)!;
   const token = await invitationLink(admin, invitation.id);
@@ -115,8 +115,10 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
     dueDate: project.targetDate, effort: 1, priority: "Medium", status: "To Do" } as const;
   const assigned = await workspace(admin, { type: "createTask", input: task });
   const taskId = assigned.tasks.find(t => t.title === task.title)!.id;
+  const input = emptyListing(employeeId);
+  input.plan.listingOwnerId = employeeId;
   const listing = detailSchema.parse(await ok("onboarding", joined, { type: "create", input: {
-    ...emptyListing(employeeId), name: "Handoff listing", address: "120 Garden Lane, Unit 8",
+    ...input, name: "Handoff listing", address: "120 Garden Lane, Unit 8",
   } }));
   const detail = { type: "detail", id: listing.listing.id };
   const readListing = async () => detailSchema.parse(await ok("onboarding", admin, detail));
@@ -243,5 +245,70 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
   const ids = accessEvent.array().parse([...page.events, ...older.events]).map(e => e.id);
   assert.equal(new Set(ids).size, ids.length);
   assert(ids.includes(events[0].id));
-  console.log("Access changes, work transfers, history, session revocation and Messenger restrictions passed.");
+
+  // A permanent deletion must preserve shared work and other members' replies.
+  const completed = await workspace(admin, { type: "createTask", input: { ...task, title: "Completed handoff", status: "Done" } });
+  const completedId = completed.tasks[0].id;
+  const discussion = await workspace(returning, { type: "createThread", projectId, title: "Handoff", body: "Finished" });
+  const threadId = discussion.threads[0].id;
+  const issue = await workspace(admin, { type: "createMistake", input: {
+    memberId: employeeId, dateFound: "2030-04-10", detail: "Handoff issue", severity: "Low", status: "Resolved", repeat: false,
+  } });
+  const mistakeId = issue.mistakes[0].id;
+  await ok("messenger", admin, { ...send(conversationId), body: "Thanks", replyTo: previous.messages[0].id });
+  await ok("messenger", returning, { type: "react", conversationId, messageId: previous.messages[0].id, emoji: "👍" });
+
+  const deletion = { type: "deleteMember", employeeId, revision: revision(reopened), confirmed: true } as const;
+  await rejected(await post("commands", admin, deletion), 409);
+  const removed = await workspace(admin, { type: "removeMember", employeeId, revision: revision(reopened) });
+  const confirmed = { ...deletion, revision: revision(removed) };
+  await rejected(await post("commands", manager, confirmed), 403);
+  await rejected(await post("commands", admin, { ...confirmed, confirmed: false }), 400);
+  await rejected(await post("commands", admin, deletion), 409, "STALE_ACCESS");
+  await workspace(admin, confirmed);
+  await denied(returning);
+  await rejected(await login(), 401, "INVALID_CREDENTIALS");
+  await rejected(await post("commands", admin, { ...reopen, revision: revision(removed) }), 404);
+
+  const after = await workspace(admin);
+  assert(!after.employees.some(person => person.id === employeeId || person.email === email));
+  assert(!after.invitations.some(item => item.email === email));
+  checkWork(after, ownerId);
+  assert(!after.projects.find(p => p.id === projectId)!.memberIds.includes(employeeId));
+  assert.equal(after.tasks.find(t => t.id === completedId)?.assigneeId, "deleted");
+  assert.equal(after.threads.find(t => t.id === threadId)?.authorId, "deleted");
+  assert.equal(after.activity.find(item => item.discussionId === threadId)?.actorId, "deleted");
+  assert.equal(after.mistakes.find(item => item.id === mistakeId)?.memberId, "deleted");
+  await workspace(admin, { type: "deleteMistake", mistakeId });
+  const keptListing = await readListing();
+  assert.equal(keptListing.listing.assigneeId, ownerId);
+  assert.equal(keptListing.listing.plan.listingOwnerId, "");
+  assert.equal(keptListing.listing.version, reassigned.listing.version + 1);
+  assert(keptListing.events.some(event => event.actorId === "deleted" && event.actorName === "Deleted user"));
+  const redacted = await ok<typeof audit>("access", admin, history);
+  const last = accessEvent.parse(redacted.events[0]);
+  assert.equal(last.action, "Deleted");
+  assert.equal(last.actorId, ownerId);
+  assert.equal(last.target, "Deleted user");
+  assert(!JSON.stringify(redacted).includes(email) && !JSON.stringify(redacted).includes(employeeId));
+  assert.equal((await overview()).conversations.find(item => item.id === conversationId)?.unavailableName, "Deleted user");
+  const retained = await ok<ChatPage>("messenger", admin, { type: "history", conversationId });
+  assert.equal(retained.messages[0].senderId, "deleted");
+  assert.deepEqual(retained.messages[0].reactions, []);
+  assert.equal(retained.messages.at(-1)?.reply?.body, "Retained conversation");
+  assert.equal(retained.messages.at(-1)?.reply?.senderId, "deleted");
+  await rejected(await post("messenger", admin, send(conversationId)), 403, "MEMBER_UNAVAILABLE");
+  await ok("messenger", member, send(group.conversationId));
+
+  const reinvited = await workspace(admin, { type: "inviteUser", input: { name, email, role: "Employee" } });
+  const newToken = await invitationLink(admin, reinvited.invitations.find(item => item.email === email)!.id);
+  const replacement = await session(await post("auth", "", {
+    type: "join", email, password: randomBytes(7).toString("hex"), token: newToken,
+  }));
+  const newAccount = await workspace(replacement);
+  assert.notEqual(newAccount.viewerId, employeeId);
+  assert(!newAccount.projects.some(p => p.id === projectId));
+  assert.deepEqual((await ok<ChatSync>("messenger", replacement, { type: "sync" })).conversations, []);
+  await rejected(await login(), 401, "INVALID_CREDENTIALS");
+  console.log("Access changes, transfers, session revocation, permanent deletion, retained history and re-invitation passed.");
 }

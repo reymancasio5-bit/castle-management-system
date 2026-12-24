@@ -59,6 +59,7 @@ test("admin changes role, pauses access, transfers work and restores a removed a
   await pause.click();
   await expect(manage).toHaveCount(0);
   await page.getByRole("link", { name: "Deactivated Users" }).click();
+  await expect(page.getByRole("button", { name: /^Delete User/ })).toHaveCount(0);
   await (await choose("Reactivate User")).click();
   await expect(manage).toHaveCount(0);
   await page.getByRole("link", { name: "Active Users", exact: true }).click();
@@ -98,6 +99,50 @@ test("admin changes role, pauses access, transfers work and restores a removed a
   await page.getByRole("link", { name: "Active Users", exact: true }).click();
   await expect(row).toContainText("Manager");
   expect(errors).toEqual([]);
+});
+
+test("deleting a removed user requires confirmation and allows a fresh invitation", async ({ page }, info) => {
+  await page.goto("/#castle/access");
+  await page.getByRole("button", { name: "Manage Ahl" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: /^Delete User/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: /^Remove User/ }).click();
+  await dialog.getByLabel("Reassign Open Work To").selectOption("e1");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "Remove User", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const removed = page.getByRole("link", { name: "Removed Users" });
+  await removed.click();
+  const open = page.getByRole("button", { name: "Delete User Ahl" });
+  const confirm = dialog.getByRole("button", { name: "Delete User", exact: true });
+  await expect(open).toBeVisible();
+  await page.screenshot({ path: info.outputPath("removed-users.png"), animations: "disabled" });
+  await open.click();
+  await expect(dialog).toContainText("ahl@castle.example");
+  await expect(dialog).toContainText("You can’t restore it");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await expect(confirm).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Restore Access for Ahl" })).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await open.click();
+  await expect(confirm).toBeDisabled();
+  await page.screenshot({ path: info.outputPath("delete-user-mobile.png"), animations: "disabled" });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(removed).toContainText("0");
+  await page.reload();
+  await expect(page.getByText(/No removed users/)).toBeVisible();
+  await page.getByRole("button", { name: "Invite A User" }).click();
+  await page.getByLabel("Email Address").fill("ahl@castle.example");
+  await page.getByLabel("Full Name").fill("Ahl");
+  await page.getByRole("button", { name: "Create Invitation" }).click();
+  await expect(page.getByRole("link", { name: "Open Demo Invitation" })).toBeVisible();
 });
 
 test("entering a removed email in invitations offers restoration without creating an invitation", async ({ page }) => {

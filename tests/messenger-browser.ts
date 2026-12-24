@@ -9,7 +9,7 @@ const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact
 const article = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
 const directory = (page: Page) => page.getByRole("region", { name: "Conversations", exact: true });
 const call = (page: Page) => page.getByRole("region", { name: "Castle call" });
-const pass = () => randomBytes(24).toString("hex");
+const pass = () => randomBytes(7).toString("hex");
 const out = "test-results/messenger/";
 let step = "checking the disposable database";
 

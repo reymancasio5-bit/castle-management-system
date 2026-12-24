@@ -36,7 +36,7 @@ export function Cell({row,column,edit,rows,related,columns,editProject}:CellProp
     }
     case "person":{
       const person=workspace.employees.find(p=>p.id===value);
-      return <div className="bd-cover"><Avatar person={person}/><span>{person?.name}</span>
+      return <div className="bd-cover"><Avatar person={person}/><span>{person?.name ?? "Deleted user"}</span>
         <select aria-label={label} disabled={!row.editable||role==="Employee"} value={value} onChange={e=>change(e.target.value)}>
           <MemberOptions people={workspace.employees} currentId={value}/>
         </select>

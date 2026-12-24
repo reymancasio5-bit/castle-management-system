@@ -38,6 +38,7 @@ const fields = z.strictObject({
       return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
     } catch { return false; }
   }, "Enter an HTTP or HTTPS link without login details."),
+  notes: text(4000).default(""),
   checklist: z.array(z.string().max(64)).max(checklist.length).refine(items =>
     new Set(items).size === items.length && items.every(item => checklist.some(step => step.id === item)),
   "Select valid checklist items."),
@@ -69,7 +70,7 @@ export const listingInputSchema = fields.superRefine((input, ctx) => {
 export type ListingInput = z.infer<typeof listingInputSchema>;
 export function emptyListing(assigneeId: string): ListingInput {
   return {
-    name: "", address: "", contactName: "", contactEmail: "", contactPhone: "", listingUrl: "",
+    name: "", address: "", contactName: "", contactEmail: "", contactPhone: "", listingUrl: "", notes: "",
     propertyType: "Unspecified", bedrooms: null, bathrooms: null, guests: null, channels: [],
     stage: "Intake", assigneeId, targetDate: "", nextStep: "", followUp: "", blocker: "", checklist: [], plan: defaultPlan(),
   };
@@ -205,8 +206,8 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
     forbid("Only the onboarding lead can correct the start date after intake.");
   if (old && plan.prepDeadline !== old.prepDeadline && input.targetDate === deadline(old, 5))
     input.targetDate = deadline(plan, 5);
-  for (const id of [plan.listingOwnerId, plan.reviewerId]) {
-    if (id && !active(id)) fail("Choose a current onboarding team member.");
+  for (const key of ["listingOwnerId", "reviewerId"] as const) {
+    if (plan[key] && plan[key] !== old?.[key] && !active(plan[key])) fail("Choose a current onboarding team member.");
   }
   if (old?.issues.some(issue => !plan.issues.some(next => next.id === issue.id)))
     fail("Close existing issue reports instead of removing them.");
@@ -223,7 +224,7 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
   const verificationChanged = checklist.some(s => s.phase === 4 &&
     input.checklist.includes(s.id) !== !!previous?.checklist.includes(s.id));
   if ((verificationChanged || (plan.correction && plan.correction !== old?.correction)) && actor.id !== reviewer)
-    forbid("Only Reyman or the designated reviewer can verify or return a listing.");
+    forbid("Only the listing reviewer can verify or return a listing.");
   if (verificationChanged && old && old.reviewerId !== plan.reviewerId)
     fail("Save the designated reviewer before verification.");
   if (old?.correction && !plan.correction && after !== 4) fail("Resubmit the corrected listing for verification.");
@@ -305,6 +306,7 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
     if (previous.blocker !== input.blocker) changes.push(input.blocker ? "Updated blocker" : "Resolved blocker");
     if (previous.followUp !== input.followUp || previous.nextStep !== input.nextStep) changes.push("Updated follow-up");
     if (previous.targetDate !== input.targetDate) changes.push("Changed target launch");
+    if (previous.notes !== input.notes) changes.push(input.notes ? "Updated property notes" : "Cleared property notes");
     if (previous.plan.prepDeadline !== input.plan.prepDeadline) changes.push("Changed preparation deadline");
     if (previous.plan.extension !== input.plan.extension) changes.push(input.plan.extension ? "Requested preparation extension" : "Reviewed extension request");
     if (previous.plan.correction !== input.plan.correction) changes.push(input.plan.correction ? "Returned for correction" : "Resubmitted for verification");

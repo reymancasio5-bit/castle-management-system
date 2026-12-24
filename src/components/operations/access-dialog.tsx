@@ -2,11 +2,12 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, ChevronRight, KeyRound, ListChecks, RotateCcw, Shield, ShieldCheck, UserRoundCheck, UserRoundMinus, UserRoundX } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, KeyRound, ListChecks, RotateCcw, Shield, ShieldCheck, Trash2, UserRoundCheck, UserRoundMinus, UserRoundX } from "lucide-react";
 import { z } from "zod";
 import { requestJson, setMemberPassword } from "@/lib/api";
 import { CastleError, type Command, type Employee } from "@/lib/domain";
 import { hasPage, pageIds, pageLabels, type PageAccess } from "@/lib/page-access";
+import { newPasswordHint, newPasswordLimits } from "@/lib/password-policy";
 import { canAccessOnboarding, isActiveMember, teamLabel } from "@/lib/teams";
 import { transferSummary } from "@/lib/member-transfer";
 import { useCastle } from "../castle-context";
@@ -24,14 +25,17 @@ const actions = {
   deactivate: { title: "Deactivate User", icon: UserRoundMinus, help: "Sign out everywhere and pause access." },
   reactivate: { title: "Reactivate User", icon: UserRoundCheck, help: "Restore sign-in with the existing account." },
   remove: { title: "Remove User", icon: UserRoundX, help: "End access and transfer any open work." },
+  delete: { title: "Delete User", icon: Trash2, help: "Permanently delete this account." },
 };
 type Action = keyof typeof actions;
+export type InitialMemberAction = "pages" | "reactivate" | "delete";
+const destructive = new Set<Action>(["remove", "revokeAdmin", "delete"]);
 const success: Record<Exclude<Action, "password">, string> = {
   pages: "Page access updated",
   admin: "Administrator access granted",
   revokeAdmin: "Previous role restored",
   role: "Role updated", transfer: "Work reassigned", deactivate: "Access deactivated",
-  reactivate: "Access restored", remove: "Access removed",
+  reactivate: "Access restored", remove: "Access removed", delete: "Account permanently deleted",
 };
 
 const scopedPages = new Set(["dashboard", "work", "projects", "board", "sop"]);
@@ -88,7 +92,7 @@ function PageChoices({ person, value, onChange, disabled }: {
 }
 
 export function MemberDialog({ person, initialAction, onClose }: {
-  person: Employee; initialAction?: "pages" | "reactivate"; onClose: () => void;
+  person: Employee; initialAction?: InitialMemberAction; onClose: () => void;
 }) {
   const { workspace, mode, mutate, localAuth, employee, notify } = useCastle();
   const client = useQueryClient();
@@ -105,7 +109,7 @@ export function MemberDialog({ person, initialAction, onClose }: {
   const target = { employeeId: person.id, revision: person.accessRevision ?? 0 };
   const available: Action[] = person.role === "Administrator" ? ["revokeAdmin"] : isActiveMember(person)
     ? ["pages", "role", "admin", "transfer", "deactivate", "remove"]
-    : person.accessStatus === "removed" ? ["reactivate"] : ["reactivate", "transfer", "remove"];
+    : person.accessStatus === "removed" ? ["reactivate", "delete"] : ["reactivate", "transfer", "remove"];
   if (localAuth && employee.role === "Administrator" && person.role !== "Administrator" && isActiveMember(person)) {
     available.unshift("password");
   }
@@ -126,10 +130,12 @@ export function MemberDialog({ person, initialAction, onClose }: {
     (!expected.listings || canAccessOnboarding(p)));
   const recipient = recipients.find(p => p.id === toId);
   const required = action === "transfer" || (action === "remove" && hasWork);
+  const reopenedWork = action === "delete" && (expected.tasks > 0 || expected.projects > 0);
   const ready = !saving && !stale && (!handoff || (preview.isSuccess && !preview.isFetching)) &&
+    !reopenedWork &&
     (action !== "pages" || pageIds.some(page => pages[page] !== person.pageAccess?.[page])) &&
     (!required || (hasWork && !!recipient)) && (!toId || !!recipient) &&
-    ((action !== "remove" && action !== "admin" && action !== "revokeAdmin") || confirmed);
+    (!action || (!destructive.has(action) && action !== "admin") || confirmed);
 
   function choose(next?: Action) {
     setAction(next);
@@ -177,6 +183,7 @@ export function MemberDialog({ person, initialAction, onClose }: {
       case "transfer": command = { type: "reassignWork", ...target, expected, toId }; break;
       case "deactivate": command = { type: "deactivateMember", ...target, expected, toId: toId || undefined }; break;
       case "remove": command = { type: "removeMember", ...target, expected, toId: toId || undefined }; break;
+      case "delete": command = { type: "deleteMember", ...target, confirmed: true }; break;
     }
     setSaving(true);
     setError("");
@@ -200,7 +207,7 @@ export function MemberDialog({ person, initialAction, onClose }: {
       {!action ? <div className={styles.options}>
         {available.map(key => {
           const { icon: Icon, title, help } = actions[key];
-          return <button key={key} className={key === "remove" || key === "revokeAdmin" ? styles.danger : undefined} onClick={() => choose(key)}>
+          return <button key={key} className={destructive.has(key) ? styles.danger : undefined} onClick={() => choose(key)}>
             <Icon size={19} aria-hidden /><span><strong>{title}</strong><small>{help}</small></span>
             <ChevronRight size={16} aria-hidden />
           </button>;
@@ -212,13 +219,13 @@ export function MemberDialog({ person, initialAction, onClose }: {
         <input hidden readOnly name="username" autoComplete="username" value={person.email} />
         <label className={styles.field}>New Password
           <input type={showPasswords ? "text" : "password"} name="password" autoComplete="new-password" autoFocus
-            required minLength={12} maxLength={128} spellCheck={false} autoCapitalize="none"
+            required {...newPasswordLimits} spellCheck={false} autoCapitalize="none"
             aria-describedby="member-password-hint" disabled={!ready} />
         </label>
-        <small id="member-password-hint">Use 12–128 characters.</small>
+        <small id="member-password-hint">{newPasswordHint}</small>
         <label className={styles.field}>Confirm Password
           <input type={showPasswords ? "text" : "password"} name="confirm" autoComplete="new-password"
-            required minLength={12} maxLength={128} spellCheck={false} autoCapitalize="none" disabled={!ready} />
+            required {...newPasswordLimits} spellCheck={false} autoCapitalize="none" disabled={!ready} />
         </label>
         <label className={styles.ack}>
           <input type="checkbox" checked={showPasswords} disabled={!ready} onChange={e => setShowPasswords(e.target.checked)} />
@@ -270,6 +277,17 @@ export function MemberDialog({ person, initialAction, onClose }: {
           You can restore access from <strong>Deactivated Users</strong>.</p>}
         {action === "remove" && <p>This signs {person.name} out everywhere and blocks sign-in.
           Past work and conversations stay in Castle. You can restore this account from <strong>Removed Users</strong>.</p>}
+        {action === "delete" && <>
+          <p><strong>This permanently deletes {person.name}’s account.</strong> You can’t restore it.
+            They’ll need a new invitation to rejoin.</p>
+          <p>Shared work and conversations stay in Castle. Access history will show “Deleted user” in place of their name and email.</p>
+          {reopenedWork ? <p role="alert" className={styles.danger}>
+            Some work has reopened since removal. Reassign it before deleting this account.
+          </p> : <label className={styles.ack}>
+            <input type="checkbox" checked={confirmed} disabled={saving || stale} onChange={e => setConfirmed(e.target.checked)} />
+            I want to permanently delete the account for {person.email}.
+          </label>}
+        </>}
         {action === "transfer" && <p>Move open work to another team member. Completed, live and archived records keep their original owners.</p>}
         {handoff && (preview.isError ? <div role="alert">Couldn’t check open listings. <button className={styles.retry}
           onClick={() => void preview.refetch()}>Try Again</button></div> :
@@ -298,7 +316,7 @@ export function MemberDialog({ person, initialAction, onClose }: {
         {error && <p className={styles.danger} role="alert">{error}</p>}
         <footer>
           <button disabled={saving} onClick={() => closeOnBack ? onClose() : choose()}>{closeOnBack ? "Cancel" : "Back"}</button>
-          <button disabled={!ready} className={action === "remove" || action === "deactivate" || action === "revokeAdmin" ? styles.destructive : styles.primary}
+          <button disabled={!ready} className={destructive.has(action) || action === "deactivate" ? styles.destructive : styles.primary}
             onClick={() => void submit()}>{saving ? "Saving…" : action === "pages" ? "Save Changes" : title}</button>
         </footer>
       </div>}

@@ -31,12 +31,12 @@ async function readStatus(db: PoolClient, viewerId: string) {
         data->>'kind' AS kind, data->>'createdAt' AS "createdAt", (data->>'read')::boolean AS "read"
       FROM notifications WHERE recipient_id = $1
     ), linked_tasks AS (
-      SELECT id, project_id AS "projectId", assignee_id AS "assigneeId",
+      SELECT id, project_id AS "projectId", data->>'assigneeId' AS "assigneeId",
         data->>'standaloneOwnerId' AS "standaloneOwnerId"
       FROM tasks WHERE id IN (SELECT "taskId" FROM recipient_items)
         AND data->>'archived' IS DISTINCT FROM 'true'
     ), linked_projects AS (
-      SELECT id, owner_id AS "ownerId", data->'memberIds' AS "memberIds"
+      SELECT id, data->>'ownerId' AS "ownerId", data->'memberIds' AS "memberIds"
       FROM projects WHERE id IN (
         SELECT "projectId" FROM recipient_items UNION ALL SELECT "projectId" FROM linked_tasks
       ) AND data->>'archived' IS DISTINCT FROM 'true'

@@ -26,12 +26,12 @@ async function verify() {
     headless: true, channel: process.env.PLAYWRIGHT_CHANNEL ?? (edge ? "msedge" : "chromium"),
   });
   try {
-    async function openPage() {
+    async function openPage(hash = "") {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
       page.setDefaultTimeout(20_000);
       await page.route("**/*", route =>
         new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
-      await page.goto(url.origin);
+      await page.goto(url.origin + hash);
       assert(new URL(page.url()).origin === url.origin);
       return page;
     }
@@ -39,7 +39,7 @@ async function verify() {
     step = "opening the administrator setup form";
     const page = await openPage();
     const email = "browser@castle.example";
-    const password = randomBytes(24).toString("hex");
+    const password = randomBytes(7).toString("hex");
     const project = "Browser persistence check";
     await page.getByRole("heading", { name: "Set Up Castle" }).waitFor();
     await page.getByLabel("Full Name").fill("Browser Administrator");
@@ -119,22 +119,28 @@ async function verify() {
     console.log("Sign-out, fresh sign-in and saved project details passed.");
 
     step = "joining a disposable member for the access management screen";
-    const guest = await openPage();
     const guestEmail = "guest@castle.example";
-    const post = async (client: typeof fresh, endpoint: string, data: unknown) => {
-      const result = await client.request.post(url.origin + "/api/" + endpoint, {
+    const post = async (endpoint: string, data: unknown) => {
+      const result = await fresh.request.post(url.origin + "/api/" + endpoint, {
         headers: { origin: url.origin, "X-Castle-Request": "workspace" }, data, maxRedirects: 0,
       });
       assert.equal(result.status(), 200);
       return result.json();
     };
-    const invite = await post(fresh, "commands", { type: "inviteUser", input: {
+    const invite = await post("commands", { type: "inviteUser", input: {
       name: "Temporary Member", email: guestEmail, role: "Employee",
     } });
     const invitationId = invite.workspace.invitations[0].id;
-    const { token } = await post(fresh, "auth", { type: "invitationLink", invitationId });
-    await post(guest, "auth", { type: "join", token, email: guestEmail, password: randomBytes(24).toString("hex") });
-    await guest.reload();
+    const { token } = await post("auth", { type: "invitationLink", invitationId });
+    const guest = await openPage("/#join/" + encodeURIComponent(token));
+    await guest.getByRole("heading", { name: "Join Castle" }).waitFor();
+    const joinPassword = guest.getByLabel("Password", { exact: true });
+    await expect(joinPassword).toHaveAccessibleDescription("Use 8–15 characters.");
+    await expect(joinPassword).toHaveAttribute("minlength", "8");
+    await expect(joinPassword).toHaveAttribute("maxlength", "15");
+    await guest.getByLabel("Email Address").fill(guestEmail);
+    await joinPassword.fill(randomBytes(4).toString("hex"));
+    await guest.getByRole("button", { name: "Accept Invitation" }).click();
     await guest.getByRole("heading", {name: "My Overview"}).waitFor();
     await fresh.goto(url.origin + "/#castle/access");
     await fresh.reload();
@@ -158,7 +164,20 @@ async function verify() {
     for (const action of ["Invited", "Accepted", "Deactivated", "Removed"]) {
       await fresh.getByRole("region", {name:"Access changes"}).getByText(action, {exact:true}).waitFor();
     }
-    console.log("Accepted user management, signed-out browser and persisted access history passed.");
+    step = "permanently deleting a removed member and verifying the saved history";
+    await fresh.getByRole("link", {name:"Removed Users"}).click();
+    await fresh.getByRole("button", {name:"Delete User Temporary Member"}).click();
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", {name:"Delete User", exact:true}).click();
+    await fresh.getByText(/No removed users/).waitFor();
+    await fresh.reload();
+    await fresh.getByText(/No removed users/).waitFor();
+    await fresh.getByRole("link", {name:"Access History"}).click();
+    const changes = fresh.getByRole("region", {name:"Access changes"});
+    await changes.getByText("Deleted", {exact:true}).waitFor();
+    await expect(changes).not.toContainText(guestEmail);
+    await expect(changes).not.toContainText("Temporary Member");
+    console.log("Accepted user management, sign-out, permanent deletion and redacted history passed.");
 
     step = "requesting a temporary password through the sign-in screen";
     const inbox = await startTestInbox();
@@ -180,7 +199,7 @@ async function verify() {
       await prompt.waitFor();
 
       step = "rejecting mismatched confirmation before saving the new password";
-      const replacement = randomBytes(24).toString("hex");
+      const replacement = randomBytes(7).toString("hex");
       const confirm = recovery.getByLabel("Confirm New Password");
       const save = recovery.getByRole("button", { name: "Save Password And Continue" });
       await recovery.getByLabel("New Password", { exact: true }).fill(replacement);

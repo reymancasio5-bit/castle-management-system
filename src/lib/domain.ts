@@ -11,6 +11,8 @@ export type Priority = (typeof priorities)[number];
 export type Status = (typeof statuses)[number];
 export type TaskStatus = Status;
 export type DataMode = "demo" | "api";
+// Historical attribution only. This value never represents a sign-in or an assignable employee.
+export const deletedMemberId = "deleted";
 
 const id = z.string().trim().min(1).max(120);
 const title = z.string().trim().min(1, "Enter a title").max(180);
@@ -33,7 +35,7 @@ const storedPageAccess = z.preprocess(value=>{
   return Object.fromEntries(Object.entries(value).filter(([key])=>key!=="discussions"));
 },pageAccess);
 export const employeeSchema = z.object({
-  id, name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
+  id: id.refine(value => value !== deletedMemberId), name: title, role: z.enum(roles), title, team: title, email: z.string().email(),
   initials: z.string().min(1).max(6), color: z.string(),
   accessStatus: z.enum(["active", "deactivated", "removed"]).optional(),
   accessRevision: z.number().int().nonnegative().optional(),
@@ -42,8 +44,8 @@ export const employeeSchema = z.object({
   emailNotifications: z.boolean().optional(), desktopNotifications: z.boolean().optional(),
 });
 export const accessEvent = z.object({
-  id, createdAt: timestamp, actor: title, actorId: id.optional(), target: title, targetId: id.optional(), email: z.string().email(),
-  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Page access changed", "Deactivated", "Reactivated", "Removed", "Work reassigned", "Password reset"]),
+  id, createdAt: timestamp, actor: title, actorId: id.optional(), target: title, targetId: id.optional(), email: z.string().email().optional(),
+  action: z.enum(["Invited", "Accepted", "Revoked", "Team changed", "Role changed", "Page access changed", "Deactivated", "Reactivated", "Removed", "Deleted", "Work reassigned", "Password reset"]),
   detail: z.string(),
 });
 export type AccessEvent = z.infer<typeof accessEvent>;
@@ -340,6 +342,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("renameBoard"), boardId: z.uuid(), name: title }).superRefine(checkBoardText),
   z.strictObject({ type: z.literal("deactivateMember"), ...accessTarget, ...handoff }),
   z.strictObject({ type: z.literal("removeMember"), ...accessTarget, ...handoff }),
+  z.strictObject({ type: z.literal("deleteMember"), ...accessTarget, confirmed: z.literal(true) }),
   z.strictObject({ type: z.literal("reactivateMember"), ...accessTarget }),
   z.strictObject({ type: z.literal("reassignWork"), ...accessTarget, toId: id, expected: transferCounts }),
   z.strictObject({ type: z.literal("setMemberRole"), ...accessTarget, role: z.enum(["Manager", "Employee"]) }),

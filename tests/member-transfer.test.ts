@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { workspaceSchema } from "../src/lib/domain";
-import { checkRestoredListing, transferSummary, transferWork } from "../src/lib/member-transfer";
+import { checkRestoredListing, detachListingMember, transferSummary, transferWork } from "../src/lib/member-transfer";
 import { changeListing, checklist, emptyListing, type Listing, type ListingEvent } from "../src/lib/onboarding";
-import { demoListingCount, demoTransferListings, storageKey } from "../src/lib/onboarding-demo";
+import { demoDeleteMemberListings, demoListingCount, demoTransferListings, storageKey } from "../src/lib/onboarding-demo";
+import { blankTask } from "../src/lib/onboarding-plan";
 import { createSeed } from "../src/lib/seed";
 import { canAccessOnboarding } from "../src/lib/teams";
 import { scopedWorkspace } from "../src/lib/workspace";
@@ -116,7 +117,27 @@ test("restored open listings drop unavailable assignees while live listings reta
   assert.equal(previous.assigneeId, member.id);
 });
 
-test("demo handoff checks onboarding access, increments versions and appends history only for open listings", () => {
+test("account deletion clears plan references without changing another specialist's assignment or notes", () => {
+  const listing: Listing = { ...emptyListing("specialist"), id: "listing", name: "New listing", address: "123 Main St",
+    createdAt: now, updatedAt: now, version: 2, archived: false };
+  const { plan } = listing;
+  plan.listingOwnerId = plan.reviewerId = "former";
+  plan.tasks.sales = { ...blankTask, ownerId: "former", note: "former" };
+  plan.issues.push({ id: "issue", ownerId: "former", severity: "Minor", significant: false, status: "Open",
+    cause: "Chip", actions: "Reported", next: "Repair", estimated: "2030-04-22", assistance: "No" });
+  const later = "2030-04-01T12:00:00.000Z";
+  assert(detachListingMember(listing, "former", "admin", later));
+  assert.equal(listing.assigneeId, "specialist");
+  assert.equal(plan.listingOwnerId, "");
+  assert.equal(plan.reviewerId, "");
+  assert.deepEqual(plan.tasks.sales, { ...blankTask, note: "former" });
+  assert.equal(plan.issues[0].ownerId, "admin");
+  assert(!detachListingMember(listing, "former", "admin", now));
+  assert.equal(listing.version, 3);
+  assert.equal(listing.updatedAt, later);
+});
+
+test("demo handoff transfers open listings and deletion clears historic assignments and attribution", () => {
   const state = createSeed();
   const [actor, , other, , , from, to] = state.employees;
   const base: Listing = { ...emptyListing(from.id), id: "open", name: "New listing", address: "123 Main St",
@@ -124,7 +145,8 @@ test("demo handoff checks onboarding access, increments versions and appends his
   const listings: Listing[] = [base, { ...base, id: "archived", archived: true },
     { ...base, id: "live", stage: "Live", checklist: checklist.map(step => step.id) }];
   const old: ListingEvent = { id: "old", actorId: from.id, actorName: from.name, kind: "Note", text: "Note", createdAt: now };
-  let data = JSON.stringify({ listings, history: { open: [old] }, files: {} });
+  const file = { id: crypto.randomUUID(), name: "Report.pdf", size: 42, actorId: from.id, actorName: from.name, createdAt: now };
+  let data = JSON.stringify({ listings, history: { open: [old] }, files: { open: [file] } });
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (key: string) => key === storageKey ? data : null,
@@ -143,6 +165,14 @@ test("demo handoff checks onboarding access, increments versions and appends his
     assert.deepEqual(saved.listings.slice(1), listings.slice(1));
     assert.equal(saved.history.open[0].actorId, actor.id);
     assert.deepEqual(saved.history.open.slice(1), [old]);
+    from.accessStatus = "removed";
+    demoDeleteMemberListings(state, from.id, actor.id);
+    const deleted = JSON.parse(data);
+    assert.deepEqual(deleted.listings[0], saved.listings[0]);
+    assert.deepEqual(deleted.listings.slice(1).map((item: Listing) => [item.assigneeId, item.version]), [["", 4], ["", 4]]);
+    const author = { actorId: "deleted", actorName: "Deleted user" };
+    assert.deepEqual(deleted.history.open, [saved.history.open[0], { ...old, ...author }]);
+    assert.deepEqual(deleted.files.open, [{ ...file, ...author }]);
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
     else Reflect.deleteProperty(globalThis, "localStorage");

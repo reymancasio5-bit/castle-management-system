@@ -14,10 +14,12 @@ Send JSON to `POST /api/auth`. All actions return `{ ok: true }` on success exce
 | login | email, password | Check credentials and issue a new session. A temporary password creates a restricted 15-minute session. The server consumes an emailed password atomically. |
 | forgotPassword | email | Queue one-time password delivery to an active account. Return the same acknowledgement for unknown or inactive addresses. Does not set a cookie. |
 | setMemberPassword | employeeId, revision, password | An active administrator can set a temporary password for an active Employee or Manager. Verify the access revision, revoke the target's sessions and outstanding email recovery password, and record a Password reset event. Leaves the acting administrator signed in. |
-| changePassword | password | Requires a restricted session and a different 12–128 character password. Consume the session, rotate the password, clear other credentials and sessions, and issue a normal seven-day session. |
+| changePassword | password | Requires a restricted session and a different password. Consume the session, rotate the password, clear other credentials and sessions, and issue a normal seven-day session. |
 | logout | None | Revoke the current session and expire the cookie. |
 | invitationLink | invitationId | Administrators can issue a new seven-day link for a pending invitation. Earlier tokens for the same invitation stop working. |
 | join | token, email, password | Require a valid token and matching email. Redeem it, grant membership and start a session atomically. |
+
+The `setup`, `join`, `changePassword` and `setMemberPassword` actions accept passwords of 8–15 characters inclusive. Emailed temporary passwords contain 15 characters. The `login` action continues to accept passwords up to 128 characters for existing accounts.
 
 Apply `014_password_recovery.sql` before enabling the new authentication flow. A restricted session cannot authorize workspace requests, including commands, messaging, files and invitations. The server returns HTTP 401 `PASSWORD_CHANGE_REQUIRED` so the client can display the change screen. An expired session returns HTTP 401 `SIGN_IN_REQUIRED`. Administrator-set passwords must be changed at sign-in. Account credentials and password values stay out of workspace snapshots, access history and JSON responses.
 
@@ -49,6 +51,8 @@ Check the current employee on each request, including uploads, downloads and cal
 Send the employee’s `accessRevision` as `revision`, defaulting to zero. Every handoff requires a different active recipient (`toId`) and the reviewed counts (`expected`). Count unfinished, unarchived tasks outside archived projects, including standalone tasks the member oversees. Count each task once. Include unfinished, unarchived projects they own and unarchived listings assigned to them before **Live**. Open listings require a recipient with onboarding access. If an Employee receives standalone work, the acting administrator takes over managerial oversight. Reload and review the counts again after HTTP 409 `STALE_ACCESS`.
 
 Only active accounts can sign in or receive new assignments. Deactivation and removal revoke sessions and reserve the member’s email address. Retain historical references and existing group conversations. Administrator roles and account statuses are protected except for the explicit reversal of a previous promotion by a different administrator. Administrators can receive work, but a handoff must originate from an Employee or Manager.
+
+Apply `015_delete_member.sql` before enabling permanent deletion. Delete the employee and login account in the same transaction as their invitations, sessions, personal notifications and chat memberships. Preserve shared work, files and conversation history. Use the reserved ID `deleted` for former authors and historical assignments. Never offer it as an employee or a new assignment. Direct chats with a deleted member become read-only. Clear listing assignments and transfer required issue ownership and standalone board ownership to the acting administrator. Redact the deleted account’s identifiers, name and email in access history, including the new `Deleted` event. A later invitation starts a new identity.
 
 ### SOP library
 
@@ -167,7 +171,7 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | --- | --- |
 | Workspace | viewerId, employees, projects, tasks, mistakes, boards, notifications, threads, activity, settings, invitations, optional boardMentionIds |
 | Employee | id, name, role, title, team, email, initials, color, optional emailNotifications, desktopNotifications, accessStatus (active by default, deactivated or removed) and accessRevision (zero by default) |
-| AccessEvent | id, createdAt, actor, actorId?, target, targetId?, email, action, detail |
+| AccessEvent | id, createdAt, actor, actorId?, target, targetId?, email? (omitted for a deleted target), action, detail |
 | TransferCounts | tasks, projects, listings (nonnegative integers) |
 | ProjectInput | name, description, ownerId, memberIds, targetDate, color, optional status and priority |
 | Project | All ProjectInput fields plus id and optional archived, createdAt, updatedAt |
@@ -208,6 +212,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | deactivateMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Block access with an optional handoff. |
 | reactivateMember | employeeId, revision | Administrator only. Restore a deactivated or removed member's existing identity, credentials, role and page permissions. Keep revoked sessions signed out and transferred work with its current owners. |
 | removeMember | employeeId, revision, toId?, expected?: TransferCounts | Administrator only. Revoke access and retain the account for possible restoration. Require a handoff for any remaining open work or return HTTP 409 `TRANSFER_REQUIRED`. |
+| deleteMember | employeeId, revision, confirmed | Administrator only. Permanently delete a removed Employee or Manager with `confirmed: true`. Reject changed revisions and non-removed accounts with HTTP 409 `STALE_ACCESS`. If work has reopened since removal, require reassignment with HTTP 409 `TRANSFER_REQUIRED`. |
 | createProject | input: ProjectInput, groupId?, cells? | Validate membership and create the project, owner notification and activity entry. |
 | updateProject | projectId, input: Partial<ProjectInput> | Apply only supplied fields. Retain membership for owners and anyone assigned to a task. |
 | createTask | input: TaskInput, subtasks?: string[], groupId?, cells? | Validate the assignee and any linked project. Create the task, subtasks, assignment notification and activity entry. |
@@ -291,6 +296,8 @@ The server checks the current employee on every request. Administrators and memb
 Use the strict schemas in `src/lib/onboarding.ts` and `src/lib/onboarding-plan.ts`. The six workflow stages run from Intake through Go-Live & Handover. Live is the closed state. The plan contains the Sales completion date, optional preparation override and extension request, reviewer, Listing Team contact, STR licence information, check-in date, preparation checkpoints, task states, corrections and issue reports. Completed task IDs and any explicit task states must agree. Stage advances validate earlier checks, licence status, unresolved issues and approval. The server derives the specialist’s checkpoint start, follow-up activity and approval dates. Only administrators can designate a reviewer. Legacy handovers retain their existing checks.
 
 `GET /api/notifications/onboarding` returns `{viewerId, alerts}` for the authenticated onboarding member. Reminders are calculated from current records in Toronto time, using Monday through Friday as business days. The bell polls every 30 seconds and refreshes on open. A same-origin POST with the workspace header accepts `{type:"markAlert", viewerId, id, read}` or `{type:"markAllAlerts", viewerId}`. Both return the updated list. Receipts stay private to the member. The endpoint returns 403 when the member loses access.
+
+The listing's `notes` field holds up to 4,000 characters of multiline property information. It defaults to an empty string on older listings. Activity records that the notes changed without copying their contents. If no reviewer is assigned, review defaults to the administrator Reyman, then to the onboarding lead.
 
 Dates use YYYY-MM-DD and an empty string represents an unset date. The server calculates `nextFollowUp` from listing, waiting task and pending licence dates. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
 

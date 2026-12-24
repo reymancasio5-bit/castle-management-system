@@ -15,7 +15,7 @@ type Fixture = {
   invitationLink: (cookie: string, invitationId: string) => Promise<string>;
 };
 
-const secret = () => randomBytes(20).toString("hex");
+export const testPassword = (length = 12) => randomBytes(length).toString("base64url").slice(0, length);
 
 export async function verifyPasswords({ admin, ownerId, get, post, workspace, session, rejected, invitationLink }: Fixture) {
   const connectionString = process.env.DATABASE_URL!;
@@ -28,7 +28,7 @@ export async function verifyPasswords({ admin, ownerId, get, post, workspace, se
     const inbox = await startTestInbox();
     try {
       const email = "recover@castle.example";
-      const password = secret();
+      const password = testPassword();
       const state = await workspace(admin, { type: "inviteUser", input: { name: "Recovery Test", email, role: "Employee" } });
       const token = await invitationLink(admin, state.invitations.find(item => item.email === email)!.id);
       const original = await session(await post("auth", { type: "join", email, password, token }));
@@ -45,7 +45,7 @@ export async function verifyPasswords({ admin, ownerId, get, post, workspace, se
         await ok({ type: "forgotPassword", email: email.toUpperCase() });
         for (let i = 0; i < 100 && !inbox.messages[index]; i++) await delay(50);
         const message = inbox.messages[index];
-        assert(message && message.to === email && /^[a-zA-Z0-9]{20}$/.test(message.password));
+        assert(message && message.to === email && /^[a-zA-Z0-9]{15}$/.test(message.password));
         return message.password;
       }
       async function restricted(cookie: string) {
@@ -54,23 +54,26 @@ export async function verifyPasswords({ admin, ownerId, get, post, workspace, se
         await rejected(await post("commands", { type: "readAll" }, cookie), 401, "PASSWORD_CHANGE_REQUIRED");
         await rejected(await post("auth", { type: "invitationLink", invitationId: "test" }, cookie), 401, "PASSWORD_CHANGE_REQUIRED");
       }
-      const reset = { type: "setMemberPassword", employeeId, revision: 0, password: secret() };
+      const reset = { type: "setMemberPassword", employeeId, revision: 0, password: testPassword() };
       await rejected(await post("auth", reset), 401);
       await rejected(await post("auth", reset, original), 403);
       await rejected(await post("auth", { ...reset, employeeId: ownerId }, admin), 403);
       await rejected(await post("auth", { ...reset, revision: 100 }, admin), 409, "STALE_ACCESS");
-      await rejected(await post("auth", { ...reset, password: "short" }, admin), 400);
-      await rejected(await change(original, secret()), 401);
+      for (const length of [7, 16]) {
+        await rejected(await post("auth", { ...reset, password: testPassword(length) }, admin), 400, "VALIDATION_ERROR");
+      }
+      await rejected(await change(original, testPassword()), 401);
       await ok(reset, admin);
       await rejected(await get(original), 401);
       await rejected(await login(password), 401, "INVALID_CREDENTIALS");
       const pending = await session(await login(reset.password));
       await restricted(pending);
+      await rejected(await change(pending, testPassword(16)), 400, "VALIDATION_ERROR");
       await rejected(await change(pending, reset.password), 400, "PASSWORD_REUSED");
-      const chosen = secret();
+      const chosen = testPassword(8);
       const current = await session(await change(pending, chosen));
       assert.equal((await workspace(current)).viewerId, employeeId);
-      await rejected(await change(pending, secret()), 401);
+      await rejected(await change(pending, testPassword()), 401);
       await rejected(await login(reset.password), 401, "INVALID_CREDENTIALS");
       console.log("Administrator reset, protected accounts, session revocation and mandatory password change passed.");
 
@@ -91,7 +94,7 @@ export async function verifyPasswords({ admin, ownerId, get, post, workspace, se
       await restricted(limited);
       await rejected(await change(limited, second), 400, "PASSWORD_REUSED");
       await rejected(await change(limited, chosen), 400, "PASSWORD_REUSED");
-      const next = secret();
+      const next = testPassword(15);
       const fresh = await session(await change(limited, next));
       for (const old of [current, stillValid, limited]) await rejected(await get(old), 401, "SIGN_IN_REQUIRED");
       await rejected(await login(chosen), 401, "INVALID_CREDENTIALS");

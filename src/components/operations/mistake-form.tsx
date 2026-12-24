@@ -24,7 +24,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const parsed = mistakeInputSchema.safeParse({
-      memberId: member?.id,
+      memberId,
       detail: fields.get("detail"), dateFound: fields.get("dateFound"),
       severity: fields.get("severity"), status: fields.get("status"),
       repeat: fields.get("repeat") === "yes",
@@ -68,8 +68,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
       <div className={`cw-field-grid ${styles.mistakeMember}`}>
         <div className="cw-field">
           <label className="cw-field"><span>Responsible Member</span>
-            <select required value={member?.id ?? ""} onChange={e => setMemberId(e.target.value)}>
-              {!member && <option value="">Choose A Member</option>}
+            <select required value={memberId} onChange={e => setMemberId(e.target.value)}>
               <MemberOptions people={members} currentId={mistake?.memberId}/>
             </select>
           </label>

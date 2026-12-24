@@ -42,6 +42,31 @@ export function checkRestoredListing(listing: Listing, event: ListingEvent, peop
   event.text = "Restored the listing and cleared an unavailable assignee.";
 }
 
+// A handoff only changes the main assignee. A former member can still own
+// individual steps and issues, including on another specialist's listing.
+export function detachListingMember(listing: Listing, employeeId: string, adminId: string, now: string) {
+  let changed = false;
+  const replace = (id: string, fallback = "") => {
+    if (id !== employeeId) return id;
+    changed = true;
+    return fallback;
+  };
+  listing.assigneeId = replace(listing.assigneeId);
+  const plan = listing.plan;
+  if (plan) { // Older stored listings predate plans.
+    plan.listingOwnerId = replace(plan.listingOwnerId);
+    plan.reviewerId = replace(plan.reviewerId);
+    for (const task of Object.values(plan.tasks)) task.ownerId = replace(task.ownerId);
+    // Issues require an owner, even after resolution.
+    for (const issue of plan.issues) issue.ownerId = replace(issue.ownerId, adminId);
+  }
+  if (changed) {
+    listing.version++;
+    listing.updatedAt = now;
+  }
+  return changed;
+}
+
 /** Mutate only the caller's private copy. Retain past memberships, submissions and authorship. */
 export function transferWork(state: Workspace, from: Employee, to: Employee, actor: Employee, now: string) {
   validateTransfer(from, to, actor);

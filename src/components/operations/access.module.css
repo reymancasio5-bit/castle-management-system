@@ -64,16 +64,20 @@
 }
 .search input[type=search] { width: 100%; padding-left: 34px; font-size: .88rem; }
 .directory {
+  --member-columns: minmax(0, 1.25fr) minmax(9.8rem, .8fr) minmax(14rem, 1.18fr) 6rem;
   border: 1px solid var(--op-line);
   background: var(--op-paper);
   border-radius: 16px;
   box-shadow: 0 2px 5px #12254204;
   container-type: inline-size;
 }
+.directory[data-removed=true] {
+  --member-columns: minmax(0, 1.25fr) minmax(6rem, .8fr) minmax(8rem, 1fr) 13.5rem;
+}
 .members, .history { padding: 0; list-style: none; margin: 0; }
 .columns, .members > li {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(9.8rem, .8fr) minmax(14rem, 1.18fr) 6rem;
+  grid-template-columns: var(--member-columns);
   gap: 18px;
   align-items: center;
   padding: 18px 22px;
@@ -114,6 +118,14 @@
 }
 .members .protected { justify-self: center; }
 .members .manage { color: var(--op-green); }
+.removedActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.removedActions button { flex: 1 0 auto; }
+.removedActions .deleteUser { color: #ae332a; }
+:global(html[data-theme="dark"]) .removedActions .deleteUser { color: #ffabb3; }
+.removedActions .deleteUser:hover {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 7%, var(--op-paper));
+}
 .history li {
   display: grid;
   grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);
@@ -151,7 +163,7 @@
   .members > li:first-child { border-top: none; }
   .members .manage, .members .protected { grid-column: 2; grid-row: 1; }
   .role { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 15px; }
-  .role, .editor, .oldTeam { grid-column: 1 / -1; }
+  .role, .editor, .oldTeam, .removedActions { grid-column: 1 / -1; }
   .filters small { display: none; }
   .history li { grid-template-columns: minmax(0,1fr); gap: 9px; padding: 16px; }
   .history li > div:last-child { text-align: left; color: var(--op-muted); }

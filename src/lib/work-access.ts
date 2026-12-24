@@ -76,7 +76,7 @@ function commandPage(command: Command): PageId | undefined {
     case "inviteUser": case "acceptInvitation": case "revokeInvitation": case "updateSettings":
     case "setMemberTeam": case "setMemberRole": case "grantAdministrator": case "revokeAdministrator":
     case "setPageAccess": case "deactivateMember":
-    case "reactivateMember": case "removeMember": case "reassignWork":
+    case "reactivateMember": case "removeMember": case "deleteMember": case "reassignWork":
     case "readNotification": case "unreadNotification": case "readAll": return;
     default: {
       command satisfies never;

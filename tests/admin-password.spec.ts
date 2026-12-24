@@ -27,13 +27,23 @@ test("an administrator can set a confirmed temporary password for an active memb
   const open = dialog.getByRole("button", { name: /^Set Password/ });
   const password = dialog.getByLabel("New Password");
   const confirm = dialog.getByLabel("Confirm Password");
-  const temporary = "Temporary phrase 123";
+  const temporary = "Cobalt!2";
   await page.getByRole("button", { name: "Manage Joey" }).click();
   await open.click();
   await expect(dialog).toContainText("next sign-in");
   await expect(password).toBeFocused();
   await expect(password).toHaveAttribute("type", "password");
   await expect(password).toHaveAttribute("autocomplete", "new-password");
+  await expect(dialog.getByText("Use 8–15 characters.", { exact: true })).toBeVisible();
+  for (const field of [password, confirm]) {
+    await expect(field).toHaveAttribute("minlength", "8");
+    await expect(field).toHaveAttribute("maxlength", "15");
+  }
+  await password.fill(temporary.slice(0, 7));
+  await confirm.fill(temporary.slice(0, 7));
+  await confirm.press("Enter");
+  await expect(password).toBeFocused();
+  expect(sent).toHaveLength(0);
   await password.fill(temporary);
   await confirm.fill(temporary + "!");
   await confirm.press("Enter");
@@ -65,8 +75,8 @@ test("a stale account cannot be reset from the open password form", async ({ pag
   });
   await page.getByRole("button", { name: "Manage Reyman Casio" }).click();
   await dialog.getByRole("button", { name: /^Set Password/ }).click();
-  await dialog.getByLabel("New Password").fill("A test phrase 123");
-  await dialog.getByLabel("Confirm Password").fill("A test phrase 123");
+  await dialog.getByLabel("New Password").fill("A test phrase 1");
+  await dialog.getByLabel("Confirm Password").fill("A test phrase 1");
   const save = dialog.getByRole("button", { name: "Set Password", exact: true });
   await save.click();
   try {

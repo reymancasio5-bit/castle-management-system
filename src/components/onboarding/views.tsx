@@ -2,7 +2,7 @@ import { useState } from "react";
 import { faEllipsis } from "@fortawesome/free-solid-svg-icons";
 import { AlarmClock, ArrowRight, BedDouble, Building, Building2, ChevronLeft, ChevronRight, CircleAlert, House, Hotel, TreePine, UserRound, X } from "lucide-react";
 import { activeChecks, stageProgress, deadline } from "@/lib/onboarding-plan";
-import { Risk } from "./workflow";
+import { Risk, RiskIndicator } from "./workflow";
 import { followUpDue, nextFollowUp, pageSize, stages, type Listing, type PropertyType, type Results, type Stage, type TeamMember } from "@/lib/onboarding";
 import { formatDay } from "../work/work-logic";
 import { Menu } from "../boards/ui";
@@ -102,7 +102,7 @@ export function ListingTable({ data, open, today, page, changePage, total, pendi
           </div></td>
           <td><div className={s.stageCell}>
             <span className={s.stage + " " + stageColors[item.stage]}>{item.stage}</span>
-            {!item.archived && <Risk listing={item} today={today}/>}
+            {!item.archived && <RiskIndicator listing={item} today={today}/>}
             {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
           </div></td>
           <td><Assignee person={people.get(item.assigneeId)}/></td>

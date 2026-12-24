@@ -34,7 +34,7 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
   const statuses = role !== "Employee" ? taskStatuses : task?.status === "In Review" ? [task.status] : taskStatuses.filter(status => status === task?.status || !["In Review", "Done"].includes(status));
   const submit = handleSubmit(async input => {
     setError("");
-    if (!people.some(person => person.id === input.assigneeId && (isActiveMember(person) || person.id === task?.assigneeId))) {
+    if (input.assigneeId !== task?.assigneeId && !people.some(person => person.id === input.assigneeId && isActiveMember(person))) {
       markInvalid("assigneeId", { message: "Choose an active workspace member." });
       return;
     }

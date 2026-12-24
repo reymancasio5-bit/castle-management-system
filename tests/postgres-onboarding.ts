@@ -106,7 +106,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
 
   const input = {
     ...emptyListing(employee.id), name: "Garden suite", address: "41 Maple Lane, Unit 2",
-    contactEmail: "property-owner@example.org", followUp: query.today,
+    contactEmail: "property-owner@example.org", followUp: query.today, notes: "Use the garden gate.",
   };
   const create = { type: "create", input } as const;
   await rejected(await post(admin, create), 400, "INVALID_ASSIGNEE");
@@ -127,12 +127,13 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     id = created.listing.id;
     assert.equal(created.events[0].actorId, employee.id);
     assert.equal(created.listing.version, 1);
+    assert.equal(created.listing.notes, input.notes);
     await rejected(await post(admin, { type: "create", input: { ...input, address: "41  MAPLE Lane, Unit 2" } }),
       409, "DUPLICATE_ADDRESS");
     const intakeChecks = checklist.filter(step => step.phase === 0).map(step => step.id);
     const update = { type: "update", id, version: 1, input: {
       ...input, stage: "Listing Preparation", blocker: "Owner approval", checklist: intakeChecks,
-      followUp: "2030-04-20",
+      followUp: "2030-04-20", notes: "Use the garden gate.\nParking is at the rear.",
       plan: { ...input.plan, licence: "Not required", tasks: {
         supplies: { ...blankTask, status: "Waiting for Owner", reason: "Supplies", followUp: query.today, expected: "2030-04-12" },
       } },
@@ -155,6 +156,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     const saved = await detail(admin, { type: "detail", id });
     assert.deepEqual(saved.events.map(event => event.kind), ["Call", "Activity", "Activity"]);
     assert.deepEqual(saved.listing.checklist, intakeChecks);
+    assert.equal(saved.listing.notes, update.input.notes);
     const filtered = await list(member, {
       view: "pipeline", filter: "due", stage: "Listing Preparation", assigneeId: employee.id, search: "PROPERTY-OWNER", sort: "followUp",
     });

@@ -8,7 +8,7 @@ import { verifyOnboarding } from "./postgres-onboarding";
 import { verifySop } from "./sop-postgres";
 import { verifyMessenger } from "./messenger.integration";
 import { verifyMemberAccess } from "./postgres-access";
-import { verifyPasswords } from "./postgres-passwords";
+import { testPassword, verifyPasswords } from "./postgres-passwords";
 
 async function verify() {
   const address = process.env.CASTLE_TEST_URL;
@@ -76,7 +76,7 @@ async function verify() {
 
   // Refuse to write if the target already has an administrator or is running in another mode.
   await rejected(await get(), 401, "SETUP_REQUIRED");
-  const credentials = { email: "owner@castle.example", password: randomBytes(24).toString("hex") };
+  const credentials = { email: "owner@castle.example", password: testPassword() };
   const setup = { type: "setup", name: "Test Owner", ...credentials, code };
   await rejected(await post("auth", setup, "", { origin: "https://other.example" }), 403);
   await rejected(await post("auth", { ...setup, code: randomBytes(24).toString("hex") }));
@@ -140,7 +140,10 @@ async function verify() {
   assert(invitationId);
   await rejected(await post("commands", { type: "acceptInvitation", invitationId }, admin));
   const token = await invitationLink(admin, invitationId);
-  const join = { type: "join", token, email, password: randomBytes(24).toString("hex") };
+  const join = { type: "join", token, email, password: testPassword(8) };
+  for (const length of [7, 16]) {
+    await rejected(await post("auth", { ...join, password: testPassword(length) }), 400, "VALIDATION_ERROR");
+  }
   await rejected(await post("auth", { ...join, email: "other@castle.example" }));
   const member = await session(await post("auth", join));
   await rejected(await post("auth", join));
@@ -402,7 +405,7 @@ async function verify() {
     .invitations.find(item => item.email === lead.email);
   assert(leadInvite);
   const managerSession = await session(await post("auth", {
-    type: "join", email: lead.email, token: await invitationLink(admin, leadInvite.id), password: randomBytes(24).toString("hex"),
+    type: "join", email: lead.email, token: await invitationLink(admin, leadInvite.id), password: testPassword(15),
   }));
   const outsideProject = (await workspace(admin)).projects.find(item => item.name === "Private");
   assert(outsideProject);
@@ -506,7 +509,7 @@ async function verify() {
       return state.invitations.find(item => item.email === email)!;
     };
     const redeem = async (email: string, token: string) =>
-      session(await post("auth", { type: "join", email, token, password: randomBytes(24).toString("hex") }));
+      session(await post("auth", { type: "join", email, token, password: testPassword() }));
     const accepted = await invite("accepted");
     const acceptedSession = await redeem(accepted.email, await invitationLink(admin, accepted.id));
     const pending = await invite("pending");
@@ -768,7 +771,8 @@ async function verify() {
     await rejected(await get(cookie), 401, "SIGN_IN_REQUIRED");
     await rejected(await get(cookie, "notifications/status"), 401);
   }
-  await rejected(await post("auth", { type: "login", ...credentials, password: randomBytes(24).toString("hex") }));
+  // Longer passwords from before the new limit still reach credential verification.
+  await rejected(await post("auth", { type: "login", ...credentials, password: testPassword(128) }), 401, "INVALID_CREDENTIALS");
   const fresh = await session(await post("auth", { type: "login", ...credentials }));
   const reopened = await workspace(fresh);
   assert.equal(reopened.tasks.find(item => item.id === firstId)?.projectId, null);

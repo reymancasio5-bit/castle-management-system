@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Check, ChevronDown, CircleAlert, Flag } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useCastle } from "@/components/castle-context";
@@ -40,18 +40,6 @@ export function PlanFields({ input, change, people }: Controls) {
       <input maxLength={1000} placeholder="Reason and requested date, if needed" value={plan.extension} onChange={e => set({ extension: e.target.value })}/>
     </label>
     <div className={s.pair}>
-      <label className={s.field}>Data &amp; Listing Team
-        <select value={plan.listingOwnerId} onChange={e => set({ listingOwnerId: e.target.value })}>
-          <option value="">Use specialist</option>{ownerOptions(people)}
-        </select>
-      </label>
-      <label className={s.field}>Designated reviewer
-        <select value={plan.reviewerId} disabled={employee.role !== "Administrator"} onChange={e => set({ reviewerId: e.target.value })}>
-          <option value="">{people.find(p => p.role === "Administrator" && /^reyman\b/i.test(p.name))?.name || "Administrator to assign"}</option>{ownerOptions(people)}
-        </select>
-      </label>
-    </div>
-    <div className={s.pair}>
       <Licence plan={plan} set={set}/>
       <label className={s.field}>First guest check-in<input type="date" value={plan.checkIn} onChange={e => set({ checkIn: e.target.value })}/></label>
     </div>
@@ -75,6 +63,21 @@ function Licence({ plan, set }: { plan: Plan; set: Patch }) {
 export function Risk({ listing, today }: { listing: Listing; today: string }) {
   const { level, reason } = worstRisk(listing, today);
   return <span className={w.risk} data-level={level} title={reason} aria-label={level + " risk · " + reason}>{level}</span>;
+}
+
+export function RiskIndicator({ listing, today }: { listing: Listing; today: string }) {
+  const { level, reason } = worstRisk(listing, today);
+  const description = useId();
+  const [visible, setVisible] = useState(false);
+  return <>
+    <button type="button" className={w.risk + " " + w.indicator} data-level={level}
+      aria-label={level + " risk"} aria-describedby={description}
+      onMouseEnter={() => setVisible(true)} onMouseLeave={() => setVisible(false)}
+      onFocus={() => setVisible(true)} onBlur={() => setVisible(false)}
+      onClick={event => { event.stopPropagation(); setVisible(true); }}
+      onKeyDown={event => { if (event.key === "Escape") setVisible(false); }}/>
+    <span id={description} role="tooltip" className={w.tooltip} hidden={!visible}>{reason}</span>
+  </>;
 }
 
 function taskPatch(input: ListingInput, key: string, task: TaskState) {
@@ -170,7 +173,7 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
             <div><strong>{schedule[i].owner} · {owner?.name || "Unassigned"}</strong>
               <p>{schedule[i].trigger}</p>
             </div>
-            {i === 4 && !reviewer && <p className={w.callout}>An administrator must designate a reviewer in Edit Listing.</p>}
+            {i === 4 && !reviewer && <p className={w.callout}>No active reviewer is available. Contact an administrator.</p>}
             {i < 2 && !locked && <Licence plan={plan} set={set}/>}
             {i === 1 && <details className={w.milestones} open={input.stage === name}>
               <summary>Preparation checkpoints · {plan.checkpoints.length}/5</summary>

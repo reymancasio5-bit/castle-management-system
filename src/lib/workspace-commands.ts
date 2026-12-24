@@ -1,5 +1,5 @@
 import {
-  CastleError, hasMention,
+  CastleError, deletedMemberId, hasMention,
   type Activity, type Attachment, type BoardName, type Command, type Comment, type DiscussionThread, type Employee,
   type Notification, type Project, type Task, type TaskInput, type Workspace,
 } from "./domain";
@@ -128,7 +128,7 @@ export function applyChange(
     }
   };
   const notify = (recipientId: string, kind: Notification["kind"], title: string, body: string, projectId?: string | null, taskId?: string) => {
-    if (inactive.has(recipientId)) return;
+    if (recipientId === deletedMemberId || inactive.has(recipientId)) return;
     state.notifications.unshift({ id: uid(), recipientId, kind, title, body, projectId: projectId ?? undefined, taskId, read: false, createdAt: now });
   };
   const mentions = (body: string, subject: string, project: Project | undefined, task?: Task) => {
@@ -171,14 +171,18 @@ export function applyChange(
       mentions(body, subject, project);
     }
   };
-  const validateAssignment = (input: TaskInput) => {
-    required(state.employees.find((e) => e.id === input.assigneeId), "Assignee");
+  const validateAssignment = (input: TaskInput, previous?: Task) => {
+    const historical = input.assigneeId === deletedMemberId && previous?.assigneeId === deletedMemberId;
+    if (historical && (input.status !== "Done" || previous.projectId !== input.projectId)) {
+      throw new CastleError("Choose an active assignee before reopening or moving this task.", "INVALID_ASSIGNEE");
+    }
+    if (!historical) required(state.employees.find((e) => e.id === input.assigneeId), "Assignee");
     permit(actor.role !== "Employee" || input.assigneeId === actor.id);
     if (input.projectId === null) return;
     const project = projectFor(input.projectId);
     permit(projectAccess(actor, project));
     // An assignment adds the employee to the project so the new work is visible.
-    if (!project.memberIds.includes(input.assigneeId)) project.memberIds.push(input.assigneeId);
+    if (!historical && !project.memberIds.includes(input.assigneeId)) project.memberIds.push(input.assigneeId);
   };
   const runRules = (row: Project | Task) => {
     const isTask = "assigneeId" in row;
@@ -233,9 +237,12 @@ export function applyChange(
       Object.assign(project, command.input);
       statusChanged = before !== (project.status ?? "To Do");
     }
-    project.memberIds = [...new Set([...project.memberIds, project.ownerId])];
+    if (project.ownerId === deletedMemberId && (previousOwner !== deletedMemberId || project.status !== "Done")) {
+      throw new CastleError("Choose an active project owner.", "INVALID_ASSIGNEE");
+    }
+    project.memberIds = [...new Set([...project.memberIds, project.ownerId])].filter(id => id !== deletedMemberId);
     for (const id of project.memberIds) required(state.employees.find(e => e.id === id), "Project member");
-    if (state.tasks.some(t => t.projectId === project.id && !project.memberIds.includes(t.assigneeId))) {
+    if (state.tasks.some(t => t.projectId === project.id && t.assigneeId !== deletedMemberId && !project.memberIds.includes(t.assigneeId))) {
       throw new CastleError("Reassign this member’s tasks before removing them from the project.", "ASSIGNED_MEMBER", 409);
     }
     log(`${previousOwner ? "Updated" : "Created"} project “${project.name}”.`, project.id);
@@ -312,10 +319,11 @@ export function applyChange(
         for (const id of command.ids) {
           const { task, project, row, name: sourceName } = rowFor(id);
           if (command.type === "archiveRows") {
-            if (row.archived && !command.archived && inactive.size) {
+            if (row.archived && !command.archived) {
               // Members still marked removed can't receive work. The manager restoring an
               // unfinished item assumes any vacant responsibility until reassigned.
               const removed = new Set(state.employees.filter(p => p.accessStatus === "removed").map(p => p.id));
+              removed.add(deletedMemberId);
               const takeOver = (item: Task) => {
                 if (item.status === "Done") return;
                 if (removed.has(item.assigneeId)) {
@@ -350,14 +358,20 @@ export function applyChange(
                 subtasks: task.subtasks.map(s => ({id: uid(), title: s.title, done: false})),
                 comments: [], activity: [], attachments: [], submissions: [],
               };
+              if (duplicate.assigneeId === deletedMemberId) {
+                duplicate.assigneeId = actor.id;
+                if (project && !project.memberIds.includes(actor.id)) project.memberIds.push(actor.id);
+              }
               if (duplicate.projectId === null) duplicate.standaloneOwnerId = actor.id;
               state.tasks.unshift(duplicate);
               log(`Duplicated “${task.title}”.`, duplicate.projectId, duplicate);
               notify(duplicate.assigneeId, "Assignment", "You have a new assignment", name, duplicate.projectId, newId);
             } else {
-              state.projects.unshift({ ...project, id: newId, name, memberIds: [...project.memberIds], status: "To Do", createdAt: now, updatedAt: now });
+              const ownerId = project.ownerId === deletedMemberId ? actor.id : project.ownerId;
+              state.projects.unshift({ ...project, id: newId, name, ownerId, memberIds: [...new Set([...project.memberIds, ownerId])],
+                status: "To Do", createdAt: now, updatedAt: now });
               log(`Duplicated project “${project.name}”.`, newId);
-              notify(project.ownerId, "Assignment", "You own a project", name, newId);
+              notify(ownerId, "Assignment", "You own a project", name, newId);
             }
           }
         }
@@ -430,11 +444,12 @@ export function applyChange(
           if (next.projectId === null) task.standaloneOwnerId = actor.id;
           else delete task.standaloneOwnerId;
         }
-        validateAssignment(next);
+        validateAssignment(next, task);
         if (actor.role === "Employee" && next.status !== task.status) {
           permit(task.status !== "In Review" && !["In Review", "Done"].includes(next.status));
         }
         Object.assign(task, command.input);
+        if (task.standaloneOwnerId === deletedMemberId && task.status !== "Done") task.standaloneOwnerId = actor.id;
         task.completedAt = task.status === "Done" ? task.completedAt ?? now : undefined;
         log(previousStatus !== task.status ? `Moved "${task.title}" from ${previousStatus} to ${task.status}.` : `Updated “${task.title}”.`, task.projectId, task);
         break;
@@ -495,9 +510,10 @@ export function applyChange(
     if (command.type === "deleteMistake") {
       state.mistakes.splice(index, 1);
     } else {
-      const member = required(state.employees.find(person => person.id === command.input.memberId), "Responsible member");
-      const team = existing?.memberId === member.id ? existing.team : canonicalTeam(member.team);
-      permit(canManageMistake(viewer, member.id, team));
+      const memberId = command.input.memberId;
+      const team = existing?.memberId === memberId ? existing.team :
+        canonicalTeam(required(state.employees.find(person => person.id === memberId), "Responsible member").team);
+      permit(canManageMistake(viewer, memberId, team));
       if (existing) {
         state.mistakes[index] = { ...command.input, team, id: existing.id, createdAt: existing.createdAt, updatedAt: now };
       } else {

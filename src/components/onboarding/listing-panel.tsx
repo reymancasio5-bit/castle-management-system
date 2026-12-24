@@ -155,6 +155,9 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
           <label className={s.field}>Listing URL
             <input type="url" {...text("listingUrl", 2048)} placeholder="https://"/>
           </label>
+          <label className={s.field}>Notes
+            <textarea rows={3} {...text("notes", 4000)} placeholder="Add notes about this property"/>
+          </label>
         </section>
       </fieldset>
     </div>
@@ -219,6 +222,7 @@ function ListingDetails({ listing, people, change, confirmAction }: {
       {/^https?:\/\//i.test(listing.listingUrl) && <a href={listing.listingUrl} target="_blank" rel="noopener noreferrer">
         Open Listing <ArrowUpRight size={16}/>
       </a>}
+      {listing.notes && <div><strong>Notes</strong><p>{listing.notes}</p></div>}
     </section>
     <div className={s.row}>
       <small className={s.hint}>Added {new Date(listing.createdAt).toLocaleDateString()}</small>

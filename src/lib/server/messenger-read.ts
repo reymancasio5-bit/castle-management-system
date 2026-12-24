@@ -18,10 +18,10 @@ END`;
 export async function messagePage(db: PoolClient, viewer: string, id: string,
   { before, search, only, archived = false }: { before?: string; search?: string; only?: string; archived?: boolean } = {}): Promise<ChatPage> {
   const { rows } = await db.query<ChatMessage>(`
-    SELECT m.id::text, m.conversation_id AS "conversationId", m.sender_id AS "senderId",
+    SELECT m.id::text, m.conversation_id AS "conversationId", COALESCE(m.sender_id, 'deleted') AS "senderId",
       m.body, m.created_at AS "createdAt", m.edited_at AS "editedAt", m.deleted_at IS NOT NULL AS deleted,
       CASE WHEN parent.id IS NOT NULL THEN json_build_object(
-        'id', parent.id::text, 'senderId', parent.sender_id, 'body', ${preview("parent")},
+        'id', parent.id::text, 'senderId', COALESCE(parent.sender_id, 'deleted'), 'body', ${preview("parent")},
         'deleted', parent.deleted_at IS NOT NULL) END AS reply,
       COALESCE((SELECT json_agg(json_build_object('id', f.id, 'name', f.name, 'size', octet_length(f.contents),
         'mime', COALESCE(f.image_type, 'application/octet-stream')) ORDER BY f.position)
@@ -79,10 +79,11 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
         (SELECT count(*) FROM chat_message_preferences p WHERE p.conversation_id = c.id
           AND p.employee_id = $1 AND p.state = 'archived') AS "archivedCount",
         roster."memberIds", roster."readThrough", roster.typing, last_message.latest, live.info AS meeting,
-        CASE WHEN c.kind = 'direct' THEN roster.unavailable_name END AS "unavailableName",
+        CASE WHEN c.kind = 'direct' AND cardinality(roster."memberIds") = 1
+          THEN COALESCE(roster.unavailable_name, 'Deleted user') END AS "unavailableName",
         (SELECT count(*) FROM chat_visible_messages m WHERE m.conversation_id = c.id AND m.id > me.read_through
           AND m.viewer_id = $1 AND NOT m.archived
-          AND m.sender_id <> $1 AND m.deleted_at IS NULL) AS unread
+          AND m.sender_id IS DISTINCT FROM $1 AND m.deleted_at IS NULL) AS unread
       FROM chat_members me JOIN chat_conversations c ON c.id = me.conversation_id
       LEFT JOIN chat_meeting_status live ON live.conversation_id = c.id AND live.state IN ('ringing', 'active')
       CROSS JOIN LATERAL (
@@ -93,7 +94,7 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
         FROM chat_members m JOIN employees e ON e.id = m.employee_id WHERE m.conversation_id = c.id
       ) roster
       LEFT JOIN LATERAL (
-        SELECT m.created_at, json_build_object('id', m.id::text, 'senderId', m.sender_id,
+        SELECT m.created_at, json_build_object('id', m.id::text, 'senderId', COALESCE(m.sender_id, 'deleted'),
           'body', ${preview("m")}, 'createdAt', m.created_at) AS latest
         FROM chat_visible_messages m WHERE m.conversation_id = c.id AND m.viewer_id = $1 AND NOT m.archived
         ORDER BY m.id DESC LIMIT 1

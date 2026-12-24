@@ -12,6 +12,7 @@ const target = { employeeId: "e3", revision: 0 };
 const promote = { type: "setMemberRole", ...target, role: "Manager" } as const;
 const deactivate = { type: "deactivateMember", ...target } as const;
 const remove = { type: "removeMember", ...target } as const;
+const erase = { type: "deleteMember", ...target, confirmed: true } as const;
 const expected = { tasks: 1, projects: 0, listings: 0 };
 const transfer = { type: "reassignWork", ...target, toId: "e6", expected } as const;
 const stale = { status: 409, code: "STALE_ACCESS" };
@@ -32,7 +33,7 @@ test("restore takes over archived work left by a removed user and preserves comp
 
 test("only administrators can manage access and protected accounts cannot be changed", () => {
   const state = createSeed();
-  const commands = [promote, deactivate, remove, transfer, { type: "reactivateMember", ...target }] as const;
+  const commands = [promote, deactivate, remove, erase, transfer, { type: "reactivateMember", ...target }] as const;
   for (const command of commands) {
     for (const actor of ["e2", "e3", "e4"]) assert.throws(() => apply(state, actor, command), { status: 403 });
     assert.throws(() => apply(state, "e1", { ...command, employeeId: "e1" }), { status: 403 });
@@ -195,6 +196,71 @@ test("only a current administrator can restore the same removed identity, withou
   assert.match(active.accessHistory![0].detail, /Restored removed account/);
   assert.throws(() => apply(active, "e1", invite), { code: "DUPLICATE_EMAIL" });
   assert.throws(() => apply(active, "e1", { ...restore, revision: 3 }), stale);
+});
+
+test("permanent deletion requires confirmation and a current, removed account", () => {
+  const state = createSeed();
+  for (const invalid of [{ confirmed: false }, { confirmed: undefined }, { revision: undefined }, { toId: "e6" }]) {
+    assert(!commandSchema.safeParse({ ...erase, ...invalid }).success);
+  }
+  assert.throws(() => apply(state, "e1", erase), stale);
+  const paused = apply(state, "e1", deactivate);
+  assert.throws(() => apply(paused, "e1", { ...erase, revision: 1 }), stale);
+  const removed = apply(paused, "e1", { ...remove, revision: 1, expected, toId: "e6" });
+  const confirmed = { ...erase, revision: 2 };
+  assert.throws(() => apply(removed, "e2", confirmed), { status: 403 });
+  assert.throws(() => apply(removed, "e1", erase), stale);
+  const restored = apply(removed, "e1", { type: "reactivateMember", employeeId: "e3", revision: 2 });
+  assert.throws(() => apply(restored, "e1", confirmed), stale);
+  const deleted = workspaceSchema.parse(apply(removed, "e1", confirmed));
+  assert.equal(person(deleted), undefined);
+  assert.equal(deleted.tasks[0].assigneeId, "e6");
+  assert(!deleted.projects[0].memberIds.includes("e3"));
+  assert(!deleted.notifications.some(n => n.recipientId === "e3"));
+  assert.equal(deleted.accessHistory?.[0].action, "Deleted");
+  assert.equal(deleted.accessHistory?.[0].actorId, "e1");
+  assert(deleted.accessHistory?.every(e => e.target === "Deleted user" && !e.targetId && !e.email));
+  assert.throws(() => scopedWorkspace(deleted, "e3"), { status: 401 });
+  assert.throws(() => apply(deleted, "e1", confirmed), { status: 404 });
+  assert.throws(() => apply(deleted, "e1", { type: "reactivateMember", employeeId: "e3", revision: 2 }), { status: 404 });
+  assert.equal(person(removed).accessStatus, "removed");
+});
+
+test("deletion does not orphan work reopened since removal", () => {
+  const state = createSeed();
+  state.tasks[0].status = "Done";
+  const removed = apply(state, "e1", remove);
+  const reopened = apply(removed, "e1", { type: "updateTask", taskId: "t1", input: { status: "To Do" } });
+  assert.throws(() => apply(reopened, "e1", { ...erase, revision: 1 }), { code: "TRANSFER_REQUIRED", status: 409 });
+  const assigned = apply(reopened, "e1", { type: "updateTask", taskId: "t1", input: { assigneeId: "e6" } });
+  assert.equal(apply(assigned, "e1", { ...erase, revision: 1 }).tasks[0].assigneeId, "e6");
+});
+
+test("deletion preserves shared history, clears rules and keeps archived work usable", () => {
+  const state = createSeed();
+  state.projects[0].archived = true;
+  state.projects[0].ownerId = "e3";
+  const [task, done] = state.tasks;
+  done.status = "Done";
+  done.assigneeId = "e3";
+  task.comments.push({ id: "comment", authorId: "e3", body: "Keep this", createdAt: task.createdAt,
+    likedBy: ["e3", "e2"], seenBy: ["e3"] });
+  const board = state.boards.tasks;
+  board.rules.push({ id: "rule", field: "person", when: "In Progress", value: "e3" });
+  board.columns.push({ id: "watchers", type: "people", name: "Watchers", width: 160 });
+  board.cells.t1 = { watchers: packList(["e3", "e4"]) };
+  const removed = apply(state, "e1", remove);
+  const deleted = apply(removed, "e1", { ...erase, revision: 1 });
+  assert.equal(deleted.boards.tasks.rules.length, 0);
+  assert.equal(deleted.boards.tasks.cells.t1.watchers, packList(["e4"]));
+  assert.deepEqual(deleted.tasks[0].comments[0], { ...task.comments[0], authorId: "deleted", likedBy: ["e2"], seenBy: [] });
+  const restored = apply(deleted, "e1", { type: "archiveRows", board: "projects", ids: ["p1"], archived: false });
+  assert.equal(restored.projects[0].ownerId, "e1");
+  assert.equal(restored.tasks[0].assigneeId, "e1");
+  assert.equal(restored.tasks[1].assigneeId, "deleted");
+  const edited = apply(restored, "e1", { type: "updateProject", projectId: "p1", input: { name: "Edited" } });
+  assert.doesNotThrow(() => apply(edited, "e1", { type: "updateTask", taskId: done.id, input: { title: "Edited" } }));
+  assert.throws(() => apply(edited, "e1", { type: "updateTask", taskId: task.id, input: { assigneeId: "deleted" } }));
 });
 
 test("new assignments to inactive people are rejected without erasing historical references", () => {
