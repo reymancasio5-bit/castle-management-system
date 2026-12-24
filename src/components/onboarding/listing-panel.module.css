@@ -389,10 +389,10 @@
 .drop small, .files small { color: var(--muted); display: block; font-size: 12px; margin-top: 3px; }
 .fileError { font-size: 13px; color: var(--warn); }
 .files { display: grid; grid-template-columns: minmax(0, 1fr); }
-.files li { display: flex; align-items: center; gap: 8px; padding-block: 12px; font-size: 13px; }
+.files li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 12px; font-size: 13px; }
 .files li + li { border-top: 1px solid var(--line); }
 .files li > div { min-width: 0; flex: 1; }
-.files button, .fileIcon {
+.files li > button, .fileIcon {
   display: grid;
   place-items: center;
   flex: none;
@@ -402,15 +402,39 @@
   color: var(--secondary);
 }
 .fileIcon { background: var(--wash); color: var(--link); margin-right: 3px; }
-.files button:enabled:hover { color: var(--link); background: var(--wash); }
-.files button:last-child:not(:only-of-type):enabled:hover { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.files li > button:enabled:hover { color: var(--link); background: var(--wash); }
+.files li > button:last-of-type:not(:only-of-type):enabled:hover { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.files li > .fileAnalysis { flex: 0 0 100%; }
+.fileAnalysis:not([role]) { padding-left: 45px; }
+.fileAnalysis[role=region] {
+  padding: 10px 13px 13px;
+  border: 1px solid color-mix(in srgb, var(--link) 15%, var(--paper));
+  background: var(--wash);
+  border-radius: 12px;
+  line-height: 1.55;
+}
+.analysisHeader { display: flex; align-items: center; justify-content: space-between; }
+.analysisHeader strong, .analyzeFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 600;
+}
+.analyzeFile { min-height: 32px; background: var(--wash); padding: 5px 10px; border-radius: 8px; }
+.fileAnalysis > .analyzeFile { margin-top: 8px; background: var(--paper); }
+.dismissAnalysis { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--secondary); }
+.analyzeFile:enabled:hover, .dismissAnalysis:enabled:hover { background: color-mix(in srgb, var(--link) 12%, var(--paper)); }
 .noFiles { display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); padding: 20px 0; font-size: 13px; }
 @media (max-width: 520px) {
   .panel.panel[data-state] { border: none; }
   .nav { gap: 14px; }
   .nav .button { min-height: 36px; }
   .nav .button span { display: none; }
-  .files button { width: 38px; height: 38px; }
+  .files li > button, .dismissAnalysis { width: 38px; height: 38px; }
+  .analyzeFile { min-height: 38px; }
+  .fileAnalysis:not([role]) { padding-left: 0; }
   .files li { gap: 4px; }
   .drop { padding: 13px; gap: 10px; }
   .field :is(input, textarea, select), .composer textarea { font-size: 16px; min-height: 43px; }

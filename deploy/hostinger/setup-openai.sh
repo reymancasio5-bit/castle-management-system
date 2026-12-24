@@ -54,13 +54,37 @@ if users != ["web"] or c["secrets"][name]["file"] != "/etc/castle-secrets/openai
     sys.exit("The required web secret was not configured.")
 ' || fail 'Could not verify the Compose secret. No key was changed.'
 
-  printf 'This updates the web secret and recreates only Castle web. Press Ctrl+C to cancel.\n'
+  printf 'This makes one small billable OpenAI test request with no Castle records.\n'
+  printf 'Only a successful test will replace the secret and recreate Castle web. Press Ctrl+C to cancel.\n'
   unset castle_key
   IFS= read -r -s -p 'Paste your OpenAI project key here (hidden), then press Enter: ' castle_key
   printf '\n'
   [[ $castle_key =~ ^sk-[A-Za-z0-9_-]{20,}$ ]] || fail 'Invalid key format. No key was changed.'
   printf '%s' "$castle_key" > "$tmp"
   unset castle_key
+  # Pass the candidate by stdin only. Do not expose it in argv, the environment or output.
+  docker exec -i castle-web-1 node -e '
+    const key = require("node:fs").readFileSync(0, "utf8");
+    fetch("https://api.openai.com/v1/responses", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(25000),
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gpt-5.4-mini", store: false, input: "Reply only OK",
+        max_output_tokens: 64, reasoning: { effort: "none" }, text: { verbosity: "low" } })
+    }).then(async response => {
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.status === "completed" && data.output?.some(item =>
+        item.role === "assistant" && item.content?.some(part => part.type === "output_text" && part.text?.trim()))) {
+        console.log("OpenAI test passed. Installing the verified key.");
+        return;
+      }
+      const code = data?.error?.code;
+      const known = ["invalid_api_key", "insufficient_permissions", "model_not_found",
+        "insufficient_quota", "credit_balance_exhausted", "project_spend_limit_exceeded",
+        "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded", "rate_limit_exceeded"];
+      console.error("OpenAI test failed. HTTP", response.status, known.includes(code) ? code : "");
+      process.exitCode = 1;
+    }).catch(() => { console.error("OpenAI connection failed or timed out."); process.exitCode = 1; });
+  ' < "$tmp" || fail 'No key was changed. Castle web has not been restarted.'
   chown "$uid":root "$tmp"
   chmod 0400 "$tmp"
   mv -fT -- "$tmp" "$file"

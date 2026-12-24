@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import type { Command, Workspace } from "../src/lib/domain";
 import { alertResponse } from "../src/lib/listing-alert-reads";
 import {
@@ -85,6 +87,10 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     detailSchema.parse(await ok(cookie, body));
   const notifications = (cookie: string) => fetch(origin + "/api/notifications/onboarding", {
     headers: { cookie }, redirect: "error", cache: "no-store",
+  });
+  const analyzeFile = (cookie: string, id: string, fileId: string, extra = {}) => fetch(origin + "/api/ai", {
+    method: "POST", redirect: "error", body: JSON.stringify({ type: "attachment", id, fileId, ...extra }),
+    headers: { origin, cookie, "X-Castle-Request": "workspace", "Content-Type": "application/json" },
   });
   async function alerts(cookie: string) {
     const response = await notifications(cookie);
@@ -272,6 +278,43 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.deepEqual(recovered.files, plain.files);
     assert.deepEqual(recovered.events.slice(0, 2).map(event => event.text), ["Restored the listing", "Archived the listing"]);
     assert.equal(recovered.listing.version, plain.listing.version + 2);
+
+    // Exercise a complete 137.8 KiB UTF-8 transcript alongside unrelated files.
+    const transcript = "会议记录\n" + "业主：周五完成清洁。\n".repeat(4550) + "会议结束：钥匙交接推迟至周一。";
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText("Schedule");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    const analyzed = await fileResult(await upload(member, attach, [
+      new File([transcript], "Private upload 会议记录.txt", { type: "text/plain" }),
+      new File([new Uint8Array(await pdf.save())], "Private upload.pdf", { type: "application/pdf" }),
+      new File([png], "Private upload.png", { type: "image/png" }),
+      new File(["Bearer " + randomBytes(18).toString("hex")], "Private upload secret.txt"),
+      note,
+    ]));
+    const fileWith = (suffix: string) => analyzed.files.find(file => file.name.endsWith(suffix))!.id;
+    const textId = fileWith("会议记录.txt");
+    await rejected(await analyzeFile("", id, textId), 401, "SIGN_IN_REQUIRED");
+    await rejected(await analyzeFile(member, id, "invalid"), 400, "VALIDATION_ERROR");
+    await rejected(await analyzeFile(member, id, textId, { contents: transcript.slice(0, 60) }), 400, "VALIDATION_ERROR");
+    await rejected(await analyzeFile(member, otherId, textId), 404);
+    await rejected(await analyzeFile(member, randomUUID(), textId), 404);
+    const profile = granted.employees.find(person => person.id === employee.id)!;
+    const access = { type: "setPageAccess", employeeId: employee.id, revision: profile.accessRevision ?? 0 } as const;
+    await workspace(admin, { ...access, pageAccess: { ...profile.pageAccess, assistant: false } });
+    await rejected(await analyzeFile(member, id, textId), 403, "FORBIDDEN");
+    await workspace(admin, { ...access, revision: access.revision + 1, pageAccess: profile.pageAccess ?? {} });
+    await rejected(await analyzeFile(member, id, fileId), 422);
+    await rejected(await analyzeFile(member, id, fileWith("secret.txt")), 400, "AI_SENSITIVE_INPUT");
+    for (const [cookie, selected, kind] of [
+      [member, textId, "Transcript"], [admin, fileWith(".pdf"), "PDF"], [admin, fileWith(".png"), "Image"],
+    ]) {
+      const reply = await analyzeFile(cookie, id, selected);
+      assert.equal(reply.status, 200, kind + " analysis failed");
+      assert.match(reply.headers.get("cache-control") ?? "", /private.*no-store/i);
+      assert.deepEqual(await reply.json(), { text: kind + ", confirm the follow up." });
+    }
+    await fileResult(await remove(member, id, textId));
+    await rejected(await analyzeFile(member, id, textId), 404);
   } finally {
     await workspace(admin, assign(employee.team));
   }
@@ -281,6 +324,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
   await rejected(await post(member, { type: "detail", id }), 403, "FORBIDDEN");
   await rejected(await post(member, { type: "log", id, kind: "Note", text: "No access" }), 403, "FORBIDDEN");
   await rejected(await download(member, id, fileId), 403, "FORBIDDEN");
+  await rejected(await analyzeFile(member, id, fileId), 403, "FORBIDDEN");
   await rejected(await upload(member, { type: "attach", id }, [note]), 403, "FORBIDDEN");
   await rejected(await remove(member, id, fileId), 403, "FORBIDDEN");
   await checkBytes(await download(admin, id, fileId), photo);

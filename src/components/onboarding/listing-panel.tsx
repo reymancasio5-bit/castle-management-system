@@ -195,7 +195,8 @@ function NextStep({ listing, today }: { listing: Listing; today: string }) {
       <p role="status" className={analysis.isSuccess ? undefined : s.hint}>
         {analysis.isPending ? "Reviewing listing progress…" : analysis.isSuccess ? analysis.data :
           needsSetup ? "Set up AI on the server to enable listing analysis." :
-          error?.status === 409 ? "Reopen the listing to review the latest changes." : "Analysis is temporarily unavailable."}
+          error?.status === 409 ? "Reopen the listing to review the latest changes." :
+          error?.code.startsWith("AI_") || error?.code === "RATE_LIMITED" ? error.message : "Analysis is temporarily unavailable."}
       </p>
       {analysis.isError && !needsSetup && error?.status !== 409 &&
         <button type="button" onClick={() => void analysis.refetch()}>Retry analysis</button>}
@@ -460,7 +461,7 @@ export function ListingPanel({
       }} cancel={() => requestExit(listing ? "cancel" : "close")}/> :
         listing && <div className={s.body} key={view}>
           <fieldset disabled={busy}>
-            {view === "files" ? <ListingAttachments files={files} archived={listing.archived} busy={busy}
+            {view === "files" ? <ListingAttachments listingId={listing.id} files={files} archived={listing.archived} busy={busy}
               attach={selection => run(() => onAttach(selection))}
               remove={id => run(() => onRemoveFile(id))}
               download={file => run(() => onDownloadFile(file))}/>

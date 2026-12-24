@@ -101,12 +101,28 @@ async function verify() {
   assert.equal(answer.status, 200);
   assert.match(answer.headers.get("cache-control") ?? "", /private.*no-store/);
   assert.deepEqual(await answer.json(), { text: "Open tasks: 0. Check follow ups." });
-  for (const message of ["provider error", "empty answer", "incomplete", "sensitive output"]) {
+  for (const [message, status, expectedCode] of [
+    ["provider error", 502, "AI_AUTH_FAILED"],
+    ["no access", 502, "AI_ACCESS_DENIED"],
+    ["missing model", 502, "AI_MODEL_UNAVAILABLE"],
+    ["no quota", 503, "AI_QUOTA"],
+    ["rate limit", 429, "AI_RATE_LIMIT"],
+    ["incomplete", 502, "AI_INCOMPLETE"],
+    ["empty answer", 502, "AI_INVALID_RESPONSE"],
+    ["sensitive output", 502, "AI_INVALID_RESPONSE"],
+  ] as const) {
     const failure = await post("ai", { ...question, message }, admin);
-    assert.equal(failure.status, 502);
-    assert.deepEqual(await failure.json(), { error: {
-      code: "AI_UNAVAILABLE", message: "OpenAI could not provide a response. Please try again.",
-    } });
+    assert.equal(failure.status, status, message);
+    assert.match(failure.headers.get("cache-control") ?? "", /private.*no-store/);
+    const raw = await failure.text();
+    assert(!/private-provider-|[a-f0-9]{64}|model_not_found|insufficient_quota|rate_limit_exceeded|Unfinished answer/i.test(raw),
+      "AI errors must not disclose credentials, raw provider details or partial answers");
+    const { error } = errorEnvelope.parse(JSON.parse(raw));
+    assert.equal(error.code, expectedCode);
+    assert(error.message.trim());
+    if (expectedCode === "AI_AUTH_FAILED") {
+      assert.equal(error.message, "OpenAI rejected authentication. Ask an administrator to check the API key and project access.");
+    }
   }
   console.log("Assistant validation, session checks, provider responses and private errors passed.");
 

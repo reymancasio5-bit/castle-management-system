@@ -94,6 +94,25 @@ test("on mobile, missing AI configuration preserves the question without inventi
   await page.screenshot({ path: info.outputPath("assistant-mobile.png"), animations: "disabled" });
 });
 
+test("an invalid OpenAI key keeps the user signed in and the question ready for retry", async ({ page }) => {
+  const { trigger, panel, draft, log } = await openTeam(page);
+  const message = "OpenAI rejected authentication. Ask an administrator to check the API key and project access.";
+  let valid = false;
+  await page.route("**/api/ai", route => route.fulfill(valid
+    ? { json: { text: "The test succeeded." } }
+    : { status: 502, json: { error: { code: "AI_AUTH_FAILED", message } } }));
+  await trigger.click();
+  await draft.fill("Test");
+  await draft.press("Enter");
+  await expect(panel.getByRole("alert")).toHaveText(message);
+  await expect(draft).toHaveValue("Test");
+  await expect(log).toBeEmpty();
+  valid = true;
+  await draft.press("Enter");
+  await expect(log).toContainText("The test succeeded.");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
 test("a team member without Assistant access has no chat launcher", async ({ page }) => {
   const workspace = createSeed();
   const manager = workspace.employees.find(person => person.role === "Manager")!;

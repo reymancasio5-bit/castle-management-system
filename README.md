@@ -78,6 +78,17 @@ Use the sparkle button in the top right corner. Castle sends the question, up to
 
 Opening an active listing automatically requests a brief analysis in the Next Step area for users with both Onboarding Team and Assistant access. The analysis uses stage, checklist progress, risk, issue counts and dates. It excludes the address, contact details, files, property notes and other free text. Manual next steps stay separate. The browser can reuse a result for ten minutes for that viewer, listing revision and day.
 
+### Analyze a listing file
+
+Open a listing, choose **Files** and select **Analyze with AI** under a file. You need Onboarding Team and Assistant access. Castle sends that file's contents and a limited listing status summary to OpenAI only when you select the action. Each request may incur API charges. Review the file for confidential information, including embedded data, before sending it. The analysis appears below the file and clears when you dismiss it or leave the Files tab. Castle does not save it to the listing or chat.
+
+The assistant reads multilingual documents, including Chinese meeting transcripts, and reports key decisions, risks, dates and recommended actions in English. Check the source before acting on the findings.
+
+- Text files up to 256 KiB include TXT, Markdown, CSV, TSV, JSON, LOG, SRT and VTT. Use UTF-8 for best results. Split larger transcripts into smaller files.
+- PDF, DOCX, PPTX, PNG, JPEG and WebP files use the existing listing upload limit of 4 MiB. For Word and PowerPoint files with important diagrams, export a PDF so the model can review page images. See [OpenAI file inputs](https://developers.openai.com/api/docs/guides/file-inputs).
+
+### Configure the assistant
+
 For production, follow [OpenAI setup on the Hostinger VPS](deploy/hostinger/README.md#configure-openai). For local Windows testing with PostgreSQL, run `npm run build` and then `.\scripts\start-ai.ps1` in PowerShell. Enter the key at the masked prompt. The launcher gives the key only to the local server process. Keep it out of the project folder, GitHub, command arguments, chat, screenshots and all `NEXT_PUBLIC_` variables. Without the service, Castle shows availability information and never generates a simulated answer.
 
 ### Passwords and recovery email

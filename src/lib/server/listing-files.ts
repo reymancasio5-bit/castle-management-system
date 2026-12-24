@@ -59,9 +59,19 @@ export async function removeListingFile(db: PoolClient, id: string, actor: TeamM
   return fileEvent("removeFile", [row.data], actor);
 }
 
-export async function readListingFile(db: PoolClient, id: string, fileId: string) {
-  const { rows: [row] } = await db.query(
+export async function loadListingFile(db: PoolClient, id: string, fileId: string) {
+  const { rows: [row] } = await db.query<{ name: string; contents: Buffer<ArrayBuffer> }>(
     "SELECT data->>'name' AS name, contents FROM onboarding_files WHERE listing_id = $1 AND id = $2", [id, fileId]);
   if (!row) throw missingFile();
+  return row;
+}
+
+export async function readListingFile(db: PoolClient, id: string, fileId: string) {
+  const row = await loadListingFile(db, id, fileId);
   return attachmentResponse(row.name, row.contents);
+}
+
+export async function requireListingFile(db: PoolClient, id: string, fileId: string) {
+  const result = await db.query("SELECT 1 FROM onboarding_files WHERE listing_id = $1 AND id = $2", [id, fileId]);
+  if (!result.rowCount) throw missingFile();
 }

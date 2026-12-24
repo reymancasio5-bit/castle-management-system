@@ -15,3 +15,7 @@ export function askAssistant(message: string, history: ChatTurn[], signal: Abort
 export function analyzeListing(id: string, version: number, signal: AbortSignal) {
   return send({ type: "listing", id, version }, signal);
 }
+
+export function analyzeAttachment(id: string, fileId: string, signal: AbortSignal) {
+  return send({ type: "attachment", id, fileId }, signal);
+}
