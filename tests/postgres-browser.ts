@@ -53,10 +53,12 @@ async function verify() {
     console.log("Administrator setup and empty overview passed.");
 
     await page.getByRole("button", { name: "Open Projects", exact: true }).click();
-    await page.getByRole("button", { name: "New Project", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Projects", level: 1, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Create Group", exact: true }).waitFor();
     step = "adding a standalone task through an empty board";
     await page.getByRole("button", { name: "Tasks", exact: true }).click();
-    await page.getByRole("button", { name: "New Task", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Tasks", level: 1, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Create Group", exact: true }).waitFor();
     await page.getByRole("button", { name: "+ Add Task", exact: true }).click();
     assert.equal(await page.getByLabel("Quick project").inputValue(), "");
     await page.getByLabel("New task name").fill("Standalone browser check");
@@ -66,11 +68,12 @@ async function verify() {
     await page.reload();
     assert.equal(await projectCell.inputValue(), "");
     await page.getByRole("button", { name: "Projects", exact: true }).click();
-    await page.getByRole("button", { name: "New Project", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Projects", level: 1, exact: true }).waitFor();
     assert.equal(await page.locator("tr[data-row]").count(), 0);
     console.log("Standalone task creation, reload and empty project list passed.");
 
     step = "creating the first project";
+    await page.getByRole("button", { name: "New Options", exact: true }).click();
     await page.getByRole("button", { name: "New Project", exact: true }).click();
     await page.getByLabel("Project Name").fill(project);
     await page.getByRole("button", { name: "Create Project", exact: true }).click();

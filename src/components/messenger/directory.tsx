@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Archive, BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Pin, Search, SquarePen, UserRoundMinus, Users, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Archive, BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Phone, Pin, Search, SquarePen, UserRoundMinus, Users, Video, X } from "lucide-react";
 import { chatGroupLimit, type ChatContact, type Conversation } from "@/lib/messenger";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useChat } from "./context";
+import { useCalls } from "./calls";
 import { ChatActions } from "./manage";
 import { chatName, isOnline, peer, shortTime, typingText } from "./client";
 import s from "./messenger.module.css";
@@ -30,10 +31,13 @@ function matches(person: ChatContact, search: string) {
   return (person.name + " " + person.team).toLowerCase().includes(search.trim().toLowerCase());
 }
 
-export function NewConversation({ children, className, label = "New message" }: {
-  children: ReactNode; className: string; label?: string;
+export function NewConversation({ children, className, label = "New message", meeting = false }: {
+  children: ReactNode; className: string; label?: string; meeting?: boolean;
 }) {
   const { contacts, viewerId, start } = useChat();
+  const { startCall, busy } = useCalls();
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const [video, setVideo] = useState(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -43,35 +47,46 @@ export function NewConversation({ children, className, label = "New message" }: 
   const people = contacts.filter(p => p.id !== viewerId);
   const results = people.filter(person => matches(person, search));
   const missing = selected.some(id => !people.some(person => person.id === id));
-  const group = selected.length > 1;
+  const group = meeting || selected.length > 1;
+  const canSubmit = !loading && !missing && selected.length > 0 && (!group || !!name.trim()) &&
+    (!meeting || (selected.length >= 2 && !busy));
   function toggle(id: string) {
     setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   }
   async function submit() {
+    if (!canSubmit) return;
     setLoading(true);
     try {
-      await start(selected, group ? name.trim() : undefined);
+      const id = await start(selected, group ? name.trim() : undefined);
+      // Don't start media if the user left the workspace while the group was being created.
+      if (meeting && submitButton.current?.isConnected) startCall({ id, name: name.trim() }, video);
       setOpen(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Couldn’t start this conversation.");
     } finally { setLoading(false); }
   }
   return <>
-    <button type="button" className={className} aria-label={label} title={label} onClick={() => {
-      setName(""); setSelected([]); setSearch(""); setError(""); setOpen(true);
+    <button type="button" className={className} aria-label={label} title={label} disabled={meeting && busy} onClick={() => {
+      setName(""); setSelected([]); setSearch(""); setError(""); setVideo(false); setOpen(true);
     }}>{children}</button>
     <Dialog open={open} onOpenChange={value => { if (!loading) setOpen(value); }}>
       <DialogContent className={s.create}>
-        <DialogTitle>{group ? "New Group" : "New Message"}</DialogTitle>
-        <DialogDescription>Choose a teammate or select several people for a group.</DialogDescription>
+        <DialogTitle>{meeting ? "New meeting" : group ? "New Group" : "New Message"}</DialogTitle>
+        <DialogDescription>{meeting
+          ? `Select 2–${chatGroupLimit - 1} teammates. Starting the meeting creates a group chat and calls everyone you select.`
+          : "Choose a teammate or select several people for a group."}</DialogDescription>
+        {meeting && <div className={s.meetingType} role="group" aria-label="Meeting type">
+          <button type="button" aria-pressed={!video} disabled={loading} onClick={() => setVideo(false)}><Phone size={16}/>Voice</button>
+          <button type="button" aria-pressed={video} disabled={loading} onClick={() => setVideo(true)}><Video size={17}/>Video</button>
+        </div>}
+        {group && <input className={s.groupName} value={name} maxLength={80} disabled={loading} onChange={event => setName(event.target.value)}
+          aria-label={meeting ? "Meeting name" : "Group name"} placeholder={meeting ? "Meeting name" : "Group name"}/>}
         <SearchField label="Search Teammates" value={search} setValue={setSearch}/>
         {!!selected.length && <div className={s.tags}>{people.filter(p => selected.includes(p.id)).map(p =>
-          <button key={p.id} onClick={() => toggle(p.id)} aria-label={"Remove " + p.name}>{p.name}<X size={13}/></button>)}</div>}
-        {group && <input className={s.groupName} value={name} maxLength={80} onChange={event => setName(event.target.value)}
-          aria-label="Group name" placeholder="Group name"/>}
+          <button key={p.id} disabled={loading} onClick={() => toggle(p.id)} aria-label={"Remove " + p.name}>{p.name}<X size={13}/></button>)}</div>}
         <div className={s.options}>
           {results.map(person => <button key={person.id} className={s.item} aria-pressed={selected.includes(person.id)}
-            disabled={!selected.includes(person.id) && selected.length >= chatGroupLimit - 1}
+            disabled={loading || (!selected.includes(person.id) && selected.length >= chatGroupLimit - 1)}
             aria-label={person.name} onClick={() => toggle(person.id)}>
             <Avatar contact={person}/><span className={s.label}><strong>{person.name}</strong><small>{person.team}</small></span>
             <span className={s.checkbox}>{selected.includes(person.id) && <Check size={14}/>}</span>
@@ -83,9 +98,11 @@ export function NewConversation({ children, className, label = "New message" }: 
           <button type="button" onClick={() => setSelected(selected.filter(id => people.some(p => p.id === id)))}>
             Remove Unavailable Members
           </button></p>}
-        <div className={s.submit}><span>{selected.length ? selected.length + " selected" : "Only registered members"}</span>
-          <button className={s.primary} disabled={missing || !selected.length || (group && !name.trim()) || loading} onClick={() => void submit()}>
-            {loading ? "Opening…" : group ? "Create Group" : "Start Chat"}
+        <div className={s.submit}><span aria-live="polite">{meeting && selected.length
+          ? (selected.length + 1) + " people including you"
+          : selected.length ? selected.length + " selected" : "Only registered members"}</span>
+          <button ref={submitButton} className={s.primary} disabled={!canSubmit} onClick={() => void submit()}>
+            {loading ? "Opening…" : meeting ? "Start meeting" : group ? "Create Group" : "Start Chat"}
           </button>
         </div>
       </DialogContent>
@@ -143,7 +160,7 @@ function QuickStart({ contact, compact }: { contact: ChatContact; compact?: bool
 }
 
 export function Directory() {
-  const { contacts, conversations, viewerId, loading, full, error, filter, setFilter, open, archiveId } = useChat();
+  const { contacts, conversations, viewerId, loading, error, filter, setFilter, open, archiveId } = useChat();
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
   const archived = filter === "Archived";
@@ -158,7 +175,8 @@ export function Directory() {
   const available = filter === "All" ? contacts.filter(person => person.id !== viewerId && !existing.has(person.id) && matches(person, term)) : [];
   return <section className={s.directory} aria-label="Conversations">
     <div className={s.directoryHead}>
-      <div className={s.topline}>{full ? <h1>Messages</h1> : <h2>Messages</h2>}
+      <div className={s.topline}><h2>Messages</h2>
+        <NewConversation className={s.meet} label="New meeting" meeting><Video size={16}/>Meet</NewConversation>
         <NewConversation className={s.compose}><SquarePen size={18}/></NewConversation>
       </div>
       <SearchField label="Search Chats Or People" value={search} setValue={setSearch}/>
@@ -178,7 +196,7 @@ export function Directory() {
       {messageArchives.map(chat => {
         const name = chatName(chat, contacts, viewerId);
         return <button key={chat.id} className={s.item} aria-label={"View archived messages in " + name}
-          aria-current={archiveId === chat.id ? "true" : undefined} onClick={() => open(chat.id, full, true)}>
+          aria-current={archiveId === chat.id ? "true" : undefined} onClick={() => open(chat.id, true)}>
           <Avatar contact={peer(chat, contacts, viewerId)} unavailable={!!chat.unavailableName}/>
           <span className={s.label}><strong>{name}</strong>
             <small>{chat.archivedCount} archived {chat.archivedCount === 1 ? "message" : "messages"}</small>

@@ -43,7 +43,7 @@ test("CSV boards keep label changes, new columns and items from removed groups",
   await budget.fill("175");
   await budget.blur();
   await expect(budget).toHaveAttribute("title", "175");
-  await button("Add Group").click();
+  await button("Add New Group").click();
   await dialog.getByLabel("Group Name").fill("Follow Up");
   await dialog.getByRole("button", { name: "Purple" }).click();
   await submit("Add Group");

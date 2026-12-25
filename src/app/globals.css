@@ -101,9 +101,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
     width:min(42px,100%);min-height:40px;margin:4px auto;justify-content:center;padding:0;
   }
   .castle-sidebar[data-collapsed=true] .nav-group button.selected {color:var(--accent)}
-  .castle-sidebar[data-collapsed=true] .chat-counter {
-    position:absolute;right:-4px;top:-2px;min-width:17px;height:17px;font-size:10px;padding:0 4px;
-  }
   .castle-sidebar[data-collapsed=true] button:is(:hover,:focus-visible) .nav-label {
     display:block;position:fixed;left:calc(var(--sidebar-w) + 8px);pointer-events:none;
     font-size:14px;font-weight:500;white-space:nowrap;background:var(--ink);color:var(--panel);

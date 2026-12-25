@@ -36,7 +36,7 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | Task sidebar | Update progress, edit task fields, toggle subtasks, comment, submit work, approve it or request changes with feedback. |
 | Team | Find active teammates and open a profile to inspect assigned work, estimated effort and overdue tasks. |
 | User access | Administrators can invite people, manage page access, roles and teams, transfer open work and review access history. |
-| Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
+| Messages | Use the speech bubble in the top-right corner to chat with registered members, exchange photos and files, start calls and group meetings, and share your screen. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open a linked task, project or board mention, mark a notification read or unread, or mark all as read. |
 | AI Assistant | Use the crowned Castle AI icon next to Messages for answers about your visible work. Signed-in PostgreSQL accounts with Assistant access can use it when OpenAI is configured. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
@@ -74,7 +74,7 @@ Check **Pending invitations** for outstanding links and **Access history** to se
 
 ### AI Assistant and automatic listing analysis
 
-Open the crowned Castle AI icon in the top right corner or use **Ask Castle AI** on Overview on larger screens. Use **Start new chat** for a fresh conversation and **Chat history** to switch between recent chats. The tab keeps up to ten previous chats in memory until you reload or sign out. Use the trash button to clear the current conversation.
+Open the crowned Castle AI icon in the top right corner or choose **Open Assistant** on Overview. Use **Start new chat** for a fresh conversation and **Chat history** to switch between recent chats. The tab keeps up to ten previous chats in memory until you reload or sign out. Use the trash button to clear the current conversation.
 
 Castle sends the question, up to six previous messages from that conversation and a limited summary of visible tasks and projects to OpenAI. Task and project titles may contain sensitive information. Leave credentials and confidential details out of titles and chat. The assistant cannot edit records.
 
@@ -123,7 +123,7 @@ PostgreSQL installations need migration `011_sop_documents.sql`. Include the SOP
 
 **Messages** appears when you sign in to the PostgreSQL-backed app with Messages access. Demo mode has no live messaging service. A local authenticated PostgreSQL installation works without a public deployment. Removing access also ends active calls.
 
-Open **Messages** and select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. The speech bubble beside the bell opens a compact window while you work elsewhere in Castle. Minimize it or expand it into the full page.
+Select **Quick messages** beside the notification bell, then select the compose icon. Choose a teammate for a private conversation, or select several people and enter a group name. You can also select **Message** on a teammate’s profile. Minimize the window or choose **Expand messages** for a larger view over your current page. Old Messages bookmarks open the window on your workspace landing page.
 
 - Press Enter to send, or Shift+Enter for another line. Use the smiley for emoji. You can reply, react and edit your own text. Unsent drafts stay in memory until the page reloads.
 - Choose the photo or paperclip icon, paste a file, or drop files into the composer. Each message accepts up to five files totaling 4 MiB. JPEG, PNG, GIF and WebP have previews. Files download through a route that checks conversation membership.
@@ -138,6 +138,8 @@ Open **Messages** and select the compose icon. Choose a teammate for a private c
 - **Delete chat** clears your copy of the conversation, including individually archived messages. Other members keep their copies and you remain a member. New messages bring the chat back with only the new history. You can also reopen a direct chat by starting a message to that person.
 
 ### Calls and group meetings
+
+To start a new group meeting, open **Quick messages** in the top right and select **Meet**. Choose **Voice** or **Video**, name the meeting and select at least two teammates. **Start meeting** creates a group chat and calls the selected members. A group can have up to 50 members including you. For another meeting with the same people, use the existing group chat.
 
 Open a direct or group chat and choose the phone or video icon. Use HTTPS or localhost and allow microphone access. Video also requires camera access. People signed into Castle can answer or decline from any screen. The caller hears a repeating tone until someone answers, everyone declines, the caller cancels or the invitation times out after 45 seconds. Browser audio settings can silence the tone.
 
@@ -206,7 +208,7 @@ Employees can manage their own records and managers can manage their team’s re
 
 ## Tasks and Projects boards
 
-On **Tasks**, click **+ Add task** under a group, enter the task name, choose the assignee and due date, and click **Add**. Choose **New task** for the full editor. When there are no active projects, both forms start with **No project**. You can also select **No project** when projects exist. Use **Filter → Project → No project** to find standalone work.
+On **Tasks**, click **+ Add task** under a group, enter the task name, choose the assignee and due date, and click **Add**. Open the arrow beside the group button and choose **New Task** for the full editor. When there are no active projects, both forms start with **No project**. You can also select **No project** when projects exist. Use **Filter → Project → No project** to find standalone work.
 
 Administrators can see every task. Managers can assign standalone work and see standalone tasks they created, detached from a project or are assigned to. Employees can create tasks for themselves and see their own assignments. Standalone work goes to the assigning manager or administrator for review. An administrator receives reviews of self-created employee tasks.
 
@@ -217,7 +219,8 @@ Each board has a Main table, Kanban, Calendar, Timeline and Dashboard. Use **Col
 To change a column on Tasks or Projects, open its **…** menu, choose **Change column type**, pick a type and confirm with **Change type**. The first column always holds the item name. Selecting a new type copies compatible values and leaves incompatible cells empty. Switching back restores that type’s saved settings and values. Each type keeps its own edits. For example, converting **Due date** to **Text** copies the dates as text. The calendar continues to use the task deadlines, which you can edit from the task menu. Choosing **Date** again displays the current deadlines.
 
 - Use **My templates** in the Column Center to reuse a custom column on either page. Templates contain settings only. **Duplicate column** can also copy editable cell values on the same board. Files, votes and timers start empty.
-- Use **Group by** to organize rows. **Add new group** switches to manual groups. Move items with the drag handle or check rows and choose **Move to** in the floating action bar. Use **Change** to edit fields across the selection. Use the arrow beside a row to expand its subitems.
+- On **Tasks**, **Projects**, and **Board**, choose **Create Group** in the top toolbar for the first saved group or **Add New Group** for subsequent groups. Creating a group shows the table with saved groups. Use the adjacent arrow for the full task, project or item editor.
+- Use **Group by** to organize rows. Move items with the drag handle or check rows and choose **Move to** in the floating action bar. Use **Change** to edit fields across the selection. Use the arrow beside a row to expand its subitems.
 - Use **+** beside the view tabs to save a named view with filters, grouping and sorting. Named views, table layout and templates stay in the current browser for each user.
 - **Automate** lets managers and administrators define status changes that trigger a priority, deadline or assignee update. Reassignment requires a status change by a manager or administrator.
 - Use the menu beside the title to export tasks or projects to CSV. Managers and administrators can archive items. Archiving a project hides its tasks until restored.

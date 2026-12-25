@@ -23,7 +23,7 @@ import { RowConfirmation, type RowAction } from "./row-confirmation";
 import { BoardTable } from "./table";
 import { noProjectFilter, projectChoices } from "./task-project";
 import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type SavedView,type ViewMode,type ViewSettings } from "./types";
-import { Menu,Modal,NamePrompt } from "./ui";
+import { GroupActions,Menu,Modal,NamePrompt } from "./ui";
 import "./board.css";
 
 type Panel="new"|"columns"|"rules"|"archive"|"view"|"group"|"moveGroup"|"renameView"|"subtask"|"formula"|"edit";
@@ -97,10 +97,11 @@ export function Board({kind}:{kind:BoardKind}) {
     setPrefs(next);
     try{localStorage.setItem(key,JSON.stringify(next));}catch{notify("View changes will only last until you leave the board.");}
   }
-  function change(patch:Partial<ViewSettings>){
-    const updated={...settings,...patch};
+  function change(patch:Partial<ViewSettings>,showMain=false){
+    const updated={...(showMain && current ? prefs.main : settings),...patch};
+    if(showMain)tab("Main table");
     set(updated);
-    if(current)save({...prefs,views:prefs.views.map((v,i)=>i===viewIndex?{...v,settings:updated}:v)});
+    if(current && !showMain)save({...prefs,views:prefs.views.map((v,i)=>i===viewIndex?{...v,settings:updated}:v)});
     else {
       // Search and quick filters stay temporary. Keep the table layout between visits.
       const {hidden,pinned,groupBy}=updated;
@@ -223,7 +224,6 @@ export function Board({kind}:{kind:BoardKind}) {
     close();
   }
   const savedViewButton=<button onClick={()=>setPanel("view")}>Save As New View</button>;
-  const addGroup=()=>setPanel("group");
   const archived=panel==="archive"?boardRows(workspace,employee,true,kind)[kind]:[];
   return <section className="bd-root bd-theme">
     <header className="bd-heading">
@@ -256,13 +256,8 @@ export function Board({kind}:{kind:BoardKind}) {
       <button title="Add View" aria-label="Add view" onClick={()=>setPanel("view")}><Icon icon={faPlus}/></button>
     </div>
     <div className="bd-bar">
-      {canCreate && <div className="bd-new">
-        <button className="bd-primary" onClick={()=>create()}>New {tasks?"Task":"Project"}</button>
-        <Menu compact icon={faAngleDown} label="New Options">{dismiss=><>
-          <button onClick={()=>{dismiss();create();}}>New {tasks?"Task":"Project"}</button>
-          <button onClick={()=>{dismiss();addGroup();}}>New Group</button>
-        </>}</Menu>
-      </div>}
+      <GroupActions groupCount={board.groups.length} onGroup={()=>setPanel("group")}
+        item={tasks?"Task":"Project"} onItem={canCreate ? ()=>create() : undefined}/>
       <label className="bd-search"><Icon icon={faMagnifyingGlass}/><input placeholder="Search" aria-label={"Search "+kind} value={settings.search} onChange={e=>change({search:e.target.value})}/></label>
       <Filters kind={kind} columns={columns} settings={settings} change={change}/>
       {view==="Main table" && <button className="bd-tool bd-center" onClick={()=>addColumn()}><Icon icon={faCirclePlus}/>Column Center</button>}
@@ -313,7 +308,7 @@ export function Board({kind}:{kind:BoardKind}) {
     {view==="Main table"?<BoardTable kind={kind} rows={filtered} all={all} related={related} visible={visible} settings={{...settings,groupBy}}
       change={change} selected={selected} select={select} display={display} edit={edit} open={open} create={create} canCreate={canCreate}
       editProject={row=>{setProject(row.project);setPanel("edit");}} subtask={id=>{setDefaults({project:id});setPanel("subtask");}}
-      saveColumns={saveColumns} addColumn={addColumn} bulk={bulk} addGroup={addGroup}/>:
+      saveColumns={saveColumns} addColumn={addColumn} bulk={bulk}/>:
       <AlternateViews kind={kind} view={view} rows={filtered} columns={columns} onOpen={open} onEdit={edit} canCreate={canCreate} onCreate={create}/>}
     {panel==="columns" && <ColumnCenter columns={columns} onTemplate={c=>void insert([c.type],c)} onAdd={insert} onClose={close}/>}
     {panel==="formula" && formula && <ColumnSettings column={formula} onClose={close} onSave={async c=>{if(await saveColumns(columns.map(old=>old.id===c.id?c:old)))close();}}/>}
@@ -325,7 +320,7 @@ export function Board({kind}:{kind:BoardKind}) {
       const group={id:crypto.randomUUID(),name,color:accents[board.groups.length%accents.length]};
       if(await run({type:"setBoardGroups",board:kind,groups:[...board.groups,group]})){
         if(panel==="moveGroup")await moveSelection(group.id);
-        else change({groupBy:"manual"});
+        else change({groupBy:"manual"},view!=="Main table");
         close();
       }
     }}/>}

@@ -14,6 +14,7 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await selectDemoRole(page, "Employee");
   const work = page.getByRole("heading", { name: "My Work", exact: true });
   await expect(work).toBeVisible();
+  await page.getByRole("button", { name: "New Options", exact: true }).click();
   await page.getByRole("button", { name: "New Task" }).click();
   const editor = page.getByRole("dialog", { name: "Create A Task" });
   await editor.getByRole("button", { name: "Create Task", exact: true }).click();

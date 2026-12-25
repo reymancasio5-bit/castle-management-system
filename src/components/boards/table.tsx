@@ -63,10 +63,9 @@ interface TableProps {
   addColumn:(after?:string)=>void;
   saveColumns:(columns:BoardColumn[])=>void;
   bulk:(action:"duplicate"|"archive"|"delete",ids:string[])=>void;
-  addGroup:()=>void;
 }
 
-export function BoardTable({kind,rows,all,related,visible,settings,change,selected,select,display,open,edit,editProject,canCreate,create,subtask,addColumn,saveColumns,bulk,addGroup}:TableProps) {
+export function BoardTable({kind,rows,all,related,visible,settings,change,selected,select,display,open,edit,editProject,canCreate,create,subtask,addColumn,saveColumns,bulk}:TableProps) {
   const {workspace,employee,notify}=useCastle();
   const role=pageRole(employee,kind==="tasks"?"work":"projects");
   const canExpand = hasPage(employee,"work");
@@ -293,7 +292,6 @@ export function BoardTable({kind,rows,all,related,visible,settings,change,select
           </table>}
         </section>;
       })}
-      <button className="bd-addgroup" onClick={addGroup}><Icon icon={faPlus}/> Add New Group</button>
     </div>
     {changing && <ChangeType kind={kind} column={changing} close={()=>setChanging(undefined)} onFormula={()=>setFormulaSource(changing.id)}/>}
     {editing && <ColumnSettings column={editing} onClose={closeSettings} onSave={c=>{saveColumns(columns.map(old=>old.id===c.id?c:old));closeSettings();}}/>}

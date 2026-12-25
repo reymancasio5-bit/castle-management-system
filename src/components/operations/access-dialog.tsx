@@ -87,7 +87,7 @@ function PageChoices({ person, value, onChange, disabled }: {
       covers the whole workspace for that page. Other pages respect task and project permissions.
       Members with Board access can view and edit items on all workspace boards. SOP is read-only by default.</small>
     <small>Personal settings are always available. Only administrators can manage user access.</small>
-    {!localAuth && <small>The Messages page requires the authenticated PostgreSQL backend. It stays hidden in this mode.</small>}
+    {!localAuth && <small>The Messages button appears in the header for members with Messages access in an authenticated PostgreSQL workspace.</small>}
   </div>;
 }
 

@@ -11,7 +11,7 @@ test("a rule applies to an inline status change and groups, archive and restore 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await row.getByLabel("Status for Statement Task").selectOption("Blocked");
   await expect(row.getByLabel("Priority for Statement Task")).toHaveValue("High");
-  await page.getByRole("button",{name:"Add New Group"}).click();
+  await page.getByRole("button",{name:"Create Group",exact:true}).click();
   await page.getByLabel("Group Name").fill("Finance");
   await page.getByRole("button",{name:"Add Group",exact:true}).click();
   await row.getByLabel("Select Statement Task").check();
@@ -114,6 +114,7 @@ test("task selection stays fixed while scrolling and actions target the checked 
 
 test("a new project can be filtered in a saved view and opened",async({page})=>{
   await page.goto("/#castle/projects");
+  await page.getByRole("button",{name:"New Options",exact:true}).click();
   await page.getByRole("button",{name:"New Project",exact:true}).click();
   await page.getByLabel("Project Name").fill("Coastal listings");
   await page.getByRole("button",{name:"Create Project"}).click();

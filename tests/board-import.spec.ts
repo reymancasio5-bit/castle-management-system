@@ -148,6 +148,7 @@ test("the board list switches boards independently of the main rail on desktop a
   await expect(page.getByRole("button",{name:"Expand navigation"})).toBeVisible();
   await page.getByRole("button",{name:"Show board list"}).click();
   await expectBoard(page,"Team intake");
+  await page.getByRole("button",{name:"New Options",exact:true}).click();
   await page.getByRole("button",{name:"New Item",exact:true}).click();
   const form = page.getByRole("dialog",{name:"New Item"});
   await form.getByLabel("Item Name").fill("夜间检查");

@@ -58,7 +58,7 @@ function Reply({ turn }: { turn: Turn }) {
 export function Assistant() {
   const { localAuth, employee } = useCastle();
   const chat = useMessenger();
-  const minimize = chat && !chat.full && chat.dock !== null ? chat.minimize : undefined;
+  const minimize = chat && chat.dock !== null ? chat.minimize : undefined;
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -70,7 +70,6 @@ export function Assistant() {
   const [expanded, setExpanded] = useState(false);
   const [menu, setMenu] = useState<"history" | "ideas" | null>(null);
   const [showInfo, setShowInfo] = useState(true);
-  const [hideBar, setHideBar] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [recent, setRecent] = useState<SavedChat[]>([]);
   const [draft, setDraft] = useState("");
@@ -166,7 +165,6 @@ export function Assistant() {
     if (!localAuth || !prompt || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setOpen(true);
     setMenu(null);
     setError("");
     setWaitStatus("Thinking");
@@ -201,7 +199,6 @@ export function Assistant() {
   function choose(prompt: string) {
     setDraft(prompt);
     setMenu(null);
-    setOpen(true);
     input.current?.focus({ preventScroll: true });
   }
 
@@ -219,18 +216,6 @@ export function Assistant() {
       aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open} onClick={() => open ? close() : setOpen(true)}>
       <CastleAgent size={31}/>
     </button>
-    {!open && localAuth && !hideBar && !minimize && <form className={s.quick} onSubmit={submit}>
-      <CastleAgent size={30}/>
-      <input aria-label="Ask Castle AI" placeholder={waiting ? waitStatus : "Ask Castle AI…"} value={draft} maxLength={2000}
-        autoComplete="off" readOnly={!!waiting} onChange={event => setDraft(event.target.value)}/>
-      {!waiting && <div className={s.quickIdeas}>
-        {!draft.trim() && <Suggestions compact select={choose}/>}
-        <p>{privacyNotice}</p>
-      </div>}
-      <button type="submit" className={s.send} aria-label="Send to Castle AI" disabled={!draft.trim() || !!waiting}><ArrowUp size={18}/></button>
-      <button type="button" className={s.icon} title="Open assistant panel" aria-label="Open assistant panel" onClick={() => setOpen(true)}><Maximize2 size={16}/></button>
-      <button type="button" className={s.icon} title="Hide quick prompt" aria-label="Hide quick prompt" onClick={() => {setHideBar(true);trigger.current?.focus();}}><X size={16}/></button>
-    </form>}
     {open && <div className={s.panel} role="dialog" aria-label="AI Assistant" id={id} data-expanded={expanded}>
       <div className={s.heading}>
         {localAuth && <div className={s.tools} data-agent-menu>

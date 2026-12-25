@@ -7,12 +7,12 @@ import { pageSize, type ChatMessage, type ChatSync } from "@/lib/messenger";
 import { CallProvider } from "./calls";
 import { chatRequest } from "./client";
 
-function useChatSession(viewerId: string, full: boolean, selected: string) {
+function useChatSession(viewerId: string, linkedChat?: string) {
   const [dock, setDock] = useState<string | null>(null);
   const [minimized, minimize] = useState(false);
   const [archiveId, setArchiveId] = useState("");
   const [filter, setFilter] = useState("All");
-  const activeId = full ? selected : minimized ? "" : dock ?? "";
+  const activeId = minimized ? "" : dock ?? "";
   const seen = useRef<{ conversation: string; through: string } | null>(null);
   const client = useQueryClient();
   const query = useQuery({
@@ -38,7 +38,7 @@ function useChatSession(viewerId: string, full: boolean, selected: string) {
     },
     placeholderData: previous => previous && { ...previous, page: undefined },
     refetchInterval: state => state.state.status === "error" ? 12_000 :
-      document.visibilityState !== "visible" ? 10_000 : activeId ? 2000 : full ? 3500 : 6500,
+      document.visibilityState !== "visible" ? 10_000 : activeId ? 2000 : dock !== null && !minimized ? 3500 : 6500,
     refetchIntervalInBackground: true,
     gcTime: 0, retry: false,
   });
@@ -70,22 +70,25 @@ function useChatSession(viewerId: string, full: boolean, selected: string) {
   const active = conversations.find(c => c.id === activeId);
   const unread = conversations.reduce((sum, c) => sum + (c.muted || c.archived ? 0 : c.unread), 0);
 
-  function open(id = "", expand = full, archivedMessages = false) {
+  function open(id = "", archivedMessages = false) {
     setArchiveId(archivedMessages ? id : "");
     minimize(false);
-    if (expand) {
-      setDock(null);
-      window.location.hash = "castle/messages" + (id ? "/" + id : "");
-    } else setDock(id);
+    setDock(id);
+  }
+  // Capture the requested chat before the workspace replaces the legacy bookmark.
+  if (linkedChat !== undefined) {
+    const target = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(linkedChat) ? linkedChat : "";
+    if (target !== dock || minimized || archiveId) open(target);
   }
   async function start(memberIds: string[], name?: string) {
     const result = await chatRequest({ type: "start", memberIds, name });
     setFilter("All");
     open(result.conversationId);
     if (activeId === result.conversationId) void refresh();
+    return result.conversationId;
   }
   return {
-    activeId, active, full, dock, minimized, minimize, viewerId, contacts, conversations, unread, filter, setFilter, archiveId,
+    activeId, active, dock, minimized, minimize, viewerId, contacts, conversations, unread, filter, setFilter, archiveId,
     incoming: data?.incoming, page: data?.page, error: query.error?.message, loading: query.isPending || query.isPlaceholderData,
     close: () => setDock(null), refresh, open, start, markVisible, showSent,
   };
@@ -99,21 +102,20 @@ export function useChat() {
   return chat;
 }
 
-function Session({ children, viewerId, full, selected }: {
-  children: ReactNode; viewerId: string; full: boolean; selected: string;
+function Session({ children, viewerId, linkedChat }: {
+  children: ReactNode; viewerId: string; linkedChat?: string;
 }) {
-  const chat = useChatSession(viewerId, full, selected);
+  const chat = useChatSession(viewerId, linkedChat);
   return <MessengerContext.Provider value={chat}>
     <CallProvider viewerId={viewerId} incoming={chat.incoming}>{children}</CallProvider>
   </MessengerContext.Provider>;
 }
 
-export function MessengerProvider({ children, viewerId, full, selected }: {
-  children: ReactNode; viewerId?: string; full: boolean; selected?: string;
+export function MessengerProvider({ children, viewerId, linkedChat }: {
+  children: ReactNode; viewerId?: string; linkedChat?: string;
 }) {
   if (!viewerId) return children;
-  return <Session key={viewerId} viewerId={viewerId} full={full}
-    selected={selected && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(selected) ? selected : ""}>
+  return <Session key={viewerId} viewerId={viewerId} linkedChat={linkedChat}>
     {children}
   </Session>;
 }

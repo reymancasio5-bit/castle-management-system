@@ -189,7 +189,7 @@ test("stopping a response restores the draft and keeps late replies out of the c
   expect(requests).toEqual(Array(2).fill({ type: "chat", message: prompt, history: [] }));
 });
 
-test("Overview offers a dismissible quick prompt and suggestions wait for confirmation", async ({ page }, info) => {
+test("Overview keeps the AI composer inside the assistant panel", async ({ page }, info) => {
   const { panel, trigger, draft, log } = await openTeam(page);
   const quick = page.getByRole("textbox", { name: "Ask Castle AI" });
   const requests: unknown[] = [];
@@ -197,30 +197,28 @@ test("Overview offers a dismissible quick prompt and suggestions wait for confir
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { text: "No overdue tasks." } });
   });
-  await expect(quick).toBeHidden();
   await page.goto("/#castle/dashboard");
-  await expect(quick).toBeVisible();
-  await page.screenshot({ path: info.outputPath("assistant-launcher.png"), animations: "disabled" });
-  await quick.focus();
-  await expect(page.getByText(/OpenAI receives/)).toBeVisible();
+  const shortcut = page.getByRole("button", { name: "Open Assistant", exact: true });
+  await expect(shortcut).toBeVisible();
+  await expect(quick).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("assistant-overview.png"), animations: "disabled" });
+  await shortcut.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByText(/OpenAI receives/)).toBeVisible();
+  await panel.getByRole("button", { name: "Prompt ideas" }).click();
   const prompt = "Show overdue tasks";
-  await page.getByRole("button", { name: prompt }).click();
+  await panel.locator("form").getByRole("button", { name: prompt }).click();
   await expect(draft).toHaveValue(prompt);
   await expect(draft).toBeFocused();
   expect(requests).toHaveLength(0);
   await page.screenshot({ path: info.outputPath("assistant-docked.png"), animations: "disabled" });
   await panel.getByRole("button", { name: "Close assistant" }).click();
-  await expect(quick).toHaveValue(prompt);
-  await quick.press("Enter");
+  await expect(quick).toHaveCount(0);
+  await trigger.click();
+  await expect(draft).toHaveValue(prompt);
+  await draft.press("Enter");
   await expect(log).toContainText("No overdue tasks.");
   expect(requests).toEqual([{ type: "chat", message: prompt, history: [] }]);
-  await panel.getByRole("button", { name: "Close assistant" }).click();
-  await page.getByRole("button", { name: "Hide quick prompt" }).click();
-  await expect(quick).toBeHidden();
-  await page.getByRole("button", { name: "Open Assistant", exact: true }).click();
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(log).toContainText("No overdue tasks.");
 });
 
 test("the dark mobile panel keeps controls in view and wraps long replies", async ({ page }, info) => {
@@ -294,5 +292,6 @@ test("a team member without Assistant access has no chat launcher", async ({ pag
   await expect(trigger).toHaveCount(0);
   await expect(panel).toHaveCount(0);
   await page.goto("/#castle/dashboard");
-  await expect(page.getByRole("textbox", { name: "Ask Castle AI" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Assistant", exact: true })).toHaveCount(0);
 });

@@ -11,7 +11,7 @@ import { CallSession, declineCall, type CallView } from "./calls-session";
 import styles from "./calls.module.css";
 
 type Props = { viewerId: string; incoming?: CallInfo | null; children: ReactNode };
-type Controls = { startCall: (chat: Conversation, video: boolean) => void; busy: boolean; indicator?: ReactNode };
+type Controls = { startCall: (chat: Pick<Conversation, "id" | "name" | "meeting">, video: boolean) => void; busy: boolean; indicator?: ReactNode };
 const Context = createContext<Controls>({ startCall: () => {}, busy: true });
 export const useCalls = () => useContext(Context);
 

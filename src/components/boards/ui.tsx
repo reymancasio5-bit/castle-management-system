@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
-import { faXmark, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { faAngleDown, faPlus, faXmark, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 
 type MenuProps={
   label:string;icon:IconDefinition;compact?:boolean;active?:boolean;className?:string;disabled?:boolean;
@@ -55,6 +55,19 @@ export function Menu({label,icon,compact,active,className,disabled,children}:Men
     </button>
     {open && createPortal(<div className="bd-menu bd-theme" id={id} ref={panel} role="region" aria-label={label+" options"}>{children(close)}</div>,document.body)}
   </>;
+}
+
+export function GroupActions({groupCount, onGroup, item, onItem}: {
+  groupCount: number; onGroup: () => void; item: "Task" | "Project" | "Item"; onItem?: () => void;
+}) {
+  return <div className="bd-new">
+    <button type="button" className="bd-primary" aria-haspopup="dialog" onClick={onGroup}>
+      <Icon icon={faPlus}/>{groupCount ? "Add New Group" : "Create Group"}
+    </button>
+    {onItem && <Menu compact icon={faAngleDown} label="New Options">{dismiss =>
+      <button type="button" aria-haspopup="dialog" onClick={()=>{dismiss();onItem();}}>New {item}</button>
+    }</Menu>}
+  </div>;
 }
 
 export function Modal({title,children,onClose,className="",busy,descriptionId}:{

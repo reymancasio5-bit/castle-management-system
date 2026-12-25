@@ -15,7 +15,7 @@ import { chatName, chatRequest, day, isOnline, peer, shortTime, typingText } fro
 import s from "./messenger.module.css";
 
 function Details({ chat, close }: { chat: Conversation; close: () => void }) {
-  const { contacts, refresh, viewerId, start, open, full } = useChat();
+  const { contacts, refresh, viewerId, start, open } = useChat();
   const { notify } = useCastle();
   const [pending, setPending] = useState(false);
   async function save(change: { pinned?: boolean; muted?: boolean }) {
@@ -34,7 +34,7 @@ function Details({ chat, close }: { chat: Conversation; close: () => void }) {
     <button className={s.preference} disabled={pending} onClick={() => void save({ muted: !chat.muted })}>
       {chat.muted ? <Bell size={17}/> : <BellOff size={17}/>}{chat.muted ? "Unmute Messages" : "Mute Messages"}
     </button>
-    <button className={s.preference} aria-label="Archived messages" onClick={() => { close(); open(chat.id, full, true); }}>
+    <button className={s.preference} aria-label="Archived messages" onClick={() => { close(); open(chat.id, true); }}>
       <Archive size={17}/>Archived Messages<span className={s.archiveCount}>{chat.archivedCount}</span>
     </button>
     <ChatActions chat={chat}/>

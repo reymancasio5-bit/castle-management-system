@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from "react";
 import { Archive, ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronRight, Columns3, CornerDownRight, Copy,
-  Download, Ellipsis, FolderPlus, GripVertical, Kanban, MessageCircle, MoveRight, Pencil, Plus,
+  Download, Ellipsis, GripVertical, Kanban, MessageCircle, MoveRight, Pencil, Plus,
   Search, Table2, Trash2, Users } from "lucide-react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faArrowDownShortWide, faArrowRight, faBoxArchive, faClone, faEllipsis, faEyeSlash,
@@ -17,7 +17,7 @@ import { readList } from "./column-values";
 import { Summary } from "./cells";
 import { columnSlots, groupLayout, inView, rowHeight, rowSlots, useBoardWindow, type Slot } from "./board-window";
 import { accents, labelColor, type BoardRow } from "./types";
-import { Menu } from "./ui";
+import { GroupActions, Menu } from "./ui";
 import { ItemDialog, PeopleList, type BatchKind, type ItemPanel } from "./board-item-editor";
 import { StructureEditor, type StructurePanel } from "./structure-editor";
 import { ImportedViews } from "./imported-views";
@@ -270,11 +270,11 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
     </div>
     <PeopleList id="board-people"/>
     <div className={styles.tools}>
-      <button className="bd-primary" onClick={() => add(board.groups[0]?.id)}><Plus size={15}/>New Item</button>
-      {manage && <>
-        <button className="bd-tool" onClick={()=>{setBy("source");changeView("table");setStructure({kind:"addGroup"});}}><FolderPlus size={15}/>Add Group</button>
+      {manage ? <>
+        <GroupActions groupCount={board.groups.length} onGroup={()=>setStructure({kind:"addGroup"})}
+          item="Item" onItem={()=>add(board.groups[0]?.id)}/>
         <button className="bd-tool" onClick={()=>setStructure({kind:"addColumn"})}><Columns3 size={15}/>Add Column</button>
-      </>}
+      </> : <button className="bd-primary" onClick={()=>add(board.groups[0]?.id)}><Plus size={15}/>New Item</button>}
       <label className="bd-search"><Search size={15}/><input type="search" aria-label="Search items" placeholder="Search"
         value={search} onChange={e => {clearSelection();setSearch(e.target.value);}}/></label>
       <Menu label="Filter" icon={faFilter} active={filtering}>{close => <div className={styles.settings}>
@@ -341,7 +341,14 @@ export function StandaloneTable({board}: {board:StandaloneBoard}) {
         preferred={viewColumn?.field} choose={mode==="kanban" ? lane.choose : date.choose}
         onOpen={rowId=>setPanel({kind:"item",rowId})} onUpdates={openUpdates} onAdd={add}/>}
     {panel && <ItemDialog board={board} panel={panel} close={()=>{setPanel(undefined);if(panel.kind==="batch")clearSelection();}}/>}
-    {structure && <StructureEditor board={board} panel={structure} onClose={()=>setStructure(undefined)}/>}
+    {structure && <StructureEditor board={board} panel={structure} onClose={()=>setStructure(undefined)}
+      onGroupAdded={()=>{
+        // The filtered table hides empty groups. Reveal the new one only after saving.
+        clearFilter();
+        setSearch("");
+        setBy("source");
+        changeView("table");
+      }}/>}
   </>;
 }
 

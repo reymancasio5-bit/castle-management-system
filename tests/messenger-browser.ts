@@ -3,15 +3,25 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chromium, expect, type Page, type Locator } from "@playwright/test";
+import type { ChatSync } from "../src/lib/messenger";
 
 const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
-const input = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
-const article = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
-const directory = (page: Page) => page.getByRole("region", { name: "Conversations", exact: true });
+const dock = (page: Page) => page.getByRole("complementary", { name: "Quick messages", exact: true });
+const input = (page: Page) => dock(page).getByRole("textbox", { name: "Message", exact: true });
+const messages = (page: Page) => dock(page).getByRole("article");
+const article = (page: Page, text: string) => messages(page).filter({ hasText: text });
+const directory = (page: Page) => dock(page).getByRole("region", { name: "Conversations", exact: true });
 const call = (page: Page) => page.getByRole("region", { name: "Castle call" });
 const pass = () => randomBytes(7).toString("hex");
 const out = "test-results/messenger/";
 let step = "checking the disposable database";
+
+async function openMessages(page: Page, conversation?: string) {
+  await button(page, "Quick messages").click();
+  await button(dock(page), "Expand messages").click();
+  if (conversation) await button(directory(page), "Open chat with " + conversation).click();
+  await expect(page).toHaveURL(/#castle\/dashboard$/);
+}
 
 async function messageAction(item: Locator, action: string) {
   await item.hover();
@@ -33,6 +43,7 @@ async function personalMessages(a: Page, b: Page) {
     await article(a, text).waitFor({ state: "detached" });
   }
   await a.reload();
+  await openMessages(a, "Jamie Lee");
   await button(a, "Preview castle.png").waitFor();
   for (const text of [sent, received]) await expect(article(a, text)).toHaveCount(0);
   await button(a, "Chat details").click();
@@ -70,6 +81,7 @@ async function personalMessages(a: Page, b: Page) {
     await article(a, text).waitFor({ state: "detached" });
   }
   await Promise.all([a.reload(), b.reload()]);
+  await Promise.all([openMessages(a, "Jamie Lee"), openMessages(b, "Alex Reed")]);
   await button(a, "Preview castle.png").waitFor();
   for (const text of [sent, received]) {
     await expect(article(a, text)).toHaveCount(0);
@@ -93,6 +105,7 @@ async function personalChat(a: Page, c: Page) {
   await button(a, "Archive chat").click();
   await group.waitFor({ state: "detached" });
   await a.reload();
+  await openMessages(a);
   await direct.waitFor();
   await expect(group).toHaveCount(0);
   await button(directory(a), "Archived").click();
@@ -115,6 +128,7 @@ async function personalChat(a: Page, c: Page) {
   await a.getByRole("dialog").waitFor({ state: "detached" });
   await group.waitFor({ state: "detached" });
   await Promise.all([a.reload(), c.reload()]);
+  await Promise.all([openMessages(a), openMessages(c, "Listing team")]);
   await direct.waitFor();
   await expect(group).toHaveCount(0);
   await button(directory(c), "Open chat with Listing team").waitFor();
@@ -125,7 +139,7 @@ async function personalChat(a: Page, c: Page) {
   await input(c).press("Enter");
   await group.click();
   await article(a, update).waitFor();
-  await expect(a.getByRole("article")).toHaveCount(1);
+  await expect(messages(a)).toHaveCount(1);
   await expect(button(a, "Load Earlier Messages")).toHaveCount(0);
   await article(c, "Handover item 40").waitFor();
   console.log("Group chat archive, restore, personal deletion and new message delivery passed.");
@@ -183,6 +197,44 @@ async function sharedScreen(page: Page) {
   });
 }
 
+async function fourPersonMeeting(host: Page, guests: Page[]) {
+  step = "creating a four-person video meeting from the Messages toolbar";
+  const everyone = [host, ...guests];
+  await prepareCaller(host);
+  await button(dock(host), "New meeting").click();
+  const dialog = host.getByRole("dialog", { name: "New meeting" });
+  await dialog.getByLabel("Meeting name").fill("Weekly review");
+  await button(dialog, "Video").click();
+  await button(dialog, "Jamie Lee").click();
+  await expect(button(dialog, "Start meeting")).toBeDisabled();
+  await button(dialog, "Morgan Davis").click();
+  await button(dialog, "Riley Chen").click();
+  await expect(dialog).toContainText("4 people including you");
+  await dialog.screenshot({ path: out + "new-meeting.png" });
+  await button(dialog, "Start meeting").click();
+  await Promise.all(guests.map(page => button(call(page), "Join meeting").click()));
+  step = "checking audio and cameras for all four people";
+  await Promise.all(everyone.map(async page => {
+    await connected(page, 3);
+    await expect(call(page)).toContainText("4 people");
+    await page.waitForFunction(() => {
+      const videos = [...document.querySelectorAll<HTMLVideoElement>('video[aria-label="Remote camera"]')];
+      return videos.length === 3 && videos.every(video => video.videoWidth > 0);
+    });
+  }));
+  await button(host, "Maximize Call").click();
+  await host.screenshot({ path: out + "four-person-meeting.png" });
+  step = "sharing the meeting screen with three other people";
+  await button(host, "Share screen").click();
+  await Promise.all(guests.map(sharedScreen));
+  await button(host, "Leave Meeting").click();
+  await Promise.all(guests.map(page => connected(page, 2)));
+  await button(guests[0], "Leave Meeting").click();
+  await button(guests[1], "Leave Meeting").click();
+  await button(guests[2], "Leave Meeting").waitFor({ state: "detached" });
+  console.log("Four-person video, audio, screen sharing and meeting continuation passed.");
+}
+
 async function verify() {
   const origin = process.env.CASTLE_TEST_URL;
   const code = process.env.CASTLE_SETUP_CODE;
@@ -212,8 +264,9 @@ async function verify() {
     const a = await open();
     const b = await open();
     const c = await open();
+    const d = await open();
     await post(a, "auth", { type: "setup", name: "Alex Reed", email: "alex@castle.example", password: pass(), code });
-    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c]] as const) {
+    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c], ["Riley Chen", d]] as const) {
       const email = name.split(" ")[0].toLowerCase() + "@castle.example";
       const invited = await post(a, "commands", { type: "inviteUser", input: { name, email, role: "Employee" } });
       const invitationId = invited.workspace.invitations.find((i: { email: string }) => i.email === email).id;
@@ -225,7 +278,7 @@ async function verify() {
       await b.addInitScript(() => localStorage.setItem("castle-dark", "true"));
       await Promise.all([a.goto(origin + "/#castle/dashboard"), b.goto(origin + "/#castle/dashboard")]);
       step = "opening Messages and starting a direct chat";
-      await button(a, "Messages").click();
+      await openMessages(a);
       await button(a, "Message Jamie Lee").first().waitFor();
       await a.screenshot({ path: out + "start.png" });
       await button(a, "New message").click();
@@ -238,13 +291,13 @@ async function verify() {
       await button(a, "Send message").click();
       await a.getByText("The new listing photos are ready 🎉", { exact: true }).last().waitFor();
       step = "checking unread counters, receipts, reply and reaction";
-      await b.getByRole("button", { name: "Quick messages" }).locator("i").waitFor();
+      await expect(button(b, "Quick messages")).toHaveAccessibleDescription("1 unread message", { timeout: 18_000 });
       await button(b, "Quick messages").click();
       await button(b, "Open chat with Alex Reed").click();
-      const first = b.getByRole("article").first();
+      const first = messages(b).first();
       await first.waitFor();
       await input(b).fill("Draft for Alex");
-      await button(b, "Minimize chat").click();
+      await button(dock(b), "Minimize messages").click();
       await button(b, "Restore messages").click();
       await expect(input(b)).toHaveValue("Draft for Alex");
       step = "archiving and restoring a message in Quick messages";
@@ -267,8 +320,10 @@ async function verify() {
       await button(first, "Reply").click();
       await input(b).fill("Looking forward to seeing them!");
       await input(b).press("Enter");
-      await a.getByRole("article").getByText("Looking forward to seeing them!", { exact: true }).waitFor();
-      await button(b, "Open in Messages").click();
+      await messages(a).getByText("Looking forward to seeing them!", { exact: true }).waitFor();
+      await button(dock(b), "Expand messages").click();
+      await expect(button(dock(b), "Restore compact messages")).toBeVisible();
+      await expect(b).toHaveURL(/#castle\/dashboard$/);
       step = "sending a photo and document";
       const png = await a.locator(".castle-logo").first().screenshot();
       await a.getByLabel("Choose photos").setInputFiles({ name: "castle.png", mimeType: "image/png", buffer: png });
@@ -281,26 +336,28 @@ async function verify() {
       const file = await b.request.get(new URL((await download.getAttribute("href"))!, origin).href);
       assert.equal(await file.text(), "Check orientation");
       await b.reload();
+      await openMessages(b, "Alex Reed");
       await button(b, "Preview castle.png").waitFor();
       await a.screenshot({ path: out + "desktop.png" });
       await b.screenshot({ path: out + "mobile.png" });
-      assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1));
+      await expect(dock(b)).toBeInViewport({ ratio: .99 });
+      assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       console.log("Direct messages, presence badges, replies, emoji, reactions, photo preview, file downloads and receipts passed.");
       step = "editing and searching";
       await input(a).fill("Pending approval");
       await input(a).press("Enter");
-      const recent = a.getByRole("article").filter({ hasText: "Pending approval" });
+      const recent = article(a, "Pending approval");
       await recent.hover();
       await button(recent, "Edit message").click();
       await a.getByRole("textbox", { name: "Edit message" }).fill("Approved by the team");
       await button(a, "Save changes").click();
-      await b.getByRole("article").getByText("Approved by the team").waitFor();
+      await messages(b).getByText("Approved by the team").waitFor();
       await button(a, "Find messages").click();
       await a.getByLabel("Search this chat").fill("approved");
       await a.getByLabel("Search this chat").press("Enter");
-      await expect(a.getByRole("article")).toHaveCount(1);
+      await expect(messages(a)).toHaveCount(1);
       await button(a, "Close search").click();
-      const edited = a.getByRole("article").filter({ hasText: "Approved by the team" });
+      const edited = article(a, "Approved by the team");
       await edited.hover();
       await button(edited, "Delete Message").click();
       await button(a.getByRole("dialog"), "Delete For Everyone").click();
@@ -383,7 +440,7 @@ async function verify() {
       await input(a).press("Enter");
       await button(b, "Back to messages").click();
       await button(b, "Open chat with Listing team").click();
-      await b.getByRole("article").getByText("Welcome to the team.").waitFor();
+      await messages(b).getByText("Welcome to the team.").waitFor();
       await button(a, "Chat details").click();
       await button(a, "Pin Chat").click();
       await button(a, "Unpin Chat").waitFor();
@@ -391,7 +448,8 @@ async function verify() {
       await button(a, "Unmute Messages").waitFor();
       await button(a, "Close details").click();
       step = "starting a group meeting";
-      await c.goto(a.url());
+      await c.goto(origin + "/#castle/dashboard");
+      await openMessages(c, "Listing team");
       const thread = c.getByRole("region", { name: "Conversation with Listing team" });
       await thread.waitFor();
       await button(a, "Video meeting").click();
@@ -443,13 +501,15 @@ async function verify() {
       await button(c, "Leave Meeting").waitFor({ state: "detached" });
       console.log("Voice meeting and isolated screen sender failure passed.");
       step = "loading older messages and checking the compact layout";
-      const conversationId = a.url().split("/").at(-1);
+      const sync: ChatSync = await post(a, "messenger", { type: "sync" });
+      const conversationId = sync.conversations.find(chat => chat.name === "Listing team")?.id;
+      assert(conversationId, "The Listing team conversation should exist");
       for (let i = 0; i < 41; i++) {
         await post(a, "messenger", { type: "send", nonce: crypto.randomUUID(), conversationId, body: "Handover item " + i });
       }
-      await a.getByRole("article").getByText("Handover item 40").waitFor();
+      await messages(a).getByText("Handover item 40").waitFor();
       await button(a, "Load Earlier Messages").click();
-      await a.getByRole("article").getByText("Welcome to the team.").waitFor();
+      await messages(a).getByText("Welcome to the team.").waitFor();
       await b.setViewportSize({ width: 320, height: 568 });
       await input(b).fill("Checking handover");
       await button(b, "Insert emoji").click();
@@ -457,10 +517,13 @@ async function verify() {
       await b.keyboard.press("Escape");
       assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await personalChat(a, c);
+      await b.setViewportSize({ width: 390, height: 844 });
+      await d.goto(origin + "/#castle/dashboard");
+      await fourPersonMeeting(a, [b, c, d]);
       assert.deepEqual(errors, []);
       console.log("Group chat, pinning and responsive layouts passed.");
     } catch (error) {
-      for (const [index, page] of [a, b, c].entries()) await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
+      for (const [index, page] of [a, b, c, d].entries()) await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
       throw error;
     }
   } finally { await browser.close(); }

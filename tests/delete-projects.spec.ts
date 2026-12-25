@@ -49,7 +49,8 @@ test("bulk project deletion counts archived tasks, preserves selection on cancel
   await expect(bulk).toHaveCount(0);
   await expect(toolbar(page)).toHaveCount(0);
   await page.reload();
-  await expect(button(page, "New Project")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(button(page, "Create Group")).toBeVisible();
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
   await button(page, "Board Menu").click();
   await button(page, "Archived Projects").click();

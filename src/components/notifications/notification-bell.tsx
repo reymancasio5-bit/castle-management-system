@@ -134,7 +134,7 @@ function NotificationPanel({ id, messages, unread, syncError, markAlerts, close 
       {!!chat?.unread && <button className={styles.chatLink} onClick={() => {
         close();
         const unmuted = chat.conversations.filter(c => c.unread && !c.muted && !c.archived);
-        chat.open(unmuted.length === 1 ? unmuted[0].id : "", true);
+        chat.open(unmuted.length === 1 ? unmuted[0].id : "");
       }}><MessageCircle size={17}/>{plural(chat.unread, "unread message")}</button>}
       {syncError && <p className={styles.warning} role="status">Couldn’t check for new notifications. Showing saved activity.</p>}
       {visible.length ? <>

@@ -17,13 +17,13 @@ async function openEmptyBoard(page: Page) {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state));
   }, seed);
   await page.goto(work);
-  await expect(button(page, "New Task")).toBeVisible({ timeout: 15_000 });
+  await expect(button(page, "Create Group")).toBeVisible({ timeout: 15_000 });
 }
 
 test("an empty manual group offers quick assignment without creating a project", async ({ page }, info) => {
   await page.setViewportSize({ width: 1911, height: 871 });
   await openEmptyBoard(page);
-  await button(page, "Add New Group").click();
+  await button(page, "Create Group").click();
   await page.getByLabel("Group Name").fill("Random Task");
   await button(page, "Add Group").click();
   const table = page.getByRole("table", { name: "Random Task tasks" });
@@ -43,7 +43,8 @@ test("an empty manual group offers quick assignment without creating a project",
   await expect(assignee).toHaveValue("e3");
   await expect(projectFor(page, "Check guest arrival")).toHaveValue("");
   await page.goto("/#castle/projects");
-  await expect(button(page, "New Project")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(button(page, "Create Group")).toBeVisible();
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
   await page.goto(work);
   await selectDemoRole(page, "Manager");
@@ -57,6 +58,7 @@ test("an empty manual group offers quick assignment without creating a project",
 test("the full editor creates a standalone task before any project exists", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEmptyBoard(page);
+  await button(page, "New Options").click();
   await button(page, "New Task").click();
   const form = page.getByRole("dialog", { name: "Create A Task" });
   const project = form.getByLabel("Project", { exact: true });
@@ -75,6 +77,7 @@ test("the full editor creates a standalone task before any project exists", asyn
 
 test("a project can be linked and removed later from the same task", async ({ page }) => {
   await page.goto(work);
+  await button(page, "New Options").click();
   await button(page, "New Task").click();
   const form = page.getByRole("dialog", { name: "Create A Task" });
   await form.getByLabel("Title", { exact: true }).fill("Verify keys");

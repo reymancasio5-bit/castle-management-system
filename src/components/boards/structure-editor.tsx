@@ -15,7 +15,7 @@ export type StructurePanel =
   | { kind: "addColumn" } | { kind: "column"; id: string }
   | { kind: "addGroup" } | { kind: "group"; id: string };
 
-type Props = { board: StandaloneBoard; panel: StructurePanel; onClose: () => void };
+type Props = { board: StandaloneBoard; panel: StructurePanel; onClose: () => void; onGroupAdded: () => void };
 type Choice = { key: number; name: string; color: string; original?: string; used: number };
 const palette = [
   ["Blue", "#357bed"], ["Teal", "#00ab94"], ["Green", "#71ad46"], ["Orange", "#ff9e36"],
@@ -108,7 +108,7 @@ export function StructureEditor(props: Props) {
   return <Draft key={[board.id, panel.kind, "id" in panel ? panel.id : ""].join("/")} {...props}/>;
 }
 
-function Draft({ board, panel, onClose }: Props) {
+function Draft({ board, panel, onClose, onGroupAdded }: Props) {
   const { mutate } = useCastle();
   const [initial] = useState(board);
   const isColumn = panel.kind === "addColumn" || panel.kind === "column";
@@ -147,6 +147,7 @@ function Draft({ board, panel, onClose }: Props) {
     setError("");
     try {
       await mutate({ type: "changeBoard", boardId: initial.id, revision: initial.revision ?? 0, action }, message);
+      if (action.kind === "addGroup") onGroupAdded();
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save changes. Please try again.");

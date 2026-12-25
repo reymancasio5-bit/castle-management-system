@@ -319,6 +319,7 @@ test("blank boards and copies show workspace access and deletion requires a matc
   await button("New Board").click();
   await dialog.getByLabel("Board Name").fill("Intake");
   await submit("Create Board");
+  await button("New Options").click();
   await button("New Item").click();
   await dialog.getByLabel("Item Name").fill("First Item");
   await submit("Add Item");

@@ -13,7 +13,7 @@ import { CastleContext, canOpenScreen, type Screen } from "./castle-context";
 import { AccessScreen, InvitationLanding } from "./operations/access";
 import { Sidebar } from "./sidebar";
 import { MessengerProvider } from "./messenger/context";
-import { MessengerDock, MessagesScreen } from "./messenger/screen";
+import { MessengerDock } from "./messenger/screen";
 import { DashboardScreen, ReportsScreen, SettingsScreen } from "./operations";
 import { TeamScreen, WorkScreen } from "./work";
 import { memberTasks, projectAccess } from "./work/work-logic";
@@ -29,7 +29,7 @@ const StandaloneBoards = dynamic(() => import("./boards/standalone-board"), {
 const SopScreen = dynamic(() => import("./sop/screen"), {
   loading: () => <p role="status">Loading procedures…</p>,
 });
-const pages = pageIds.filter(page => page !== "assistant");
+const pages = pageIds.filter(page => page !== "assistant" && page !== "messages");
 const screens = [...pages, "settings", "access"];
 const subscribeToHash = (callback:()=>void) => {
   window.addEventListener("hashchange",callback);
@@ -61,7 +61,7 @@ function subscribeToPreferences(callback:()=>void) {
 }
 
 function ProjectList(){return <WorkScreen kind="projects"/>;}
-const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,messages:MessagesScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
+const workspaceScreens = {board:StandaloneBoards,dashboard:DashboardScreen,access:AccessScreen,projects:ProjectList,work:WorkScreen,team:TeamScreen,reports:ReportsScreen,settings:SettingsScreen,onboarding:OnboardingScreen,sop:SopScreen};
 
 // Keep bookmarked project conversations reachable after removing the old page.
 function projectBookmark(hash:string) {
@@ -80,7 +80,8 @@ function WorkspaceApp() {
   const hash=useSyncExternalStore(subscribeToHash,getHash,emptyHash);
   const [area,slug,section]=hash.split("/");
   const bookmark=projectBookmark(hash);
-  const requested=(bookmark ? "projects" : area==="castle" && screens.includes(slug)?slug:"dashboard") as Exclude<Screen, "assistant">;
+  const messageLink=area==="castle" && slug==="messages";
+  const requested=(bookmark ? "projects" : area==="castle" && screens.includes(slug)?slug:"dashboard") as keyof typeof workspaceScreens;
   useEffect(()=>{
     if (area==="portfolio") window.location.replace("#castle/dashboard");
   },[area]);
@@ -151,7 +152,7 @@ function WorkspaceApp() {
   const allowed = (page: Screen) => !!employee && canOpenScreen(page, employee, localAuth, mode);
   const screen = allowed(requested) ? requested : pages.find(allowed) ?? "settings";
   const linked = linkedUpdates(hash);
-  const redirect = requested !== screen || !!bookmark || (slug === "assistant" && !allowed("assistant"));
+  const redirect = requested !== screen || !!bookmark || messageLink || (slug === "assistant" && !allowed("assistant"));
   useLayoutEffect(() => {
     // Drop inaccessible deep links so a later permission or account change
     // cannot unexpectedly reopen a stale drawer.
@@ -211,7 +212,7 @@ function WorkspaceApp() {
       else notify("This project is outside your current workspace view.");
     },
     mutate:async(command,successMessage)=>{await mutation.mutateAsync(command);if(successMessage)notify(successMessage);},
-  }}><MessengerProvider viewerId={messaging ? employee.id : undefined} full={screen==="messages"} selected={activeSection}>
+  }}><MessengerProvider viewerId={messaging ? employee.id : undefined} linkedChat={messageLink ? section ?? "" : undefined}>
   {area==="invite" && !localAuth ? <InvitationLanding invitationId={slug}/> : <div className={"app-shell workspace-shell" + (screen==="board" ? " board-shell standalone-shell" : screen==="work" || screen==="projects" || screen==="onboarding" ? " board-shell" : "")} onClickCapture={event=>{
     const button=event.target instanceof Element ? event.target.closest("button:hover") : null;
     if (!button || button.hasAttribute("data-icon-resting")) return;
@@ -224,7 +225,7 @@ function WorkspaceApp() {
       <Display key={employee.id + ":" + (employee.accessRevision ?? 0)} section={activeSection}
         {...(screen==="board" && !redirect ? {boardUpdates:linkedBoardUpdates(hash)} : {})}/>
     </main>
-    {messaging && screen!=="messages" && <MessengerDock/>}
+    {messaging && <MessengerDock/>}
     {panel?.board==="tasks" && <TaskUpdatesPanel key={employee.id+":"+hash+":"+panel.rowId}
       rowId={panel.rowId} updateId={linked?.updateId} onClose={closeUpdates}/>}
     {panel?.board==="projects" && <ProjectUpdatesPanel key={employee.id+":"+hash+":"+panel.rowId}
