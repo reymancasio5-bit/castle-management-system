@@ -124,6 +124,36 @@ test("expanding preserves drafts and switching chats isolates their histories", 
   ]);
 });
 
+test("the waiting status changes during a slow reply and disappears when it arrives", async ({ page }, info) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("castle-dark", "true"));
+  const { trigger, panel, draft, log } = await openTeam(page);
+  const status = log.getByRole("status");
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/ai", async route => {
+    await release.promise;
+    await route.fulfill({ json: { text: "The monthly statement is due today." } });
+  });
+  await trigger.click();
+  await draft.fill("What should I focus on today?");
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  try {
+    await draft.press("Enter");
+    await expect(status).toHaveText("Thinking");
+    await expect(status).toBeInViewport();
+    await panel.screenshot({ path: info.outputPath("assistant-thinking.png"), animations: "disabled" });
+    await page.clock.runFor(4_000);
+    await expect(status).toHaveText("Contemplating");
+    await draft.press("Escape");
+    await page.clock.runFor(8_000);
+    await trigger.click();
+    await expect(status).toHaveText("Still working on your reply");
+  } finally { release.resolve(); }
+  await page.clock.resume();
+  await expect(log).toContainText("The monthly statement is due today.");
+  await expect(status).toHaveCount(0);
+});
+
 test("stopping a response restores the draft and keeps late replies out of the chat", async ({ page }) => {
   const { trigger, panel, draft, log } = await openTeam(page);
   const prompt = "Summarize my projects.";
@@ -142,11 +172,13 @@ test("stopping a response restores the draft and keeps late replies out of the c
   try {
     await draft.press("Enter");
     await expect.poll(() => requests.length).toBe(1);
+    await expect(log.getByRole("status")).toBeVisible();
     const canceled = page.waitForEvent("requestfailed", request => request.url().endsWith("/api/ai"));
     await panel.getByRole("button", { name: "Stop response" }).click();
     await canceled;
     await expect(draft).toHaveValue(prompt);
     await expect(draft).toBeEditable();
+    await expect(log.getByRole("status")).toHaveCount(0);
     await expect(log).toBeEmpty();
     await draft.press("Enter");
     await expect(log).toContainText("One project is active.");
@@ -227,6 +259,7 @@ test("on mobile, missing AI configuration preserves the question without inventi
   await draft.press("Enter");
   await expect(panel.getByRole("alert")).toHaveText(message);
   await expect(draft).toHaveValue(prompt);
+  await expect(log.getByRole("status")).toHaveCount(0);
   await expect(log).toBeEmpty();
   await expect(panel).toBeInViewport({ ratio: 0.99 });
   await expect(draft).toBeInViewport();

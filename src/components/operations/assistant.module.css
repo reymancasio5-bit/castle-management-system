@@ -102,7 +102,10 @@
 }
 .responseTools { display: flex; align-items: center; gap: 5px; font-size: 11px; margin: -10px 0 0 -7px; color: var(--muted); }
 .responseTools .icon { color: inherit; width: 30px; height: 30px; }
-.waiting { color: var(--muted); }
+.waiting {
+  --label-color: color-mix(in srgb, #808080 76%, var(--ink));
+  align-self: flex-start; color: var(--label-color); font-size: 15px; line-height: 1.65;
+}
 .error {
   color: light-dark(#a02c41,#ffb4c1); padding: 12px 14px; border-radius: 15px; margin-top: 18px;
   background: color-mix(in srgb, #fa5363 9%, var(--panel)); font-size: 14px;
@@ -194,11 +197,19 @@
   .footer { padding-block: 3px; }
   .footer small { margin-top: 4px; }
 }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    .waiting {
+      background: linear-gradient(105deg, var(--label-color) 36%, var(--ink) 50%, var(--label-color) 64%) 100% 0 / 260% 100%;
+      background-clip: text; color: transparent;
+      animation: shimmer 2s linear infinite;
+    }
+    @keyframes shimmer { to { background-position: 0 0; } }
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .panel { animation: arrive 210ms var(--flow); }
-  .waiting { animation: breathe 1.2s alternate infinite; }
   .mascot { animation: float 4s ease-in-out infinite; }
   @keyframes arrive { from { opacity: 0; transform: translateX(16px); } }
-  @keyframes breathe { from { opacity: .6; } to { opacity: 1; } }
   @keyframes float { 50% { transform: translateY(-4px); } }
 }

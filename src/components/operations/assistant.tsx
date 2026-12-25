@@ -75,6 +75,7 @@ export function Assistant() {
   const [recent, setRecent] = useState<SavedChat[]>([]);
   const [draft, setDraft] = useState("");
   const [waiting, setWaiting] = useState("");
+  const [waitStatus, setWaitStatus] = useState("Thinking");
   const [error, setError] = useState("");
   const started = !!(turns.length || waiting || error);
 
@@ -149,6 +150,16 @@ export function Assistant() {
   useEffect(() => {
     if (log.current) log.current.scrollTop = started ? log.current.scrollHeight : 0;
   }, [open, expanded, turns, waiting, error, started]);
+  useEffect(() => {
+    if (!waiting) return;
+    // The chat API returns a single reply. Keep the wait cues running even if the panel closes.
+    const contemplating = setTimeout(() => setWaitStatus("Contemplating"), 4000);
+    const takingLonger = setTimeout(() => setWaitStatus("Still working on your reply"), 12000);
+    return () => {
+      clearTimeout(contemplating);
+      clearTimeout(takingLonger);
+    };
+  }, [waiting]);
 
   async function ask(value: string) {
     const prompt = value.trim();
@@ -158,6 +169,7 @@ export function Assistant() {
     setOpen(true);
     setMenu(null);
     setError("");
+    setWaitStatus("Thinking");
     setWaiting(prompt);
     setDraft("");
     input.current?.focus({ preventScroll: true });
@@ -209,7 +221,7 @@ export function Assistant() {
     </button>
     {!open && localAuth && !hideBar && !minimize && <form className={s.quick} onSubmit={submit}>
       <CastleAgent size={30}/>
-      <input aria-label="Ask Castle AI" placeholder={waiting ? "Thinking…" : "Ask Castle AI…"} value={draft} maxLength={2000}
+      <input aria-label="Ask Castle AI" placeholder={waiting ? waitStatus : "Ask Castle AI…"} value={draft} maxLength={2000}
         autoComplete="off" readOnly={!!waiting} onChange={event => setDraft(event.target.value)}/>
       {!waiting && <div className={s.quickIdeas}>
         {!draft.trim() && <Suggestions compact select={choose}/>}
@@ -265,7 +277,7 @@ export function Assistant() {
           {localAuth && <div role="log" aria-label="Conversation">
             {turns.map(turn => <Reply key={turn.id} turn={turn}/>)}
             {waiting && <div className={s.turn}><p className={s.question}>{waiting}</p>
-              <span className={s.waiting} role="status">Thinking<span aria-hidden="true">…</span></span></div>}
+              <span className={s.waiting} role="status" aria-atomic="true">{waitStatus}</span></div>}
           </div>}
           {error && <p className={s.error} role="alert">{error}</p>}
         </div>
