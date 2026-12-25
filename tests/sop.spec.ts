@@ -107,9 +107,10 @@ test("the SOP library converts bilingual Word files, reads PDFs and controls edi
   await control("Clear Search").click();
   await expect(page.getByRole("article").getByRole("heading")).toHaveText("Welcome Guide");
   await selectDemoRole(page,"Employee");
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
   await expect(text).toContainText("Confirm the arrival time");
-  await expect(control("Upload SOP")).toHaveCount(0);
-  await expect(control("Delete SOP")).toHaveCount(0);
+  await expect(control("Upload SOP")).toBeEnabled();
+  await expect(control("Delete SOP")).toBeEnabled();
   await page.setViewportSize({width:390,height:840});
   await expect(page.getByRole("article")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

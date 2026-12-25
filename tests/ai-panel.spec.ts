@@ -292,6 +292,6 @@ test("a team member without Assistant access has no chat launcher", async ({ pag
   await expect(trigger).toHaveCount(0);
   await expect(panel).toHaveCount(0);
   await page.goto("/#castle/dashboard");
-  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open Assistant", exact: true })).toHaveCount(0);
 });

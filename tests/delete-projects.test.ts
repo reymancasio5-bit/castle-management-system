@@ -29,18 +29,24 @@ test("project deletion requires unique project IDs and an explicit task snapshot
   assert.deepEqual(next.tasks, seed.tasks);
 });
 
-test("employees cannot delete and managers must have access to every selected project", () => {
+test("deletion across projects requires Projects and access to the linked tasks", () => {
   const state = splitProjects();
   state.projects[0].ownerId = "e1"; // e2 is a manager and a member, not the owner.
   const original = structuredClone(state);
   const selected = remove(["p1"], ["t2", "t1"]);
-  assert.throws(() => applyWorkspaceCommand(state, "e3", selected), { status: 403 });
+  for (const pageAccess of [{projects:false}, {work:false}]) {
+    const blocked = structuredClone(state);
+    blocked.employees[2].pageAccess = pageAccess;
+    assert.throws(() => applyWorkspaceCommand(blocked, "e3", selected), { status: 403 });
+  }
   assert.throws(() => applyWorkspaceCommand(state, "e3", { ...selected, demoActorId: "e1" }), { status: 400 });
-  assert.throws(() => applyWorkspaceCommand(state, "e2", remove(["p1", "p2"], ["t1", "t2", "t3"])), { status: 403 });
-  assert.throws(() => applyWorkspaceCommand(state, "e2", remove(["p2"], [])), { status: 403 });
+  const all = applyWorkspaceCommand(state, "e3", remove(["p1", "p2"], ["t1", "t2", "t3"]));
+  assert.deepEqual(all.projects, []);
+  assert.deepEqual(all.tasks, []);
+  assert.throws(() => applyWorkspaceCommand(state, "e2", remove(["p2"], [])), { status: 409, code: "STALE_PROJECT" });
   assert.deepEqual(state, original);
   const manager = scopedWorkspace(state, "e2");
-  assert.deepEqual(manager.tasks.map(item => item.id), ["t1", "t2"]);
+  assert.deepEqual(manager.tasks.map(item => item.id), ["t1", "t2", "t3"]);
   const next = applyWorkspaceCommand(state, "e2", selected);
   assert.deepEqual(next.projects, [state.projects[1]]);
   assert.deepEqual(next.tasks.map(item => item.id), ["t3"]);
@@ -115,7 +121,9 @@ test("project history and discussions are removed without damaging moved tasks o
   assert.deepEqual(next.invitations.map(item => item.status), state.invitations.map(item => item.status));
   assert.deepEqual(next.invitations.map(item => item.projectId), [undefined, undefined, undefined, "p2"]);
   const joined = acceptVerifiedInvitation(next, "invite-0");
-  assert.deepEqual(scopedWorkspace(joined, joined.viewerId).projects, []);
+  const visible = scopedWorkspace(joined, joined.viewerId).projects;
+  assert.deepEqual(visible, next.projects);
+  assert(!visible.some(project => project.memberIds.includes(joined.viewerId)));
   assert.equal(workspaceSchema.safeParse(next).success, true);
 });
 
@@ -145,6 +153,7 @@ test("demo deletion clears both boards and saved variants while preserving unrel
     t3: { deps: "t1", oldDeps: "t2", related: packList(["p1", "p2"]), direct: packList(["p1", "name"]),
       oldLink: "p1", oldMirror: packList(["p1", "status"]), via: packList(["related", "name"]), notes: "p1" },
   };
+  state.employees[2].pageAccess = { projects: false };
   const api = new MockCastleApi(state);
   const command = remove(["p1"], ["t1", "t2"]);
   api.setActor("e3");

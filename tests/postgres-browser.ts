@@ -144,7 +144,8 @@ async function verify() {
     await guest.getByLabel("Email Address").fill(guestEmail);
     await joinPassword.fill(randomBytes(4).toString("hex"));
     await guest.getByRole("button", { name: "Accept Invitation" }).click();
-    await guest.getByRole("heading", {name: "My Overview"}).waitFor();
+    await guest.getByRole("heading", {name: "Organization Overview"}).waitFor();
+    await expect(guest.getByRole("button", {name: "Invite A User"})).toHaveCount(0);
     await fresh.goto(url.origin + "/#castle/access");
     await fresh.reload();
     step = "deactivating a signed-in member and checking that their browser returns to sign-in";

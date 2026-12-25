@@ -32,7 +32,7 @@ test("selecting tasks supports cancel and a confirmed permanent deletion", async
   await expect(page.getByRole("dialog", { name: "Archived Tasks" })).toContainText("No archived tasks.");
 });
 
-test("the toolbar fits small screens in dark mode and employees cannot delete tasks", async ({ page }, info) => {
+test("the toolbar fits small screens in dark mode and employees can delete tasks", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("castle-dark", "true"));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#castle/work");
@@ -53,11 +53,16 @@ test("the toolbar fits small screens in dark mode and employees cannot delete ta
   await expect(first).toBeChecked();
   await page.setViewportSize({ width: 1280, height: 760 });
   await selectDemoRole(page, "Employee");
-  await expect(page.getByRole("heading", { name: "My Work" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await first.check();
-  await expect(toolbar).toBeVisible();
-  await expect(remove).toHaveCount(0);
-  await page.getByRole("button", { name: "Actions for Statement Task" }).click();
-  await expect(page.getByRole("region", { name: "Actions for Statement Task options" })
-    .getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await expect(remove).toBeEnabled();
+  await first.uncheck();
+  await page.getByRole("button", { name: "Actions for Listing Creation Task" }).click();
+  await page.getByRole("region", { name: "Actions for Listing Creation Task options" })
+    .getByRole("button", { name: "Delete" }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete 1 task?" });
+  await expect(confirm).toContainText("Listing Creation Task");
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.locator(".bd-item-name")).toHaveText(["Statement Task", "Cleaning Coordination Task"]);
 });

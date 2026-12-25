@@ -40,45 +40,50 @@ test("only administrators may issue or revoke invitations, and accepting one req
   const accepted = acceptVerifiedInvitation(next, invitationId);
   const joined = scopedWorkspace(accepted, accepted.viewerId);
   assert.equal(joined.settings.email, "alex@example.org");
-  assert.deepEqual(joined.projects.map(p => p.id), ["p2"]);
-  assert.ok(joined.projects[0].memberIds.includes(joined.viewerId));
+  assert.deepEqual(joined.projects.map(p => p.id), ["p1", "p2"]);
+  assert.deepEqual(joined.projects.filter(p => p.memberIds.includes(joined.viewerId)).map(p => p.id), ["p2"]);
   assert.throws(() => acceptVerifiedInvitation(accepted, invitationId), { status: 409 });
   assert.equal(next.invitations[0].status, "Pending");
 });
 
-test("employees only receive their tasks and issues, private notifications and accessible project activity", () => {
+test("default access includes shared work across projects while notifications stay personal", () => {
   const mistake: MistakeInput = {
     memberId: "e3", dateFound: "2026-12-10", detail: "Recheck totals",
     severity: "Medium", status: "Open", repeat: false,
   };
   let state = apply(createSeed(), "e2", { type: "createMistake", input: mistake });
   state = apply(state, "e2", { type: "createMistake", input: { ...mistake, memberId: "e4" } });
-  state = apply(state, "e1", { type: "createThread", projectId: "p2", title: "Private", body: "Test" });
+  state = apply(state, "e1", { type: "createThread", projectId: "p2", title: "Other project", body: "Test" });
   const employee = scopedWorkspace(state, "e3");
-  assert.deepEqual(employee.projects.map(p => p.id), ["p1"]);
-  assert.deepEqual(employee.tasks.map(t => t.id), ["t1"]);
-  assert.deepEqual(employee.mistakes.map(m => m.memberId), ["e3"]);
+  assert.deepEqual(employee.projects, state.projects);
+  assert.deepEqual(employee.tasks, state.tasks);
+  assert.deepEqual(employee.mistakes, state.mistakes);
   assert.deepEqual(employee.notifications.map(n => n.recipientId), ["e3"]);
-  assert.deepEqual(employee.threads, []);
-  assert.deepEqual(employee.activity.map(a => a.taskId), ["t1"]);
-  assert.ok(!employee.employees.some(p => p.id === "e6"));
+  assert.deepEqual(employee.threads, state.threads);
+  assert.deepEqual(employee.activity, state.activity);
+  assert.ok(employee.employees.some(p => p.id === "e6"));
   const manager = scopedWorkspace(state, "e2");
-  assert.deepEqual(manager.threads, []);
+  assert.deepEqual(manager.threads, state.threads);
   assert.equal(manager.tasks.length, 3);
   assert.equal(manager.mistakes.length, 2);
   assert.equal(scopedWorkspace(state, "e1").threads.length, 1);
-  assert.throws(() => apply(state, "e3", { type: "commentTask", taskId: "t2", body: "Test" }), { status: 403 });
+  const comment = apply(state, "e3", { type: "commentTask", taskId: "t2", body: "Test" });
+  assert.equal(comment.tasks[1].comments[0].authorId, "e3");
   assert.throws(() => apply(state, "e3", { type: "readNotification", notificationId: "t1e1" }), { status: 403 });
-  assert.throws(() => apply(state, "e2", { type: "replyThread", threadId: state.threads[0].id, body: "Test" }), { status: 403 });
-  assert.throws(() => apply(state, "e2", { type: "updateTask", taskId: "t1", input: { projectId: "p2" } }), { status: 403 });
-  assert.throws(() => apply(state, "e2", { type: "archiveRows", board: "projects", ids: ["p1", "p2"], archived: true }), { status: 403 });
+  const replied = apply(state, "e2", { type: "replyThread", threadId: state.threads[0].id, body: "Test" });
+  assert.equal(replied.threads[0].comments[0].authorId, "e2");
+  const moved = apply(state, "e2", { type: "updateTask", taskId: "t1", input: { projectId: "p2" } });
+  assert.equal(moved.tasks[0].projectId, "p2");
+  const archived = apply(state, "e2", { type: "archiveRows", board: "projects", ids: ["p1", "p2"], archived: true });
+  assert(archived.projects.every(project => project.archived));
   assert.equal(state.projects[0].archived, undefined);
   assert.ok(workspaceSchema.safeParse(employee).success);
 });
 
 test("scoped reads protect nested activity and board references, membership, archives and automation rules", () => {
   const state = createSeed();
-  state.tasks[0].activity.push({ ...state.activity[0], projectId: "p2", text: "Private" });
+  state.tasks[0].activity.push({ ...state.activity[0], projectId: "missing", text: "Old project" });
+  state.employees[2].pageAccess = { projects: false };
   const tasks = state.boards.tasks;
   for (const type of ["dependencies", "connect", "mirror", "people"]) {
     tasks.columns.push({ id: type, type, name: type, width: 100 });
@@ -90,15 +95,17 @@ test("scoped reads protect nested activity and board references, membership, arc
   tasks.rules = [{ id: "r", when: "Done", field: "person", value: "e6" }];
   const employee = scopedWorkspace(state, "e3");
   assert.equal(employee.tasks[0].activity.length, 1);
-  assert.deepEqual(employee.boards.tasks.cells, { t1: { connect: '["p1"]', people: '["e3"]' } });
-  assert.deepEqual(employee.boards.tasks.order, ["t1"]);
-  assert.deepEqual(employee.boards.tasks.membership, { t1: "group" });
-  assert.deepEqual(employee.boards.tasks.rules, []);
+  assert.deepEqual(employee.boards.tasks.cells, {
+    t1: { dependencies: '["t2"]', people: '["e3","e6"]' }, t2: { dependencies: '["t3"]' },
+  });
+  assert.deepEqual(employee.boards.tasks.order, tasks.order);
+  assert.deepEqual(employee.boards.tasks.membership, tasks.membership);
+  assert.deepEqual(employee.boards.tasks.rules, tasks.rules);
   assert.deepEqual(scopedWorkspace(state, "e2").boards.tasks.order, tasks.order);
   assert.equal(scopedWorkspace(state, "e1").boards.tasks.cells.t1.mirror, tasks.cells.t1.mirror);
   const archived = apply(state, "e2", { type: "archiveRows", board: "projects", ids: ["p1"], archived: true });
   assert.equal(scopedWorkspace(archived, "e2").projects[0].archived, true);
-  assert.deepEqual(scopedWorkspace(archived, "e3").projects, []);
+  assert.deepEqual(scopedWorkspace(archived, "e3").projects.map(p => p.id), ["p2"]);
   assert.deepEqual(scopedWorkspace(archived, "e2").boards.tasks.cells, {});
   assert.deepEqual(scopedWorkspace(archived, "e1").tasks, []);
   assert.equal(archived.tasks.length, 3);
@@ -111,7 +118,8 @@ test("custom board writes cannot create unauthorized links, retype a reference c
   tasks.columns.push({ id: "projectLinks", type: "connect", name: "Projects", width: 100 });
   tasks.columns.push({ id: "votes", type: "vote", name: "Votes", width: 100 });
   const cell = { type: "setBoardCell", board, rowId: "t1", columnId: "projectLinks", value: '["p2"]' } as const;
-  assert.throws(() => apply(state, "e3", cell), { status: 403 });
+  const blocked = apply(state, "e1", { type: "setPageAccess", employeeId: "e3", revision: 0, pageAccess: { projects: false } });
+  assert.throws(() => apply(blocked, "e3", cell), { status: 403, code: "INVALID_REFERENCE" });
   assert.throws(() => apply(state, "e3", {
     type: "setBoardColumns", board,
     columns: tasks.columns.map(c => c.id === "projectLinks" ? { ...c, type: "text" } : c),
@@ -119,8 +127,8 @@ test("custom board writes cannot create unauthorized links, retype a reference c
   assert.throws(() => apply(state, "e3", { ...cell, columnId: "votes", value: '["e1"]' }), { status: 403 });
   const voted = apply(state, "e3", { ...cell, columnId: "votes", value: '["e3"]' });
   assert.throws(() => apply(voted, "e2", { ...cell, columnId: "votes", value: "" }), { status: 403 });
-  const linked = apply(voted, "e3", { ...cell, value: '["p1"]' });
-  assert.deepEqual(linked.boards.tasks.cells.t1, { votes: '["e3"]', projectLinks: '["p1"]' });
+  const linked = apply(voted, "e3", cell);
+  assert.deepEqual(linked.boards.tasks.cells.t1, { votes: '["e3"]', projectLinks: '["p2"]' });
 });
 
 test("one stored state survives approval, automation and multiple scoped reads", () => {
@@ -129,11 +137,13 @@ test("one stored state survives approval, automation and multiple scoped reads",
   const submitted = apply(state, "e3", { type: "submitTask", taskId: "t1", note: "Ready" });
   assert.equal(scopedWorkspace(submitted, "e2").notifications[0].kind, "Review request");
   const review = { type: "reviewTask", taskId: "t1", decision: "approve", feedback: "Great." } as const;
-  assert.throws(() => apply(submitted, "e3", review), { status: 403 });
+  const blocked = apply(submitted, "e1", { type: "setPageAccess", employeeId: "e3", revision: 0, pageAccess: { work: false } });
+  assert.throws(() => apply(blocked, "e3", review), { status: 403 });
+  assert.equal(apply(submitted, "e4", review).tasks[0].comments[0].authorId, "e4");
   const approved = apply(submitted, "e2", review);
   assert.equal(approved.tasks[0].status, "Done");
   assert.equal(approved.tasks[0].assigneeId, "e6");
-  assert.deepEqual(scopedWorkspace(approved, "e3").tasks, []);
+  assert.equal(scopedWorkspace(approved, "e3").tasks[0].assigneeId, "e6");
   assert.equal(scopedWorkspace(approved, "e6").tasks[0].comments[0].authorId, "e2");
   assert.equal(scopedWorkspace(approved, "e1").projects.length, 2);
   assert.equal(state.tasks[0].status, "To Do");
@@ -143,7 +153,7 @@ test("a submission in an employee-owned project reaches a reviewer who can open 
   const state = createSeed();
   const changed = apply(state, "e1", { type: "updateProject", projectId: "p1", input: { ownerId: "e4" } });
   const submitted = apply(changed, "e3", { type: "submitTask", taskId: "t1", note: "Please review" });
-  const reviewer = scopedWorkspace(submitted, "e2");
+  const reviewer = scopedWorkspace(submitted, "e4");
   assert.equal(reviewer.notifications[0].kind, "Review request");
   assert.equal(reviewer.notifications[0].taskId, "t1");
   assert.ok(reviewer.tasks.some(t => t.id === "t1"));

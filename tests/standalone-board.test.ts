@@ -4,6 +4,7 @@ import { commandSchema, workspaceSchema, type BoardAction, type BoardImportComma
 import { MockCastleApi } from "../src/lib/mock-api";
 import { createSeed } from "../src/lib/seed";
 import { applyWorkspaceCommand as apply, scopedWorkspace } from "../src/lib/workspace";
+import { standaloneFeed } from "../src/components/work/update-data";
 
 const boardId = crypto.randomUUID();
 const imported: BoardImportCommand = {
@@ -25,6 +26,34 @@ function edit(state: Workspace, action: BoardAction, actor = "e3", revision?: nu
   return apply(state, actor, {type:"changeBoard", boardId, action, revision});
 }
 const row = (state: Workspace, id: string) => board(state).rows.find(item => item.id === id)!;
+
+test("Board-only members can mention others and see feedback without gaining access to staff profiles", () => {
+  const target = { board:"standalone", boardId, rowId:"a" } as const;
+  let state = apply(start(), "e3", { type:"toggleUpdateLike", ...target, updateId:"import-0" });
+  state = apply(state, "e3", { type:"seeUpdates", ...target, updateIds:["import-0"] });
+  state = apply(state, "e5", { type:"toggleUpdateLike", ...target, updateId:"import-0" });
+  state.employees.find(p => p.id === "e5")!.pageAccess = { board:false };
+  state.employees.find(p => p.id === "e6")!.accessStatus = "deactivated";
+  const viewer = state.employees.find(p => p.id === "e4")!;
+  viewer.pageAccess = { dashboard:false, work:false, projects:false, team:false, messages:false, board:true };
+  const snapshot = scopedWorkspace(state, viewer.id);
+  assert.deepEqual(snapshot.employees.map(p => p.id), [viewer.id]);
+  assert.deepEqual(snapshot.boardParticipants?.map(p => p.id), ["e1", "e2", "e3", "e7"]);
+  for (const person of snapshot.boardParticipants!) {
+    assert.deepEqual(Object.keys(person).sort(), ["id", "initials", "name"]);
+  }
+  const feed = standaloneFeed(workspaceSchema.parse(snapshot), viewer, boardId, "a")!;
+  assert.equal(feed.owner?.name, "Joey");
+  assert.deepEqual(feed.members.map(p => p.id).sort(), ["e1", "e2", "e3", "e4", "e7"]);
+  assert.deepEqual(feed.updates[0].likedBy, ["e3"]);
+  assert.deepEqual(feed.updates[0].seenBy, ["e3"]);
+  const posted = apply(state, viewer.id, { type:"postUpdate", ...target, body:"@Joey Please review" });
+  assert(posted.notifications.some(n => n.boardId === boardId && n.recipientId === "e3"));
+  viewer.pageAccess.board = false;
+  const revoked = scopedWorkspace(state, viewer.id);
+  assert.equal(revoked.boardMentionIds, undefined);
+  assert.equal(revoked.boardParticipants, undefined);
+});
 
 test("updates, receipts and notifications belong to the exact board and item even with repeated IDs",()=>{
   const other=crypto.randomUUID();
@@ -104,13 +133,13 @@ test("any member with Board access can start an empty board and edit their own s
 test("all boards and copies are shared while board management uses current permissions", () => {
   const seed = start();
   assert(!commandSchema.safeParse({type:"changeBoard",boardId,action:{kind:"setSharing",shared:false}}).success);
+  const managed = edit(seed,{kind:"duplicateColumn",columnId:"code"},"e4");
+  assert.equal(board(managed).columns.length, 4);
+  seed.employees.find(p => p.id === "e4")!.pageAccess = {board:false};
   for (const action of [
     {kind:"deleteBoard"}, {kind:"deleteColumn",columnId:"code"},
     {kind:"deleteGroup",groupId:"draft"}, {kind:"duplicateBoard",id:crypto.randomUUID(),name:"Copy"},
   ] as BoardAction[]) assert.throws(() => edit(seed,action,"e4"), {status:403});
-  seed.employees.find(p => p.id === "e4")!.pageAccess = {board:true};
-  const managed = edit(seed,{kind:"duplicateColumn",columnId:"code"},"e4");
-  assert.equal(board(managed).columns.length, 4);
   assert.throws(() => edit(seed,{kind:"duplicateBoard",id:boardId,name:"Duplicate"}), {status:409});
   const id = crypto.randomUUID();
   const copies = edit(seed,{kind:"duplicateBoard",id,name:"Admin Copy"},"e1");

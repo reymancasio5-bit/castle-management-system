@@ -10,13 +10,22 @@ const grant = { type:"setPageAccess", employeeId:"e3", revision:0,
   pageAccess:{ onboarding:true, team:true, projects:true, work:false, messages:false } } as const;
 const getJoey = (state:ReturnType<typeof createSeed>) => state.employees.find(p => p.id === grant.employeeId)!;
 
-test("page defaults retain each role's current access and allow no inactive viewer", () => {
+test("every accessible page grants full capabilities without changing role or team defaults", () => {
   const [admin, manager, employee] = createSeed().employees;
   assert.deepEqual(pageIds.filter(id => !hasPage(employee,id)), ["onboarding","team","reports"]);
   assert.deepEqual(pageIds.filter(id => !hasPage(manager,id)), ["onboarding"]);
   assert(pageIds.every(id => fullPage(admin,id)));
   assert(pageIds.every(id => !hasPage({...admin,accessStatus:"deactivated"},id)));
-  assert.equal(pageRole(employee,"work"),"Employee");
+  for (const person of [
+    admin, manager, employee, {...employee,team:ONBOARDING_TEAM}, {...employee,pageAccess:grant.pageAccess},
+    {...manager,pageAccess:{dashboard:false,reports:false}}, {...admin,accessStatus:"deactivated" as const},
+    {...employee,accessStatus:"removed" as const,pageAccess:{work:true}},
+  ]) {
+    for (const page of pageIds) {
+      assert.equal(fullPage(person,page),hasPage(person,page),page);
+      if (hasPage(person,page)) assert.equal(pageRole(person,page),"Administrator",page);
+    }
+  }
   assert(hasPage({...employee, team:ONBOARDING_TEAM},"onboarding"));
   assert(!canAccessOnboarding({...employee,team:ONBOARDING_TEAM,pageAccess:{onboarding:false}}));
 });
@@ -47,6 +56,8 @@ test("only real admins may set permissions, and changes are validated, revisione
   assert.equal(getJoey(noOp).accessRevision,1);
   const reset = applyWorkspaceCommand(noOp,"e1",{...grant,revision:1,pageAccess:{}});
   assert.equal(getJoey(reset).pageAccess,undefined);
+  assert(fullPage(getJoey(reset),"work"));
+  assert(!fullPage(getJoey(reset),"team"));
   assert(!canAccessOnboarding(getJoey(reset)));
   assert.equal(getJoey(reset).accessRevision,2);
 });

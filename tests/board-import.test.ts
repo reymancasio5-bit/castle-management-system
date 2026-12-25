@@ -52,23 +52,23 @@ test("each active role can import a complete board without creating work or noti
   }
 });
 
-test("existing boards are visible with Board access while owners and admins keep management rights", () => {
+test("existing boards can be managed by anyone with Board access until it is revoked", () => {
   const command = batch();
   const boardId = command.id;
   const legacy = apply(createSeed(), "e3", command);
   legacy.boards.standalone![0].shared = false;
   const state = workspaceSchema.parse(legacy);
   assert.equal(state.boards.standalone![0].shared, true);
-  for (const actor of ["e1", "e3"]) {
+  for (const actor of ["e1", "e2", "e3", "e4"]) {
     const next = apply(state, actor, { type: "renameBoard", boardId, name: "新列表" });
     assert.equal(scopedWorkspace(next, actor).boards.standalone?.[0].name, "新列表");
   }
   for (const actor of ["e2", "e4"]) {
     assert.equal(scopedWorkspace(state, actor).boards.standalone?.[0].id, boardId);
-    assert.throws(() => apply(state, actor, { type: "renameBoard", boardId, name: "拒绝" }), { status: 403 });
     const edit = { type: "editBoardItem" as const, boardId, rowId: "first", columnId: "name", value: "广州" };
     assert.equal(apply(state, actor, edit).boards.standalone![0].rows[0].cells.name, edit.value);
     state.employees.find(person => person.id === actor)!.pageAccess = { board: false };
+    assert.throws(() => apply(state, actor, { type: "renameBoard", boardId, name: "拒绝" }), { status: 403 });
     assert.equal(scopedWorkspace(state, actor).boards.standalone, undefined);
     assert.throws(() => apply(state, actor, edit), { status: 403 });
     assert.throws(() => apply(state, actor, { type: "addBoardItem", boardId, name: "拒绝" }), { status: 403 });
@@ -92,7 +92,9 @@ test("shared boards allow member edits and additions independently of boards wit
   assert.equal(board.rows[2].cells.name, "深圳");
   assert.equal(board.rows[2].groupId, "batch");
   assert.equal(apply(next, "e4", { ...edit, value: "" }).boards.standalone![1].rows[0].cells.region, undefined);
-  assert.throws(() => apply(next, "e4", { type: "renameBoard", boardId, name: "No" }), { status: 403 });
+  const renamed = apply(next, "e4", { type: "renameBoard", boardId, name: "新列表" });
+  assert.equal(renamed.boards.standalone![1].name, "新列表");
+  assert.equal(renamed.boards.standalone![1].ownerId, "e3");
   assert.throws(() => apply(next, "e4", { type: "addBoardItem", boardId, groupId: "missing", name: "No" }), { status: 404 });
   assert.throws(() => apply(next, "e4", { ...edit, rowId: "absent" }), { status: 404 });
   assert.throws(() => apply(next, "e4", { ...edit, columnId: "absent" }), { status: 404 });

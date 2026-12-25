@@ -63,9 +63,10 @@ test("assistant respects both task scope and project access, including reference
   assert.ok(workspace.projects.length);
   const context = workspaceContext(workspace, today);
   assert.equal(context.projects, null);
-  assert.equal(context.tasks?.visible.total, 1);
+  assert.equal(context.tasks?.visible.total, 3);
+  assert.equal(context.tasks?.assignedToMe.total, 1);
   assert.equal(context.tasks?.earliestOpenTasks[0].title, "Statement Task");
-  assert.doesNotMatch(JSON.stringify(context), /Data Operations|Cleaning Coordination|Listing Creation/);
+  assert.doesNotMatch(JSON.stringify(context), /Data Operations|Listing Onboarding/);
   viewer.pageAccess = { work: false };
   assert.equal(workspaceContext(scopedWorkspace(state, viewer.id), today).tasks, null);
   viewer.pageAccess = { assistant: false };

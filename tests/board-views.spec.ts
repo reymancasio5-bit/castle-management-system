@@ -96,7 +96,8 @@ test("board import validates beyond the preview and leaves Tasks and Projects un
   expect(await readWork("projects")).toEqual(projects);
   await selectDemoRole(page,"Employee");
   const menu = page.locator(".castle-sidebar");
-  await expect(menu.getByRole("button",{name:"My Work",exact:true})).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
+  await expect(menu.getByRole("button",{name:"Tasks",exact:true})).toBeVisible();
   await menu.getByRole("button",{name:"Board",exact:true}).click();
   await page.getByRole("link",{name:"Intake",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Intake",level:1})).toBeVisible();

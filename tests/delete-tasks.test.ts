@@ -15,25 +15,33 @@ test("task deletion accepts only unique task IDs and uses the authenticated acto
   for (const cmd of [remove(), remove("t1", "t1"), { ...remove("t1"), board: "projects" }]) {
     assert.equal(commandSchema.safeParse(cmd).success, false);
   }
-  assert.throws(() => applyWorkspaceCommand(seed, "e3", remove("t1")), status(403));
+  const result = applyWorkspaceCommand(seed, "e3", remove("t2"));
+  assert.deepEqual(result.tasks.map(t => t.id), ["t1", "t3"]);
+  assert(result.activity.some(entry => entry.actorId === "e3" && /deleted 1 task/i.test(entry.text)));
+  assert.deepEqual(applyCommand(seed, remove("t2"), "e3").tasks, result.tasks);
   assert.throws(() => applyWorkspaceCommand(seed, "e3", { ...remove("t1"), demoActorId: "e1" }), status(400));
+  seed.employees[2].pageAccess = { work: false };
+  assert.throws(() => applyWorkspaceCommand(seed, "e3", remove("t1")), status(403));
   assert.throws(() => applyCommand(seed, remove("t1"), "e3"), status(403));
   assert.throws(() => applyWorkspaceCommand(seed, "e1", remove("p1")), status(404));
 });
 
-test("a manager can delete in their own project but a mixed, archived or stale batch fails atomically", () => {
+test("a manager can delete across projects but an archived or stale batch fails atomically", () => {
   const seed = createSeed();
   seed.tasks[2].projectId = "p2";
   seed.tasks[2].assigneeId = "e6";
   seed.tasks[1].archived = true;
   const original = structuredClone(seed);
-  assert.throws(() => applyWorkspaceCommand(seed, "e2", remove("t1", "t3")), status(403));
+  const mixed = applyWorkspaceCommand(seed, "e2", remove("t1", "t3"));
+  assert.deepEqual(mixed.tasks.map(t => t.id), ["t2"]);
   assert.throws(() => applyWorkspaceCommand(seed, "e2", remove("t1", "missing")), status(404));
   assert.throws(() => applyWorkspaceCommand(seed, "e1", remove("t1", "t2")), status(409));
   assert.deepEqual(seed, original);
   const next = applyWorkspaceCommand(seed, "e2", remove("t1"));
   assert.deepEqual(next.tasks.map(t => t.id), ["t2", "t3"]);
-  assert.deepEqual(scopedWorkspace(next, "e3").tasks, []);
+  const visible = scopedWorkspace(next, "e3").tasks;
+  assert.deepEqual(visible.map(t => t.id), ["t2", "t3"]);
+  assert.deepEqual(visible[0].activity, []);
   seed.projects[0].archived = true;
   assert.throws(() => applyWorkspaceCommand(seed, "e1", remove("t1")), status(409));
 });

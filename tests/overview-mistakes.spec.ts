@@ -4,7 +4,8 @@ import { selectDemoRole } from "./profile-menu";
 
 async function openBoard(page: Page, role: "Manager" | "Employee") {
   await selectDemoRole(page, role);
-  await expect(page.getByRole("heading", { name: role === "Manager" ? "Team Overview" : "My Overview" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", role === "Manager" ? "Reyman Casio" : "Joey");
+  await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
   await page.getByRole("button", { name: "Mistake Board", exact: true }).click();
 }
 
@@ -67,7 +68,7 @@ test("members can log mistakes with both Tasks and Projects disabled", async ({ 
   await logMistake(page, "Joey", "A receipt was missed.");
 });
 
-test("employees see their own mistakes and admins retain all records, profiles and management controls", async ({ page }) => {
+test("employees can edit other members’ mistakes while invitations remain admin-only", async ({ page }) => {
   await page.goto("/#castle/dashboard");
   await openBoard(page, "Manager");
   const joey = "The statement omitted a fee.";
@@ -79,14 +80,16 @@ test("employees see their own mistakes and admins retain all records, profiles a
 
   await openBoard(page, "Employee");
   await expect(page.getByText(joey, { exact: true })).toBeVisible();
-  await expect(page.getByText(ahl, { exact: true })).toHaveCount(0);
-  await expect(edit).toHaveCount(1);
-  await edit.click();
+  await expect(page.getByRole("button", { name: "Invite A User" })).toHaveCount(0);
+  await expect(edit).toHaveCount(2);
+  const record = page.getByRole("article").filter({ hasText: ahl });
+  await record.getByRole("button", { name: "Edit mistake" }).click();
   const form = page.getByRole("dialog", { name: "Edit mistake" });
   const member = form.getByLabel("Responsible Member");
-  await expect(member).toHaveValue("e3");
-  await expect(member.getByRole("option")).toHaveCount(1);
-  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(member).toHaveValue("e4");
+  await member.selectOption("e6");
+  await form.getByRole("button", { name: "Save Changes" }).click();
+  await expect(record).toContainText("Echo");
 
   await selectDemoRole(page, "Administrator");
   await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
@@ -97,7 +100,7 @@ test("employees see their own mistakes and admins retain all records, profiles a
   await expect(page.getByRole("region", { name: "Property Operations" })).toBeFocused();
   await page.getByRole("button", { name: "Mistake Board", exact: true }).click();
   await expect(edit).toHaveCount(2);
-  await expect(page.getByText(ahl, { exact: true })).toBeVisible();
+  await expect(record).toContainText("Echo");
 });
 
 test("admin can manage a project task and record an independent mistake for another team", async ({ page }) => {
@@ -131,9 +134,9 @@ test("admin can manage a project task and record an independent mistake for anot
   await edit.getByRole("button", { name: "Save Changes" }).click();
   await expect(operations.getByRole("article")).toContainText("Resolved");
   await openBoard(page, "Manager");
-  await expect(operations.getByText("Listing address was incomplete.")).toHaveCount(0);
+  await expect(operations.getByText("Listing address was incomplete.")).toBeVisible();
   await operations.getByRole("button", { name: "Task Register" }).click();
-  await expect(operations.getByRole("table")).not.toContainText("Verify listing address");
+  await expect(operations.getByRole("table")).toContainText("Verify listing address");
 });
 
 test("resolution details and evidence persist until a mistake is deleted", async ({ page }) => {

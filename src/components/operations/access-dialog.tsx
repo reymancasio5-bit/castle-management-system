@@ -38,8 +38,6 @@ const success: Record<Exclude<Action, "password">, string> = {
   reactivate: "Access restored", remove: "Access removed", delete: "Account permanently deleted",
 };
 
-const scopedPages = new Set(["dashboard", "work", "projects", "board", "sop"]);
-
 function PageChoices({ person, value, onChange, disabled }: {
   person: Employee; value: PageAccess; onChange: (pages: PageAccess) => void; disabled: boolean;
 }) {
@@ -49,8 +47,8 @@ function PageChoices({ person, value, onChange, disabled }: {
   const allowed = pageIds.filter(page => hasPage(preview, page));
   const changed = pageIds.some(page => value[page] !== undefined);
   return <div className={styles.pages}>
-    <p>Check a page to allow all its actions, including editing and deleting where available.
-      A dash means limited access. Clear a box to block the page.</p>
+    <p>Every checked page grants full access, including editing and deleting where available.
+      Clear a box to block that page.</p>
     <div className={styles.summary}>
       <strong role="status">{allowed.length} of {pageIds.length} pages allowed</strong>
       <button disabled={disabled || !changed} onClick={() => onChange({})}>
@@ -61,14 +59,13 @@ function PageChoices({ person, value, onChange, disabled }: {
       {pageIds.map(page => {
         const granted = allowed.includes(page);
         const inherited = value[page] === undefined;
-        const limited = inherited && granted && scopedPages.has(page);
-        const status = limited ? (page === "sop" ? "View Only" : "Limited") : granted ? "Full Access" : "Blocked";
+        const status = granted ? "Full Access" : "Blocked";
         const label = pageLabels[page];
         const description = prefix + page;
         return <div key={page} className={styles.permission} data-allowed={granted}>
           <label>
             <input type="checkbox" aria-label={label} aria-describedby={description}
-              checked={granted && !limited} ref={el => { if (el) el.indeterminate = limited; }}
+              checked={granted}
               onChange={e => onChange({ ...value, [page]: e.target.checked })} />
             <span>{label}
               <small id={description}>{status} · {inherited ? "Default" : "Custom"}</small>
@@ -83,9 +80,8 @@ function PageChoices({ person, value, onChange, disabled }: {
         </div>;
       })}
     </fieldset>
-    <small>Defaults follow the user’s role and team. Full access to Tasks or Projects
-      covers the whole workspace for that page. Other pages respect task and project permissions.
-      Members with Board access can view and edit items on all workspace boards. SOP is read-only by default.</small>
+    <small>Defaults follow the user’s role and team. Tasks, Projects, Board and SOP each cover the whole workspace
+      when enabled. Other pages respect task and project permissions. Private chats stay limited to participants.</small>
     <small>Personal settings are always available. Only administrators can manage user access.</small>
     {!localAuth && <small>The Messages button appears in the header for members with Messages access in an authenticated PostgreSQL workspace.</small>}
   </div>;
@@ -240,8 +236,8 @@ export function MemberDialog({ person, initialAction, onClose }: {
         {action === "pages" && <PageChoices person={person} value={pages} disabled={saving || stale}
           onChange={value => { setPages(value); setError(""); }} />}
         {action === "role" && <p>Change {person.name} from <strong>{person.role}</strong> to <strong>{nextRole}</strong>?
-          {nextRole === "Manager" ? " Managers normally manage projects, review work and see team reports." :
-            " Employees normally work on their own assignments without management tools."}
+          {nextRole === "Manager" ? " Managers have Team and Reports access by default." :
+            " Employees have Team and Reports blocked by default."}
           {" "}Custom page settings, team and existing assignments stay the same.</p>}
         {action === "admin" && <>
           <p><strong>{person.name}</strong> will have the same administrator access as you, including all pages,

@@ -19,13 +19,14 @@ test("notifications and the mention filter match only complete names including p
 for (const [mode, apply] of [["demo", demo], ["server", applyWorkspaceCommand]] as const) {
   test(mode + " task updates keep replies on the same task and attribute mentions and activity", () => {
     const original = createSeed();
+    original.employees.find(person => person.name === "Julia")!.pageAccess = {work:false};
     const posted = apply(original, "e2", { type: "postUpdate", ...task, body: "   @Joey please check. @Ahl @Julia   " });
     const root = posted.tasks[0].comments[0];
     assert.equal(root.body, "@Joey please check. @Ahl @Julia");
     assert.equal(root.authorId, "e2");
     assert.deepEqual(root.seenBy, ["e2"]);
     assert.equal(root.parentId, undefined);
-    assert.deepEqual(posted.notifications.filter(n => n.kind === "Mention").map(n => n.recipientId), ["e3"]);
+    assert.deepEqual(posted.notifications.filter(n => n.kind === "Mention").map(n => n.recipientId).sort(), ["e3","e4"]);
     assert.equal(posted.notifications[0].taskId, task.rowId);
     assert.equal(original.tasks[0].comments.length, 0);
     const reply = { type: "postUpdate", ...task, parentId: root.id, body: "@Reyman Casio checked!" } as const;
@@ -80,6 +81,8 @@ for (const [mode, apply] of [["demo", demo], ["server", applyWorkspaceCommand]] 
       assert.deepEqual(next.activity, state.activity);
       assert.deepEqual(next.notifications, state.notifications);
       const unauthorized = target.board === "tasks" ? "e4" : "e6";
+      state.employees.find(person => person.id === unauthorized)!.pageAccess =
+        target.board === "tasks" ? {work:false} : {projects:false};
       assert.throws(() => apply(state, unauthorized, like), { status: 403 });
       assert.throws(() => apply(state, unauthorized, { ...seen, updateIds: [updateId] }), { status: 403 });
       assert.throws(() => apply(state, unauthorized, { type: "postUpdate", ...target, body: "Test" }), { status: 403 });
@@ -110,11 +113,11 @@ test("legacy updates retain their original fields and receipt data respects the 
   state.tasks[0].comments.push(old);
   assert.deepEqual(workspaceSchema.parse(state).tasks[0].comments[0], old);
   const next = applyWorkspaceCommand(state, "e3", { type: "postUpdate", ...task, parentId: old.id, body: "Thanks" });
-  next.tasks[0].comments[0].seenBy = ["e2", "e6"];
-  next.tasks[0].comments[0].likedBy = ["e6"];
+  next.tasks[0].comments[0].seenBy = ["e2", "e6", "unknown"];
+  next.tasks[0].comments[0].likedBy = ["e6", "unknown"];
   const visible = scopedWorkspace(next, "e3").tasks[0].comments;
-  assert.deepEqual(visible[0].seenBy, ["e2"]);
-  assert.deepEqual(visible[0].likedBy, []);
+  assert.deepEqual(visible[0].seenBy, ["e2", "e6"]);
+  assert.deepEqual(visible[0].likedBy, ["e6"]);
   assert.equal(visible[1].parentId, old.id);
-  assert.deepEqual(next.tasks[0].comments[0].likedBy, ["e6"]);
+  assert.deepEqual(next.tasks[0].comments[0].likedBy, ["e6", "unknown"]);
 });

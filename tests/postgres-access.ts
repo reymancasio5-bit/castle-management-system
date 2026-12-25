@@ -307,7 +307,9 @@ export async function verifyMemberAccess({ origin, admin, ownerId, member, membe
   }));
   const newAccount = await workspace(replacement);
   assert.notEqual(newAccount.viewerId, employeeId);
-  assert(!newAccount.projects.some(p => p.id === projectId));
+  const retainedProject = newAccount.projects.find(p => p.id === projectId);
+  assert(retainedProject && !retainedProject.memberIds.includes(newAccount.viewerId));
+  assert(!newAccount.notifications.some(item => item.recipientId === employeeId));
   assert.deepEqual((await ok<ChatSync>("messenger", replacement, { type: "sync" })).conversations, []);
   await rejected(await login(), 401, "INVALID_CREDENTIALS");
   console.log("Access changes, transfers, session revocation, permanent deletion, retained history and re-invitation passed.");

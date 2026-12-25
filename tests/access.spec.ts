@@ -27,9 +27,9 @@ for (const role of ["Employee", "Manager"]) {
     await expect(menu).toBeHidden();
     await expect(member.getByRole("button", {name:"Reports",exact:true})).toHaveCount(role === "Manager" ? 1 : 0);
     await member.goto("/#castle/access");
-    await expect(member.getByRole("heading", {name: role === "Manager" ? "Team Overview" : "My Overview"})).toBeVisible();
+    await expect(member.getByRole("heading", {name: "Organization Overview"})).toBeVisible();
+    await expect(member.getByRole("button", { name: "Invite A User" })).toHaveCount(0);
     await member.getByRole("navigation").getByRole("button", {name:"Projects",exact:true}).click();
-    await expect(member.locator(".bd-item-name")).toHaveCount(1);
-    await expect(member.locator(".bd-item-name")).toContainText("Data Operations");
+    await expect(member.locator(".bd-item-name")).toHaveText(["Data Operations", "Listing Onboarding"]);
   });
 }

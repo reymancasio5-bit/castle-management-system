@@ -16,8 +16,8 @@ import { AccessHistory } from "./access-history";
 import styles from "./access.module.css";
 
 const accessSummary = {
-  Employee: "Overview, My Work, assigned projects, Board, notifications, assistant and settings.",
-  Manager: "Employee tools plus team workload, project task reviews and performance reports for assigned projects.",
+  Employee: "Full access to Overview, Tasks, Projects, Board, Messages, SOP and Assistant. Onboarding Team access follows team membership.",
+  Manager: "Full access to all employee pages plus Team and Reports. Onboarding Team access follows team membership.",
 };
 
 function teamChoices(workspace: Workspace, people = workspace.employees.filter(isActiveMember)) {

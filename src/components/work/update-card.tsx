@@ -4,13 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Copy, Download, Ellipsis, Eye, FileText, Link2, Mail, MessageSquarePlus, Reply, ThumbsUp,
 } from "lucide-react";
-import type { Attachment, Employee } from "@/lib/domain";
+import type { Attachment } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
 import { useUpdateFiles } from "@/lib/update-files";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "./mutations";
 import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
-import { updatesHash, updateTarget, type Feed, type Update } from "./update-data";
+import { updatesHash, updateTarget, type Feed, type FeedMember, type Update } from "./update-data";
 import s from "./updates.module.css";
 
 export function updateLink(feed: Feed, updateId?: string) {
@@ -67,20 +67,20 @@ export function Timestamp({value}: {value:string}) {
 
 type Message = Update["replies"][number];
 
-function AuthorAvatar({message, person}: {message:Message; person?:Employee}) {
+function AuthorAvatar({message, person}: {message:Message; person?:FeedMember}) {
   if (!person && !message.authorId && !message.authorName) {
     return <span className={s.initials} aria-hidden="true" style={{backgroundColor:"var(--muted)"}}><FileText size={16}/></span>;
   }
   return <Initials person={person} fallback={message.authorName}/>;
 }
 
-function Byline({message, person}: {message:Message; person?:Employee}) {
+function Byline({message, person}: {message:Message; person?:FeedMember}) {
   const author = person?.name ?? message.authorName ??
     (message.authorId ? "Former member" : message.parentId ? "Imported Reply" : "Imported Update");
   return <div className={s.who}><strong>{author}</strong>{message.createdAt && <Timestamp value={message.createdAt}/>}</div>;
 }
 
-function Body({text, members}: {text:string; members:Employee[]}) {
+function Body({text, members}: {text:string; members:FeedMember[]}) {
   const names = members.map(p=>p.name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).sort((a,b)=>b.length-a.length);
   const pattern = new RegExp("((?<![\\p{L}\\p{N}_@])@(?:" + names.join("|") + ")(?![\\p{L}\\p{N}_])|https?://[^\\s<>]+)","giu");
   return <p className={s.body}>{text.split(pattern).map((chunk,i)=>{
@@ -97,7 +97,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
   const {run,pending,error} = useWorkMutation();
   const reply = useRef<ComposerHandle>(null);
   const article = useRef<HTMLElement>(null);
-  const person = (id?:string) => id ? workspace.employees.find(p=>p.id===id) : undefined;
+  const person = (id?:string) => id ? feed.members.find(p=>p.id===id) ?? workspace.employees.find(p=>p.id===id) : undefined;
   const author = person(update.authorId);
   const liked = update.likedBy?.includes(employee.id);
   const listNames = (ids?:string[]) => ids?.map(id=>person(id)?.name).filter(Boolean).join(", ");

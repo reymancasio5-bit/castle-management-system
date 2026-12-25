@@ -33,7 +33,8 @@ async function expectBoard(page: Page, name: string) {
 test("employees import grouped Excel items with Chinese fields and linked updates", async ({page}) => {
   await page.goto("/#castle/board");
   await selectDemoRole(page,"Employee");
-  await expect(page.locator(".castle-sidebar").getByRole("button",{name:"My Work",exact:true})).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
+  await expect(page.locator(".castle-sidebar").getByRole("button",{name:"Tasks",exact:true})).toBeVisible();
   const dialog = await openImport(page);
   await dialog.getByLabel("Excel Or CSV File").setInputFiles({
     name:"board.xlsx", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer:mondayBook(),

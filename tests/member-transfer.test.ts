@@ -44,7 +44,7 @@ test("transfer counts only outstanding work and keeps original membership, activ
   assert(workspaceSchema.safeParse(state).success);
 });
 
-test("assignees gain project access without inheriting unrelated projects or changing owners", () => {
+test("transfers add project membership without changing the owner or the visible task list", () => {
   const state = createSeed();
   const [actor, , from, , , to] = state.employees;
   const ownerId = state.projects[0].ownerId;
@@ -52,7 +52,9 @@ test("assignees gain project access without inheriting unrelated projects or cha
   assert.deepEqual(transferWork(state, from, to, actor, now), { projects: 0, tasks: 1 });
   assert.equal(state.projects[0].ownerId, ownerId);
   assert(state.projects[0].memberIds.includes(to.id));
-  assert.deepEqual(scopedWorkspace(state, to.id).tasks.map(item => item.id), ["t1"]);
+  const visible = scopedWorkspace(state, to.id).tasks;
+  assert.deepEqual(visible.map(item => item.id), ["t1", "t2", "t3"]);
+  assert.deepEqual(visible.filter(item => item.assigneeId === to.id).map(item => item.id), ["t1"]);
 });
 
 test("standalone oversight transfers once per task to a manager or falls back to the administrator", () => {
@@ -77,7 +79,7 @@ test("standalone oversight transfers once per task to a manager or falls back to
     assert.equal(assigned.standaloneOwnerId, actor.id);
     assert.equal(assigned.assigneeId, to.id);
     assert(state.notifications.some(n => n.recipientId === reviewer && n.kind === "Review request" && n.taskId === overseen.id));
-    assert.equal(scopedWorkspace(state, to.id).tasks.some(t => t.id === overseen.id), role === "Manager");
+    assert(scopedWorkspace(state, to.id).tasks.some(t => t.id === overseen.id));
   }
 });
 

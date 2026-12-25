@@ -220,6 +220,7 @@ export function defaultBoards() {
 export const workspaceSchema = z.object({
   accessHistory: z.array(accessEvent).optional(),
   boardMentionIds: z.array(id).optional(),
+  boardParticipants: z.array(employeeSchema.pick({id:true, name:true, initials:true})).optional(),
   invitations: z.array(invitationSchema).default([]),
   mistakes: z.array(mistakeSchema).default([]),
   boards: z.object({

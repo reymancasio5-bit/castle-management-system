@@ -4,9 +4,8 @@ import { useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref 
 import { AtSign, Paperclip, PencilLine, Smile, X } from "lucide-react";
 import { useCastle } from "../castle-context";
 import { useUpdateFiles } from "@/lib/update-files";
-import type { Employee } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
-import { updateTarget, type Feed } from "./update-data";
+import { updateTarget, type Feed, type FeedMember } from "./update-data";
 import s from "./updates.module.css";
 
 const emoji = ["👍","❤️","🙌","👏","🎉","😊","😂","😮","💡","🚀","✅","👀","🙏","🔥","✨","💪"];
@@ -18,7 +17,7 @@ const snippets = [
 type Picker = "people" | "emoji" | "templates";
 export type ComposerHandle = { focus: (prefix?: string) => void };
 
-export function Initials({ person, fallback }: { person?: Employee; fallback?: string }) {
+export function Initials({ person, fallback }: { person?: FeedMember; fallback?: string }) {
   const hue = (person?.name ?? fallback ?? "").split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
   const initials = person?.initials ?? (fallback ? Array.from(fallback)[0].toUpperCase() : "?");
   return <span className={s.initials} aria-hidden="true" style={{backgroundColor:"hsl(" + hue + " 48% 34%)"}}>{initials}</span>;
@@ -73,7 +72,7 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
     setQuery("");
     setPicker(picker === which ? undefined : which);
   }
-  function mention(person: Employee) {
+  function mention(person: FeedMember) {
     const el = input.current!;
     const typed = text.slice(0, el.selectionStart).endsWith("@" + query);
     insert("@" + person.name + " ", typed ? query.length + 1 : 0);

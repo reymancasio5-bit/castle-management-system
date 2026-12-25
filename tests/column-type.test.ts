@@ -92,12 +92,13 @@ test("deleting a custom column removes all saved types but a converted built-in 
 
 test("changing a connection to text cannot expose an inaccessible project or bypass scoped reads on restore", () => {
   const state = createSeed();
+  state.employees[2].pageAccess = { projects: false };
   state.boards.tasks.columns.push({id:"linked", type:"connect", name:"Related", width:170});
   state.boards.tasks.cells.t1 = {linked:'["p1","p2"]'};
   const changed = server(state, change("linked", "text"));
   const visible = scopedWorkspace(changed, "e3").boards.tasks;
   assert.doesNotMatch(JSON.stringify(visible.cells), /p2|Listing Onboarding/);
   const restored = server(changed, change(changed.boards.tasks.columns.at(-1)!.id, "connect"));
-  assert.equal(scopedWorkspace(restored, "e3").boards.tasks.cells.t1.linked, '["p1"]');
+  assert.equal(scopedWorkspace(restored, "e3").boards.tasks.cells.t1?.linked, undefined);
   assert.equal(scopedWorkspace(restored, "e1").boards.tasks.cells.t1.linked, '["p1","p2"]');
 });

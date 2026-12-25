@@ -67,14 +67,15 @@ test("bulk project deletion counts archived tasks, preserves selection on cancel
 test("a manager can delete an accessible project from its row menu without deleting other projects", async ({ page }) => {
   await page.goto(projects);
   await selectDemoRole(page, "Manager");
-  await expect(page.locator(".bd-item-name")).toHaveText(["Data Operations"]);
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Reyman Casio");
+  await expect(page.locator(".bd-item-name")).toHaveText(["Data Operations", "Listing Onboarding"]);
   await button(page, "Actions for Data Operations").click();
   await button(actions(page), "Delete").click();
   const confirm = dialog(page, "Delete 1 project?");
   await expect(confirm).toContainText("Data Operations");
   await button(confirm, "Delete").click();
   await expect(confirm).toHaveCount(0);
-  await expect(page.locator("tr[data-row]")).toHaveCount(0);
+  await expect(page.locator(".bd-item-name")).toHaveText(["Listing Onboarding"]);
   await selectDemoRole(page, "Administrator");
   await expect(page.locator(".bd-item-name")).toHaveText(["Listing Onboarding"]);
   await page.reload();
@@ -100,7 +101,7 @@ test("changing the linked tasks in another tab invalidates an open project confi
   await expect(confirm).toContainText("4 tasks");
 });
 
-test("project deletion fits mobile dark mode and stays unavailable to employees", async ({ page }, info) => {
+test("project deletion fits mobile dark mode and employees can delete a project", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("castle-dark", "true"));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(projects);
@@ -123,9 +124,13 @@ test("project deletion fits mobile dark mode and stays unavailable to employees"
   await expect(first).toBeChecked();
   await page.setViewportSize({ width: 1280, height: 760 });
   await selectDemoRole(page, "Employee");
-  await expect(first).toBeDisabled();
-  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
+  await first.check();
+  await expect(button(bar, "Delete")).toBeEnabled();
+  await first.uncheck();
   await button(page, "Actions for Data Operations").click();
-  await expect(actions(page)).toBeVisible();
-  await expect(button(actions(page), "Delete")).toHaveCount(0);
+  await button(actions(page), "Delete").click();
+  await expect(confirm).toContainText("3 tasks");
+  await button(confirm, "Delete").click();
+  await expect(page.locator(".bd-item-name")).toHaveText(["Listing Onboarding"]);
 });

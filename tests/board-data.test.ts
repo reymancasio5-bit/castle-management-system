@@ -54,10 +54,13 @@ test("built-ins, duplicate keys and restricted rows cannot bypass the task and p
   const configured = applyCommand(state, { type: "setBoardColumns", board, columns: [...columns, column] }, "e3");
   const cell = { type: "setBoardCell", board, rowId: "t1", columnId: "cost", value: "14" } as const;
   assert.equal(applyCommand(configured, cell, "e3").boards.tasks.cells.t1.cost, "14");
-  assert.throws(() => applyCommand(configured, { ...cell, rowId: "t2" }, "e3"), /cannot make/);
-  assert.throws(() => applyCommand(configured, { type: "archiveRows", board, ids: ["t1"], archived: true }, "e3"), /cannot make/);
-  assert.throws(() => applyCommand(configured, { type: "duplicateRows", board: "projects", ids: ["p2"] }, "e2"), /cannot make/);
-  assert.throws(() => applyCommand(configured, { type: "archiveRows", board: "projects", ids: ["p1", "p2"], archived: true }, "e2"), /cannot make/);
+  assert.equal(applyCommand(configured, { ...cell, rowId: "t2" }, "e3").boards.tasks.cells.t2.cost, "14");
+  configured.employees[2].pageAccess = { work: false };
+  configured.employees[1].pageAccess = { projects: false };
+  assert.throws(() => applyCommand(configured, cell, "e3"), { status: 403 });
+  assert.throws(() => applyCommand(configured, { type: "archiveRows", board, ids: ["t1"], archived: true }, "e3"), { status: 403 });
+  assert.throws(() => applyCommand(configured, { type: "duplicateRows", board: "projects", ids: ["p2"] }, "e2"), { status: 403 });
+  assert.throws(() => applyCommand(configured, { type: "archiveRows", board: "projects", ids: ["p1", "p2"], archived: true }, "e2"), { status: 403 });
   assert.equal(configured.projects[0].archived, undefined);
   assert.equal(commandSchema.safeParse({ ...cell, rowId: "__proto__" }).success, false);
 });
@@ -78,7 +81,7 @@ test("custom column copies keep settings and only copy editable cells to the sam
     assert.notEqual(copy.id, source.id);
     assert.deepEqual(copy, { ...source, id:copy.id, name:duplicate.name });
     assert.equal(saved.cells[first.id][copy.id], "Ready");
-    assert.equal(saved.cells[second.id][copy.id], undefined);
+    assert.equal(saved.cells[second.id][copy.id], "Ready");
     assert.equal(saved.cells[first.id][source.id], "Ready");
     assert.equal(original.columns.length + 1, saved.columns.length);
     const empty = applyCommand(seed, { ...duplicate, board, copyValues:false }).boards[board];
@@ -87,7 +90,7 @@ test("custom column copies keep settings and only copy editable cells to the sam
     assert.throws(() => applyCommand(seed, { ...duplicate, board, columnId:"missing" }), /Column/);
   }
   const projects = applyCommand(seed, { ...duplicate, board:"projects" }, "e3").boards.projects;
-  assert.deepEqual(projects.cells, seed.boards.projects.cells);
+  assert.equal(projects.cells.p2[projects.columns[3].id], "Ready");
   const archived = applyCommand(seed, {type:"archiveRows",board:"projects",ids:["p1"],archived:true});
   const tasks = applyCommand(archived, { ...duplicate, board:"tasks" }).boards.tasks;
   assert.deepEqual(tasks.cells, seed.boards.tasks.cells);
@@ -153,13 +156,12 @@ test("archives suppress projects and their child tasks in all roles until restor
 test("project lifecycle validates references and preserves archived tasks and history", async () => {
   const api = new MockCastleApi(createSeed());
   const board = "projects";
-  api.setActor("e3");
-  await assert.rejects(api.execute({type: "createProject", input: projectInput}), /cannot make/);
   api.setActor("e2");
   await api.execute({ type: "setBoardGroups", board, groups: [group] });
+  api.setActor("e3");
   const created = await api.execute({type: "createProject", input: projectInput, groupId: group.id});
   const projectId = created.projects[0].id;
-  assert.ok(created.projects[0].memberIds.includes("e2"));
+  assert.deepEqual(new Set(created.projects[0].memberIds), new Set(["e1", "e3"]));
   assert.equal(created.boards.projects.membership[projectId], "week");
   await assert.rejects(api.execute({type: "updateProject", projectId, input: {ownerId: "missing"}}), /Project member/);
   await assert.rejects(api.execute({type: "updateProject", projectId: "p1", input: {memberIds: []}}), /Reassign/);
@@ -216,12 +218,11 @@ test("status rules validate targets, run only on transitions and respect assignm
   ] as const;
   await assert.rejects(api.execute({type:"setBoardRules",board,rules:[{...rules[2],value:"missing"}]}), /Employee/);
   await assert.rejects(api.execute({type:"setBoardRules",board,rules:[{...rules[3],value:"366"}]}), /days/);
-  await api.execute({type:"setBoardRules",board,rules:[...rules]});
   api.setActor("e3");
-  await assert.rejects(api.execute({type:"setBoardRules",board,rules:[]}), /cannot make/);
+  await api.execute({type:"setBoardRules",board,rules:[...rules]});
   const submitted = await api.execute({type:"submitTask",taskId,note:"Ready"});
   assert.equal(submitted.tasks[0].priority, "High");
-  assert.equal(submitted.tasks[0].assigneeId, "e3");
+  assert.equal(submitted.tasks[0].assigneeId, "e4");
   const edit = await api.execute({type:"updateTask",taskId,input:{priority:"Low"}});
   assert.equal(edit.tasks[0].priority, "Low");
   api.setActor("e2");

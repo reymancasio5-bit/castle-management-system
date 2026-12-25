@@ -58,7 +58,7 @@ To reverse a promotion, another administrator can choose **Manage → Remove Adm
 
 Castle checks the new permissions on the next request and refreshes the member’s workspace during notification sync.
 
-Choose **Page Access** beside an active member to review workspace pages. A dash means the member has limited access under their existing role. Check a box for full page actions, including editing and deleting where that feature exists. Clear a box to block navigation, direct links and related data requests. Click **Save Changes** to apply the selection. Changes appear in **Access History**. Use the reset arrow beside a page or **Reset To Defaults** to return to role and team rules.
+Choose **Page Access** beside an active member to review workspace pages. Every checked page grants full access, including creating, editing and deleting records where available. This also applies to pages inherited from a role or team. Existing accounts keep their page list and gain full actions on those pages automatically. Clear a box to block navigation, direct links and related data requests. Click **Save Changes** to apply the selection. Changes appear in **Access History**. Use the reset arrow beside a page or **Reset To Defaults** to return to role and team rules.
 
 Full access to **Tasks** or **Projects** covers that page across the workspace, including its conversations. Review this before granting access. The former Discussions setting has no effect. Use **Projects** to control access to project conversations. Deleting a project also requires access to its linked tasks. Overview, Reports and Assistant use the member’s allowed task and project data. A separate override remains in effect after a change of role or team. Personal settings and sign-out stay available even when all workspace pages are blocked. User access, invitations and account administration remain restricted to administrators.
 
@@ -115,7 +115,7 @@ For recovery mail, configure the five server-only variables in [`.env.example`](
 
 Open **SOP → Upload SOP** to publish a PDF or Word file (`.docx`, up to 10 MB). Review the title, then choose **Upload** or **Convert & Upload**. The server converts Word files locally and stores only the resulting PDF and document details. Complex layouts can reflow. Upload a PDF directly when exact page layout matters. The reader fits the whole page and scrolls continuously. Choose **Fit Width** for larger text. **Expand Reader** opens the document in full screen, or fills the browser when native full screen is unavailable. Use the arrow keys or page controls to navigate. Press Escape to return to the same page in the library.
 
-Active members can read and download procedures by default. Administrators can publish and delete them. In **User Access → Manage → Page Access**, check **SOP** to delegate those actions, clear it to block the page or reset it to restore view-only access.
+Everyone with **SOP** access can read, download, publish and delete procedures. To block the library for a member, clear **SOP** in **User Access → Manage → Page Access**.
 
 PostgreSQL installations need migration `011_sop_documents.sql`. Include the SOP table in database backups. Demo uploads stay in that browser's local storage and demo conversions run on the demo server. To run the converter, keep production dependencies in the server working directory and allow Node.js to launch its local worker.
 
@@ -138,6 +138,8 @@ Select **Quick messages** beside the notification bell, then select the compose 
 - **Delete chat** clears your copy of the conversation, including individually archived messages. Other members keep their copies and you remain a member. New messages bring the chat back with only the new history. You can also reopen a direct chat by starting a message to that person.
 
 ### Calls and group meetings
+
+Starting, answering or joining a call opens a dedicated **Castle | Call** tab. Allow pop-ups for Castle if your browser blocks the tab. You can refresh or close the workspace and keep talking. Leave the call tab open. Closing or reloading the call tab disconnects you, and reopening its URL does not dial anyone. Signing out or losing Messages access also ends the call.
 
 To start a new group meeting, open **Quick messages** in the top right and select **Meet**. Choose **Voice** or **Video**, name the meeting and select at least two teammates. **Start meeting** creates a group chat and calls the selected members. A group can have up to 50 members including you. For another meeting with the same people, use the existing group chat.
 
@@ -204,15 +206,15 @@ The **All** dropdown remembers each tab’s selection until you close the sideba
 
 In **Property Operations**, choose **Mistake Board → Log Mistake**. Select the responsible member, describe what happened and check the date. Save the record even if the workspace has no projects or tasks. Castle records the member’s team automatically and keeps it when you edit the record unless you reassign it.
 
-Employees can manage their own records and managers can manage their team’s records. Administrators and members with full **Overview** access can manage records across teams. PostgreSQL installations need migration `012_standalone_mistakes.sql` to keep existing records and remove the project requirement.
+Everyone with **Overview** access can manage mistake records across teams. PostgreSQL installations need migration `012_standalone_mistakes.sql` to keep existing records and remove the project requirement.
 
 ## Tasks and Projects boards
 
 On **Tasks**, click **+ Add task** under a group, enter the task name, choose the assignee and due date, and click **Add**. Open the arrow beside the group button and choose **New Task** for the full editor. When there are no active projects, both forms start with **No project**. You can also select **No project** when projects exist. Use **Filter → Project → No project** to find standalone work.
 
-Administrators can see every task. Managers can assign standalone work and see standalone tasks they created, detached from a project or are assigned to. Employees can create tasks for themselves and see their own assignments. Standalone work goes to the assigning manager or administrator for review. An administrator receives reviews of self-created employee tasks.
+Everyone with **Tasks** access can see, assign, edit, review and delete tasks across the workspace, including standalone tasks created by other people.
 
-To link a standalone task later, choose a project in the **Project** column. This adds the assignee to that project. Managers and administrators can also choose **No project** to detach an accessible task. Detaching keeps existing project memberships. Deleting a project leaves standalone tasks intact.
+To link a standalone task later, choose a project in the **Project** column. This adds the assignee to that project. Choose **No project** to detach a task. Detaching keeps existing project memberships. Deleting a project leaves standalone tasks intact.
 
 Each board has a Main table, Kanban, Calendar, Timeline and Dashboard. Use **Column Center** or the **+** at the end of a header to add fields. Click the column name to change its settings. Use the header menu to sort, hide, freeze or relocate a column. Drag the boundary to resize it. Built-in columns stay connected to the personnel profiles and can be hidden. Adding a custom Status or People column creates a separate field.
 
@@ -222,10 +224,10 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - On **Tasks**, **Projects**, and **Board**, choose **Create Group** in the top toolbar for the first saved group or **Add New Group** for subsequent groups. Creating a group shows the table with saved groups. Use the adjacent arrow for the full task, project or item editor.
 - Use **Group by** to organize rows. Move items with the drag handle or check rows and choose **Move to** in the floating action bar. Use **Change** to edit fields across the selection. Use the arrow beside a row to expand its subitems.
 - Use **+** beside the view tabs to save a named view with filters, grouping and sorting. Named views, table layout and templates stay in the current browser for each user.
-- **Automate** lets managers and administrators define status changes that trigger a priority, deadline or assignee update. Reassignment requires a status change by a manager or administrator.
-- Use the menu beside the title to export tasks or projects to CSV. Managers and administrators can archive items. Archiving a project hides its tasks until restored.
-- Administrators and managers can select accessible active tasks and choose **Delete** on the selection toolbar or a task's row menu. Confirming permanently removes the selected tasks, their updates, unshared attachments and related notifications. Project discussions and files still referenced elsewhere remain available. Choose **Archive** for a reversible change.
-- On **Projects**, select one or more projects and choose **Delete** on the bottom toolbar, or open a project's **…** menu and choose **Delete**. Administrators can delete any active project. Managers can delete active projects they own or belong to. Review the project names and task count before confirming. If the set of linked tasks changes, close the dialog and review the updated selection.
+- Use **Automate** to define status changes that trigger a priority, deadline or assignee update.
+- Use the menu beside the title to export tasks or projects to CSV. Archiving a project hides its tasks until restored.
+- Select active tasks and choose **Delete** on the selection toolbar or a task's row menu. Confirming permanently removes the selected tasks, their updates, unshared attachments and related notifications. Project discussions and files still referenced elsewhere remain available. Choose **Archive** for a reversible change.
+- On **Projects**, select one or more projects and choose **Delete** on the bottom toolbar, or open a project's **…** menu and choose **Delete**. Deleting a project with linked tasks requires access to those tasks. Review the project names and task count before confirming. If the set of linked tasks changes, close the dialog and review the updated selection.
 - Project deletion permanently removes all its tasks, including archived tasks, discussions, associated notifications, history and unshared files. Workspace members and invitations remain, with the deleted project removed from invitations. Mistake records, files used elsewhere and listing onboarding records stay intact. To hide a project and restore it later, use **Archive**.
 - Formula cells support arithmetic, references such as {Hours} * {Rate}, SUM, AVERAGE, MIN, MAX and ROUND. Connect boards and Mirror can show linked data from the other board. Mirror reflects changes at the source.
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
@@ -238,7 +240,7 @@ Open **Board** to work with imported spreadsheets or choose **New Board** to sta
 
 **Workspace Boards** includes existing boards that were previously private, new boards, imports and copies. Only signed-in workspace members with **Board** access can open them. Members who gain access later see the same list. Everyone with access can create boards and edit, archive or delete items. There is no per-board sharing or private mode.
 
-Board owners, administrators and members with full **Board** access can manage columns and groups and use **Board Options** to rename, duplicate or delete a board. A copy is visible to the same workspace members.
+Everyone with **Board** access can manage columns and groups and use **Board Options** to rename, duplicate or delete any board. A copy is visible to the same workspace members.
 
 Castle applies saved changes automatically. In PostgreSQL mode it also checks for changes when you return to the tab or reconnect. The board toolbar no longer has a manual refresh button.
 

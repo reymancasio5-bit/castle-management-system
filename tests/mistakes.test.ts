@@ -34,35 +34,20 @@ test("legacy snapshots start empty and mistake records round-trip independently 
   assert.throws(() => applyCommand(removed, { type: "deleteMistake", mistakeId: record.id }, "e3"), /not be found/);
 });
 
-test("employees cannot take, reassign or remove another member's mistake", () => {
-  const initial = createSeed();
-  const other = { ...input, memberId: "e4" };
-  assert.throws(() => applyCommand(initial, { type: "createMistake", input: other }, "e3"), /cannot make/);
-  const logged = applyCommand(initial, { type: "createMistake", input }, "e2");
-  const mistakeId = logged.mistakes[0].id;
-  for (const actor of ["e3", "e4"]) {
-    assert.throws(() => applyCommand(logged, { type: "updateMistake", mistakeId, input: other }, actor), /cannot make/);
-  }
-  assert.throws(() => applyCommand(logged, { type: "deleteMistake", mistakeId }, "e4"), /cannot make/);
-});
-
-test("managers can only view and manage their team's records, regardless of shared projects", () => {
+test("employees and managers with Overview can manage mistakes across teams", () => {
   const other = { ...input, memberId: "e6" };
-  const logged = applyCommand(createSeed(), { type: "createMistake", input: other }, "e6");
-  logged.projects[1].memberIds.push("e2");
-  assert.deepEqual(scopedWorkspace(logged, "e2").mistakes, []);
-  const mistakeId = logged.mistakes[0].id;
-  assert.throws(() => applyCommand(logged, { type: "updateMistake", mistakeId, input }, "e2"), /cannot make/);
-  assert.throws(() => applyCommand(logged, { type: "deleteMistake", mistakeId }, "e2"), /cannot make/);
-  assert.throws(() => applyCommand(logged, { type: "createMistake", input: { ...input, memberId: "e6" } }, "e2"), /cannot make/);
-  const own = applyCommand(logged, { type: "createMistake", input }, "e2");
-  assert.throws(() => applyCommand(own, {
-    type: "updateMistake", mistakeId: own.mistakes[0].id, input: other,
-  }, "e2"), /cannot make/);
-  own.projects[0].archived = true;
-  assert.equal(scopedWorkspace(own, "e2").mistakes.length, 1);
-  const next = applyCommand(own, { type: "deleteMistake", mistakeId: own.mistakes[0].id }, "e2");
-  assert.deepEqual(next.mistakes, logged.mistakes);
+  for (const actor of ["e2", "e3"]) {
+    const logged = applyCommand(createSeed(), { type: "createMistake", input: other }, actor);
+    assert.deepEqual(scopedWorkspace(logged, actor).mistakes, logged.mistakes);
+    const mistakeId = logged.mistakes[0].id;
+    const changed = applyCommand(logged, { type: "updateMistake", mistakeId, input }, actor);
+    assert.equal(changed.mistakes[0].memberId, input.memberId);
+    assert.deepEqual(applyCommand(logged, { type: "deleteMistake", mistakeId }, actor).mistakes, []);
+    logged.employees.find(person => person.id === actor)!.pageAccess = { dashboard: false };
+    assert.deepEqual(scopedWorkspace(logged, actor).mistakes, []);
+    assert.throws(() => applyCommand(logged, { type: "updateMistake", mistakeId, input }, actor), { status: 403 });
+    assert.throws(() => applyCommand(logged, { type: "deleteMistake", mistakeId }, actor), { status: 403 });
+  }
 });
 
 test("legacy mistakes keep their team through transfers and edits until reassigned", () => {
@@ -81,7 +66,7 @@ test("legacy mistakes keep their team through transfers and edits until reassign
     type: "updateMistake", mistakeId: "prior", input: { ...input, memberId: "e6" },
   });
   assert.equal(reassigned.mistakes[0].team, "Listing Onboarding Team");
-  assert.deepEqual(scopedWorkspace(reassigned, "e2").mistakes, []);
+  assert.deepEqual(scopedWorkspace(reassigned, "e2").mistakes, reassigned.mistakes);
 });
 
 test("mistake access follows the dashboard even without Projects or Tasks", () => {

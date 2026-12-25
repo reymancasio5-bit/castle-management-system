@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { errorEnvelope, workspaceEnvelope, type BoardAction, type Command, type TaskInput, type Workspace } from "../src/lib/domain";
 import { packList, readAttachments } from "../src/lib/workspace-lists";
 import { unlinkedFiles } from "../src/lib/file-links";
+import type { PageId } from "../src/lib/page-access";
 import { verifyOnboarding } from "./postgres-onboarding";
 import { verifySop } from "./sop-postgres";
 import { verifyMessenger } from "./messenger.integration";
@@ -185,13 +186,27 @@ async function verify() {
   await rejected(await post("ai", { type: "listing", id: "private", version: 1 }, member), 403, "FORBIDDEN");
   await rejected(await post("auth", join));
   const visible = await workspace(member);
+  async function whileBlocked(employeeId: string, page: PageId, check: () => Promise<void>) {
+    const person = (await workspace(admin)).employees.find(item => item.id === employeeId)!;
+    const access = { type: "setPageAccess", employeeId, revision: person.accessRevision ?? 0 } as const;
+    const pages = person.pageAccess ?? {};
+    await workspace(admin, { ...access, pageAccess: { ...pages, [page]: false } });
+    try {
+      await check();
+    } finally {
+      await workspace(admin, { ...access, revision: access.revision + 1, pageAccess: pages });
+    }
+  }
   await checkNotificationStatus(member, visible);
-  assert.deepEqual(visible.projects.map(item => item.id), [projectId]);
-  assert(!visible.tasks.some(item => item.id === firstId));
-  assert(!visible.activity.some(item => item.taskId === firstId));
+  assert.deepEqual(visible.projects, (await workspace(admin)).projects);
+  assert.deepEqual(visible.projects.filter(item => item.memberIds.includes(visible.viewerId)).map(item => item.id), [projectId]);
+  assert(visible.tasks.some(item => item.id === firstId));
+  assert(visible.activity.some(item => item.taskId === firstId));
   assert.equal(visible.invitations.length, 0);
   assert.equal(visible.employees.find(user => user.id === visible.viewerId)?.role, "Employee");
-  await rejected(await post("commands", { type: "createProject", input: project }, member), 403);
+  const added = await workspace(member, { type: "createProject", input: { ...project, name: "Employee project" } });
+  const addedId = added.projects.find(item => item.name === "Employee project")!.id;
+  await workspace(member, { type: "deleteProjects", ids: [addedId], taskIds: [] });
   await rejected(await post("commands", { type: "readAll", demoActorId: ownerId }, member), 400);
   const other = { email: "manager@castle.example", name: "Test Manager", role: "Manager" } as const;
   const pending = await workspace(admin, { type: "inviteUser", input: other });
@@ -203,7 +218,7 @@ async function verify() {
   await rejected(await post("auth", { ...join, email: other.email, token: revokedToken }));
   console.log("Single-use invitations, revocation, membership and role checks passed.");
 
-  await verifySop(url.origin, admin, member);
+  await verifySop(url.origin, admin, member, check => whileBlocked(visible.viewerId, "sop", check));
   await verifyOnboarding({ origin: url.origin, admin, member, ownerId, visible, workspace, rejected });
 
   const task: TaskInput = {
@@ -239,8 +254,8 @@ async function verify() {
   await Promise.all(comments.map((body, i) => workspace(i % 2 ? admin : member, { type: "commentTask", taskId, body })));
   await workspace(member, { type: "submitTask", taskId, note: "Ready for review" });
   const review = { type: "reviewTask", taskId, decision: "approve", feedback: "" } as const;
-  await rejected(await post("commands", review, member), 403);
-  await workspace(admin, review);
+  await workspace(member, review);
+  await rejected(await post("commands", review, admin), 409, "INVALID_STATUS");
   console.log("Assignments, rejected batch rollback, concurrent comments and task review passed.");
 
   const organization = { organization: "Castle Integration", teamName: "Operations" };
@@ -259,8 +274,7 @@ async function verify() {
   const rule = { id: "escalate", when: "Blocked", field: "priority", value: "High" } as const;
   await workspace(admin, { type: "setBoardColumns", board: "tasks", columns: [...before.boards.tasks.columns, column] });
   await workspace(admin, { type: "setBoardGroups", board: "tasks", groups: [group] });
-  await workspace(admin, { type: "setBoardRules", board: "tasks", rules: [rule] });
-  await rejected(await post("commands", { type: "setBoardRules", board: "tasks", rules: [] }, member), 403);
+  await workspace(member, { type: "setBoardRules", board: "tasks", rules: [rule] });
   const followUp = { ...task, title: "Follow up on results" };
   await workspace(admin, { type: "createTask", input: followUp, groupId: group.id, cells: { [column.id]: "Pending" } });
   const boardView = await workspace(member);
@@ -333,8 +347,9 @@ async function verify() {
   assert(privateId);
   const privateFile = await upload(admin, privateId, new File(["Internal review"], "Owner notes.txt"));
   const scoped = await workspace(member);
-  assert(!scoped.tasks.some(item => item.id === privateId) && !scoped.boards.tasks.cells[privateId]);
-  assert.equal((await download(member, privateFile.key)).status, 404);
+  assert(scoped.tasks.some(item => item.id === privateId));
+  assert.deepEqual(readAttachments(scoped.boards.tasks.cells[privateId][files.id]), [privateFile]);
+  assert.equal((await download(member, privateFile.key)).status, 200);
   const editFiles = { type: "setBoardCell", board: "tasks", rowId, columnId: files.id } as const;
   for (const forged of [privateFile, { name: "Unknown.txt", key: randomUUID() }]) {
     await rejected(await post("commands", { ...editFiles, value: JSON.stringify([evidence, forged]) }, member));
@@ -350,7 +365,13 @@ async function verify() {
   const recorded = (await workspace(admin)).mistakes.find(item => item.detail === issue.detail);
   assert(recorded);
   const mistakeId = recorded.id;
-  await rejected(await post("commands", { type: "updateMistake", mistakeId, input: { ...issue, memberId: ownerId } }, member), 403);
+  const reassignment = { type: "updateMistake", mistakeId, input: { ...issue, memberId: ownerId } } as const;
+  await whileBlocked(visible.viewerId, "dashboard", async () => {
+    assert.deepEqual((await workspace(member)).mistakes, []);
+    await rejected(await post("commands", reassignment, member), 403);
+  });
+  const changed = await workspace(member, reassignment);
+  assert.equal(changed.mistakes.find(item => item.id === mistakeId)?.memberId, ownerId);
   await workspace(admin, { type: "updateMistake", mistakeId, input: { ...issue, detail: "Input received", status: "Resolved" } });
   const resolved = (await workspace(member)).mistakes.find(item => item.id === mistakeId);
   assert.equal(resolved?.status, "Resolved");
@@ -358,7 +379,7 @@ async function verify() {
   assert.equal(resolved.createdAt, recorded.createdAt);
   await workspace(member, { type: "deleteMistake", mistakeId });
   assert(!(await workspace(admin)).mistakes.some(item => item.id === mistakeId));
-  console.log("Mistake creation, restricted reassignment, resolution and deletion passed.");
+  console.log("Mistake creation, Overview permissions, reassignment, resolution and deletion passed.");
 
   await workspace(admin, { type: "createThread", projectId, title: "Results", body: "Which inputs are ready?" });
   const thread = (await workspace(member)).threads.find(item => item.title === "Results");
@@ -429,10 +450,19 @@ async function verify() {
   const hiddenFile = hidden?.attachments?.[0];
   assert(hidden && hiddenFile?.downloadable);
   assert.equal((await download(admin, hiddenFile.id)).status, 200);
-  assert.equal((await download(member, hiddenFile.id)).status, 404);
-  await rejected(await post("commands", privatePost, member));
-  await rejected(await post("commands", { type: "toggleUpdateLike", ...restricted, updateId: hidden.id }, member));
-  await rejected(await post("commands", { type: "seeUpdates", ...restricted, updateIds: [hidden.id] }, member));
+  await whileBlocked(visible.viewerId, "work", async () => {
+    const blocked = await workspace(member);
+    assert.deepEqual(blocked.tasks, []);
+    assert(!blocked.boards.tasks.cells[privateId]);
+    assert(blocked.threads.some(item => item.id === thread.id));
+    for (const key of [privateFile.key, hiddenFile.id]) assert.equal((await download(member, key)).status, 404);
+    await rejected(await post("commands", privatePost, member), 403);
+    await rejected(await post("commands", { type: "toggleUpdateLike", ...restricted, updateId: hidden.id }, member), 403);
+    await rejected(await post("commands", { type: "seeUpdates", ...restricted, updateIds: [hidden.id] }, member), 403);
+    await rejected(await post("commands", { type: "deleteTasks", ids: [taskId] }, member), 403);
+    await rejected(await post("commands", { type: "setBoardRules", board: "tasks", rules: [] }, member), 403);
+  });
+  assert.equal((await download(member, hiddenFile.id)).status, 200);
   await rejected(await post("commands", { ...privatePost, ...taskFeed, parentId: hidden.id }, admin), 404);
   await rejected(await post("commands", { ...privatePost, ...taskFeed, demoFiles: [hiddenFile] }, member), 400);
   console.log("Project and task updates, replies, likes, read receipts and scoped attachment downloads passed.");
@@ -454,8 +484,7 @@ async function verify() {
   const copyId = copied.tasks.find(item => item.title === privateTask.title + " (copy)")?.id;
   assert(copyId);
   const remove = (...ids: string[]) => ({ type: "deleteTasks" as const, ids });
-  await rejected(await post("commands", remove(taskId), member), 403);
-  await rejected(await post("commands", remove(privateId, outside.id), managerSession), 403);
+  await rejected(await post("commands", remove(privateId, "missing"), managerSession), 404);
   await rejected(await post("commands", remove(privateId, "missing"), admin), 404);
   assert.deepEqual(await workspace(admin), copied, "A failed task deletion changed the database");
   await workspace(managerSession, remove(privateId));
@@ -465,48 +494,48 @@ async function verify() {
   assert(!remaining.activity.some(item => item.taskId === privateId));
   assert.equal((await download(admin, hiddenFile.id)).status, 404);
   assert.equal((await download(admin, privateFile.key)).status, 200, "A shared file was removed early");
-  await workspace(admin, remove(copyId, outside.id));
+  await workspace(member, remove(copyId, outside.id));
   assert.equal((await download(admin, privateFile.key)).status, 404);
 
-  // Sharing a project does not grant access to unrelated standalone tasks.
+  // Standalone tasks follow Tasks access even when ownership and assignment differ.
   const managerId = (await workspace(managerSession)).viewerId;
   await verifyMessenger(url.origin, admin, member, managerSession);
   const selfInput = { ...standalone, title: "Employee's own work", assigneeId: visible.viewerId };
-  await rejected(await post("commands", { type: "createTask", input: standalone }, member), 403);
   await rejected(await post("commands", { type: "createTask", input: { ...selfInput, standaloneOwnerId: managerId } }, member), 400);
   const self = (await workspace(member, { type: "createTask", input: selfInput }))
     .tasks.find(item => item.title === selfInput.title)!;
   assert.equal(self.projectId, null);
   await workspace(member, { type: "updateTask", taskId: self.id, input: { status: "In Progress" } });
-  await rejected(await post("commands", { type: "updateTask", taskId: self.id, input: { assigneeId: managerId } }, member), 403);
   const personalFile = await upload(member, self.id, new File([bytes], "Personal.bin"));
   const managerView = await workspace(managerSession);
-  assert(!managerView.tasks.some(item => item.id === self.id || item.id === firstId));
-  assert(!managerView.activity.some(item => item.taskId === self.id));
-  assert(!managerView.boards.tasks.cells[self.id]);
-  await rejected(await post("commands", { type: "updateTask", taskId: self.id, input: { title: "Unrelated" } }, managerSession), 403);
-  await rejected(await post("commands", remove(self.id), managerSession), 403);
-  assert.equal((await download(managerSession, personalFile.key)).status, 404);
+  assert(managerView.tasks.some(item => item.id === self.id && item.standaloneOwnerId === visible.viewerId));
+  assert(managerView.activity.some(item => item.taskId === self.id));
+  assert(managerView.boards.tasks.cells[self.id]);
+  assert.equal((await download(managerSession, personalFile.key)).status, 200);
   assert.equal((await download(admin, personalFile.key)).status, 200);
+  await workspace(member, { type: "updateTask", taskId: self.id, input: { assigneeId: managerId } });
 
   await workspace(admin, { type: "updateTask", taskId: firstId, input: { assigneeId: managerId } });
   assert((await workspace(managerSession)).tasks.some(item => item.id === firstId && item.standaloneOwnerId === ownerId));
   const delegated = (await workspace(managerSession, { type: "createTask", input: { ...selfInput, title: "Delegated work" } }))
     .tasks.find(item => item.title === "Delegated work")!;
   assert.equal(delegated.standaloneOwnerId, managerId);
-  // The same null project ID does not imply the same permissions.
-  await rejected(await post("commands", remove(delegated.id, self.id), managerSession), 403);
+  await whileBlocked(managerId, "work", async () => {
+    assert.deepEqual((await workspace(managerSession)).tasks, []);
+    await rejected(await post("commands", remove(delegated.id, self.id), managerSession), 403);
+    assert.equal((await download(managerSession, personalFile.key)).status, 404);
+  });
   const posted = await uploadUpdate(member, { type: "postUpdate", board: "tasks", rowId: delegated.id, body: "Ready for review." });
   const attachment = posted.tasks.find(item => item.id === delegated.id)?.comments[0]?.attachments?.[0];
   assert(attachment?.downloadable);
   assert.equal((await download(managerSession, attachment.id)).status, 200);
   await workspace(managerSession, { type: "updateTask", taskId: delegated.id, input: { assigneeId: ownerId } });
   const reassigned = await workspace(member);
-  assert(!reassigned.tasks.some(item => item.id === delegated.id));
-  assert(!reassigned.notifications.some(item => item.taskId === delegated.id));
+  assert(reassigned.tasks.some(item => item.id === delegated.id && item.assigneeId === ownerId));
+  assert(reassigned.notifications.every(item => item.recipientId === visible.viewerId));
   await checkNotificationStatus(member, reassigned);
-  assert.equal((await download(member, attachment.id)).status, 404);
-  await rejected(await post("commands", { type: "commentTask", taskId: delegated.id, body: "Unauthorized" }, member), 403);
+  assert.equal((await download(member, attachment.id)).status, 200);
+  await workspace(member, { type: "commentTask", taskId: delegated.id, body: "Following up" });
   assert((await workspace(managerSession)).tasks.some(item => item.id === delegated.id));
   console.log("Standalone creation before any project, assignment, edits and file access passed.");
 
@@ -552,21 +581,34 @@ async function verify() {
     const pending = await invite("pending");
     const pendingToken = await invitationLink(admin, pending.id);
     const revoked = await invite("revoked");
+    const ids = [target, empty];
+    const children = [active, archived];
+    await whileBlocked(visible.viewerId, "projects", async () => {
+      const blocked = await workspace(member);
+      assert(blocked.tasks.some(item => item.id === active));
+      assert.deepEqual(blocked.threads, []);
+      assert.equal((await download(member, updateFile.id)).status, 404);
+      assert.equal((await download(member, taskFile.key)).status, 200);
+      await rejected(await post("commands", erase(ids, children), member), 403);
+    });
+    await whileBlocked(managerId, "work", async () => {
+      assert.equal((await download(managerSession, updateFile.id)).status, 200);
+      assert.equal((await download(managerSession, taskFile.key)).status, 404);
+      await rejected(await post("commands", erase(ids, children), managerSession), 403);
+    });
     const snapshot = await workspace(admin, { type: "revokeInvitation", invitationId: revoked.id });
     assert(snapshot.tasks.some(item => item.id === archived && item.archived));
     assert.deepEqual(snapshot.mistakes, logged.mistakes);
     assert(snapshot.notifications.some(item => item.projectId === target));
     assert(snapshot.activity.some(item => item.projectId === target));
     assert.equal(snapshot.boards.projects.cells[keep][linked.id], packList([active, rowId]));
-    assert.equal((await workspace(acceptedSession)).projects[0].id, target);
+    const invitedMember = await workspace(acceptedSession);
+    assert.deepEqual(invitedMember.projects, snapshot.projects);
+    assert(invitedMember.projects.find(item => item.id === target)?.memberIds.includes(invitedMember.viewerId));
     for (const key of [taskFile.key, updateFile.id, sharedFile.key]) {
       assert.equal((await download(admin, key)).status, 200);
     }
 
-    const ids = [target, empty];
-    const children = [active, archived];
-    await rejected(await post("commands", erase(ids, children), member), 403);
-    await rejected(await post("commands", erase([target, outsideProject.id], children), managerSession), 403);
     await rejected(await post("commands", erase([target, "missing"], children), admin), 404);
     for (const stale of [[active], [active, rowId], [...children, rowId], [...children, firstId]]) {
       await rejected(await post("commands", erase(ids, stale), managerSession), 409, "STALE_PROJECT");
@@ -596,7 +638,9 @@ async function verify() {
     assert.deepEqual(new Uint8Array(await (await download(admin, sharedFile.key)).arrayBuffer()), bytes);
     const joined = await redeem(pending.email, pendingToken);
     for (const cookie of [acceptedSession, joined]) {
-      assert.deepEqual((await workspace(cookie)).projects, []);
+      const account = await workspace(cookie);
+      assert.deepEqual(account.projects, result.projects);
+      assert(!account.projects.some(item => item.memberIds.includes(account.viewerId)));
       assert.equal((await post("auth", { type: "logout" }, cookie)).status, 200);
     }
     await workspace(admin, erase([keep], []));
@@ -650,11 +694,11 @@ async function verify() {
     await workspace(managerSession, { ...edit, boardId });
     await workspace(managerSession, { type: "addBoardItem", boardId, groupId, name: "第三项" });
     const rename = { type: "renameBoard", boardId, name: "共享房源" } as const;
-    await rejected(await post("commands", rename, managerSession), 403);
-    await workspace(member, rename);
+    await workspace(managerSession, rename);
     const reloaded = (await workspace(member)).boards.standalone!;
     assert.deepEqual(reloaded[0], board);
     assert.equal(reloaded[1].name, rename.name);
+    assert.equal(reloaded[1].ownerId, initial.viewerId);
     assert.deepEqual(reloaded[1].rows.map(item => item.cells.city), ["广州", "上海", undefined]);
     assert.equal(reloaded[1].rows[2].groupId, groupId);
     assert.deepEqual((await workspace(managerSession)).boards.standalone, reloaded);
@@ -664,9 +708,8 @@ async function verify() {
     const readShared = async (cookie = member) => (await workspace(cookie)).boards.standalone!.find(item => item.id === boardId)!;
     const column = {id:"status",name:"状态",type:"label",width:145,options:["进行中","已完成"],colors:["#0785bc","#067536"]};
     const add = change({kind:"addColumn",column}, reloaded[1].revision);
-    await rejected(await post("commands", add, managerSession),403);
     await rejected(await post("commands", {...add,boardId:randomUUID()},managerSession),404);
-    await workspace(member,add);
+    await workspace(managerSession,add);
     await rejected(await post("commands",change({kind:"deleteItems",rowIds:[row.id]},reloaded[1].revision),member),409,"STALE_BOARD");
     await workspace(managerSession, change({kind:"setCells",rowIds:[row.id,second.id],columnId:"status",value:"进行中"}));
     await workspace(member, change({kind:"updateColumn",column:{...column,options:["待审核","已完成"]},labelMap:{"进行中":"待审核"}}));
@@ -711,6 +754,8 @@ async function verify() {
     const access = { type: "setPageAccess", employeeId: managerId, revision: managerProfile.accessRevision ?? 0 } as const;
     await workspace(admin, { ...access, pageAccess: { ...pages, board: false, assistant: false } });
     await rejected(await post("ai", question, managerSession), 403, "FORBIDDEN");
+    await rejected(await post("commands", rename, managerSession), 403);
+    await rejected(await post("commands", add, managerSession), 403);
     const denied = await workspace(managerSession);
     assert.equal(denied.boards.standalone, undefined);
     assert(!denied.notifications.some(item => item.id === notice.id));

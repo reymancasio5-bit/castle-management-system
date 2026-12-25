@@ -27,9 +27,9 @@ export function hasPage(person: Subject, page: PageId): boolean {
     ((page !== "team" && page !== "reports") || person.role !== "Employee");
 }
 
-export function fullPage(person: Subject, page: PageId): boolean {
-  return isActiveMember(person) && (person.role === "Administrator" || person.pageAccess?.[page] === true);
-}
+// Every allowed page has the same permissions, whether inherited or explicitly
+// enabled. Keep fullPage for callers checking actions such as managing SOPs.
+export const fullPage = hasPage;
 
 // Only for existing role-based tools *within* an allowed page. Never persist
 // this role or use it for account, invitation or workspace administration.

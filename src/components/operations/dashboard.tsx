@@ -207,12 +207,11 @@ function Performance({ people, active, completed }: { people: Employee[]; active
 
 function RecentActivity({ people, tasks, projects }: { people: Map<string, Employee>; tasks: Task[]; projects: Project[] }) {
   const { employee, workspace, openTask } = useCastle();
-  const role = pageRole(employee, "dashboard");
   const { canRead } = workScope(employee, workspace.projects, workspace.tasks);
   const taskIds = new Set(tasks.map(task => task.id));
   const projectIds = new Set(projects.map(project => project.id));
   const activity = workspace.activity.filter(item => {
-    if (!item.taskId && !item.projectId) return role === "Administrator" || item.actorId === employee.id;
+    if (!item.taskId && !item.projectId) return employee.role === "Administrator" || item.actorId === employee.id;
     return canRead(item) && (!item.taskId || taskIds.has(item.taskId)) && (!item.projectId || projectIds.has(item.projectId));
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
   return <section className={styles.panel}>

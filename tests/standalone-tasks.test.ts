@@ -3,7 +3,7 @@ import test from "node:test";
 import { CastleError, commandSchema, workspaceSchema, type TaskInput } from "../src/lib/domain";
 import { createSeed } from "../src/lib/seed";
 import { applyWorkspaceCommand as apply, scopedWorkspace as view } from "../src/lib/workspace";
-import { visibleTasks } from "../src/components/work/work-logic";
+import { memberTasks } from "../src/components/work/work-logic";
 import { updateFeed } from "../src/components/work/update-data";
 
 const input: TaskInput = {
@@ -23,6 +23,8 @@ const forbidden = (error: unknown) => error instanceof CastleError && error.stat
 
 test("tasks can start in a manual group without a project and only authorized people see them", () => {
   const start = empty();
+  start.employees.find(person => person.id === "m2")!.pageAccess = { work: false };
+  start.employees.find(person => person.id === "e4")!.pageAccess = { work: false };
   start.boards.tasks.groups = [{ id: "g1", name: "Random Task", color: "#9966ff" }];
   const state = apply(start, "e2", { type: "createTask", input, groupId: "g1", subtasks: ["Verify"] });
   const task = state.tasks[0];
@@ -35,12 +37,12 @@ test("tasks can start in a manual group without a project and only authorized pe
   assert.equal(state.activity[0].projectId, undefined);
   assert(workspaceSchema.safeParse(JSON.parse(JSON.stringify(state))).success);
   for (const actor of state.employees) {
-    const allowed = ["e1", "e2", "e3"].includes(actor.id);
+    const allowed = !["e4", "m2"].includes(actor.id);
     const scope = view(state, actor.id);
     assert.equal(scope.tasks.length, Number(allowed));
     assert.equal(scope.activity.length, Number(allowed));
     assert.equal(!!scope.boards.tasks.membership[task.id], allowed);
-    assert.equal(visibleTasks(state.tasks, [], actor.role, actor.id).length, Number(allowed));
+    assert.equal(memberTasks(state.tasks, [], actor).length, Number(allowed));
     assert.equal(!!updateFeed(state, actor, "tasks", task.id), allowed);
   }
   assert.equal(commandSchema.safeParse({ type: "createTask", input: { ...input, standaloneOwnerId: "m2" } }).success, false);
@@ -51,9 +53,10 @@ test("tasks can start in a manual group without a project and only authorized pe
   assert.throws(() => apply(state, "e4", { type: "updateTask", taskId: task.id, input: { assigneeId: "e4" } }), forbidden);
 });
 
-test("comments, checklist and reviews remain task-scoped with an administrator fallback", () => {
+test("comments, checklist and reviews follow Tasks access with a fallback for a blocked owner", () => {
   for (const owner of ["e2", "e3"]) {
     let state = apply(empty(), owner, { type: "createTask", input, subtasks: ["Confirm dates"] });
+    state.employees.find(person => person.id === "m2")!.pageAccess = { work: false };
     const taskId = state.tasks[0].id;
     state = apply(state, "e3", { type: "toggleSubtask", taskId, subtaskId: state.tasks[0].subtasks[0].id });
     assert(state.tasks[0].subtasks[0].done);
@@ -63,13 +66,18 @@ test("comments, checklist and reviews remain task-scoped with an administrator f
     state = apply(state, "e1", { type: "toggleUpdateLike", board: "tasks", rowId: taskId, updateId });
     assert.deepEqual(state.tasks[0].comments[0].likedBy, ["e1"]);
     state = apply(state, "e3", { type: "submitTask", taskId, note: "Reviewed" });
-    const reviewer = owner === "e2" ? "e2" : "e1";
-    assert.equal(state.notifications[0].recipientId, reviewer);
+    assert.equal(state.notifications[0].recipientId, owner);
     const approve = { type: "reviewTask", taskId, decision: "approve", feedback: "" } as const;
     assert.throws(() => apply(state, "m2", approve), forbidden);
-    state = apply(state, reviewer, approve);
+    state = apply(state, "e4", approve);
     assert.equal(view(state, "e3").tasks[0].status, "Done");
   }
+  const blocked = apply(empty(), "e2", { type: "createTask", input });
+  for (const manager of blocked.employees.filter(person => person.role === "Manager")) {
+    manager.pageAccess = { work: false };
+  }
+  const submitted = apply(blocked, "e3", { type: "submitTask", taskId: blocked.tasks[0].id, note: "Ready" });
+  assert.equal(submitted.notifications[0].recipientId, "e1");
 });
 
 test("status rules, duplication, archiving, restoration and deletion work independently of projects", () => {
@@ -82,33 +90,36 @@ test("status rules, duplication, archiving, restoration and deletion work indepe
   const taskId = state.tasks[0].id;
   state = apply(state, "e2", { type: "updateTask", taskId, input: { status: "In Progress" } });
   assert.equal(state.tasks[0].assigneeId, "e4");
-  assert.equal(view(state, "e3").tasks.length, 0);
+  assert.equal(view(state, "e3").tasks[0].assigneeId, "e4");
   assert.equal(view(state, "e4").notifications[0].taskId, taskId);
   state = apply(state, "e2", { type: "archiveRows", board: "tasks", ids: [taskId], archived: true });
-  assert.equal(view(state, "e4").tasks.length, 0);
+  assert.equal(view(state, "e4").tasks[0].archived, true);
+  assert.deepEqual(memberTasks(state.tasks, [], state.employees[3]), []);
   assert.equal(view(state, "e2").tasks[0].archived, true);
   state = apply(state, "e2", { type: "archiveRows", board: "tasks", ids: [taskId], archived: false });
   state = apply(state, "e1", { type: "duplicateRows", board: "tasks", ids: [taskId] });
   const copy = state.tasks[0];
   assert.equal(copy.standaloneOwnerId, "e1");
   assert.equal(copy.projectId, null);
-  assert.throws(() => apply(state, "e2", { type: "deleteTasks", ids: [taskId, copy.id] }), forbidden);
+  assert.deepEqual(apply(state, "e2", { type: "deleteTasks", ids: [taskId, copy.id] }).tasks, []);
   state = apply(state, "e2", { type: "deleteTasks", ids: [taskId] });
   assert.deepEqual(state.tasks.map(t => t.id), [copy.id]);
   assert(workspaceSchema.safeParse(state).success);
 });
 
-test("moving between a project and standalone checks both sides of the move", () => {
+test("members with Tasks can move work between standalone and other projects", () => {
   let state = apply(createSeed(), "e2", { type: "createTask", input });
   const taskId = state.tasks[0].id;
   const move = (projectId: string | null) => ({ type: "updateTask" as const, taskId, input: { projectId } });
-  assert.throws(() => apply(state, "e3", move("p1")), forbidden);
-  assert.throws(() => apply(state, "e2", move("p2")), forbidden);
-  state = apply(state, "e2", move("p1"));
+  state.employees[3].pageAccess = { work: false };
+  assert.throws(() => apply(state, "e4", move("p1")), forbidden);
+  state = apply(state, "e2", move("p2"));
+  assert.equal(state.tasks[0].projectId, "p2");
+  state = apply(state, "e3", move("p1"));
   assert.equal(state.tasks[0].standaloneOwnerId, undefined);
-  assert.throws(() => apply(state, "e3", move(null)), forbidden);
-  state = apply(state, "e2", move(null));
-  assert.equal(state.tasks[0].standaloneOwnerId, "e2");
+  assert.throws(() => apply(state, "e4", move(null)), forbidden);
+  state = apply(state, "e3", move(null));
+  assert.equal(state.tasks[0].standaloneOwnerId, "e3");
   state = apply(state, "e2", { type: "deleteProjects", ids: ["p1"], taskIds: ["t1","t2","t3"] });
   assert.equal(state.tasks[0].id, taskId);
   assert.equal(view(state, "e3").tasks[0].id, taskId);

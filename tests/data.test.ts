@@ -47,7 +47,7 @@ test("creation, submission, change requests and approval share a consistent work
   const submitted = await api.execute({ type: "submitTask", taskId, note: "Supplier terms attached.", attachment: "terms.pdf" });
   assert.equal(submitted.tasks[0].status, "In Review");
   assert.equal(submitted.tasks[0].attachments[0].name, "terms.pdf");
-  await assert.rejects(api.execute({ type: "reviewTask", taskId, decision: "approve", feedback: "Done" }), /current demo role/);
+  await assert.rejects(api.execute({ type: "submitTask", taskId, note: "Again" }), { code: "INVALID_STATUS" });
   api.setActor("e2");
   await assert.rejects(api.execute({ type: "reviewTask", taskId, decision: "changes", feedback: "" }), /Describe/);
   const returned = await api.execute({ type: "reviewTask", taskId, decision: "changes", feedback: "Include the expiry date." });
@@ -55,8 +55,9 @@ test("creation, submission, change requests and approval share a consistent work
   assert.equal(returned.tasks[0].comments.at(-1)?.body, "Include the expiry date.");
   api.setActor("e3");
   await api.execute({ type: "submitTask", taskId, note: "The expiry date is included." });
-  api.setActor("e2");
+  api.setActor("e4");
   const approved = await api.execute({ type: "reviewTask", taskId, decision: "approve", feedback: "Verified." });
+  assert.equal(approved.tasks[0].comments.at(-1)?.authorId, "e4");
   assert.equal(approved.tasks[0].status, "Done");
   assert.ok(approved.tasks[0].completedAt);
   assert.equal(approved.tasks[0].submissions.length, 2);
@@ -71,15 +72,18 @@ test("invalid references, dates and unsolicited identity fields fail validation"
   assert.equal(commandSchema.safeParse({ type: "readAll", role: "Administrator" }).success, false);
 });
 
-test("employees submit work for approval and can update only their assigned tasks", async () => {
+test("employees with Tasks access can change status and manage other assignments", async () => {
   const api = new MockCastleApi(createSeed(clock));
   api.setActor("e3");
   const created = await api.execute({ type: "createTask", input });
   const taskId = created.tasks[0].id;
-  await assert.rejects(api.execute({ type: "updateTask", taskId, input: { status: "Done" } }), /current demo role/);
-  await assert.rejects(api.execute({ type: "createTask", input: { ...input, status: "In Review" } }), /current demo role/);
+  const done = await api.execute({ type: "updateTask", taskId, input: { status: "Done" } });
+  assert.equal(done.tasks[0].status, "Done");
+  const pending = await api.execute({ type: "createTask", input: { ...input, status: "In Review" } });
+  assert.equal(pending.tasks[0].status, "In Review");
   const otherTask = created.tasks.find(t => t.projectId === "p1" && t.assigneeId !== "e3")!;
-  await assert.rejects(api.execute({ type: "updateTask", taskId: otherTask.id, input: { title: "Unauthorized edit" } }), /current demo role/);
+  const edited = await api.execute({ type: "updateTask", taskId: otherTask.id, input: { title: "Updated by Joey" } });
+  assert.equal(edited.tasks.find(task => task.id === otherTask.id)?.title, "Updated by Joey");
 });
 
 test("demo persistence preserves edits and isolates preferences and read state by viewer", async () => {

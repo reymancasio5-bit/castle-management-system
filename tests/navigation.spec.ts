@@ -222,7 +222,7 @@ test("mobile navigation opens Projects and the profile menu opens Settings",asyn
 test("a restricted employee opens their overview for management URLs",async({page})=>{
   await page.goto("/#castle/team");
   await selectDemoRole(page,"Employee");
-  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
   await expect(page.getByRole("button",{name:"User Access",exact:true})).toHaveCount(0);
   const menu=await openProfileMenu(page);
   await expect(menu.locator(".profile-heading")).toContainText("Joey");
@@ -230,5 +230,6 @@ test("a restricted employee opens their overview for management URLs",async({pag
   await expect(menu.getByRole("button",{name:"Settings",exact:true})).toBeVisible();
   await page.keyboard.press("Escape");
   await page.goto("/#castle/reports");
-  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+  await expect(page).toHaveURL(/#castle\/dashboard$/);
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
 });

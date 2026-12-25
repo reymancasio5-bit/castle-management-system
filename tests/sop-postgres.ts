@@ -3,7 +3,8 @@ import { assertSopPdf, type SopDocument } from "../src/lib/sop";
 import { exampleDocx } from "./sop-fixture";
 
 // Called only by postgres.integration.ts on its fresh disposable test schema.
-export async function verifySop(origin: string, admin: string, reader: string) {
+export async function verifySop(origin: string, admin: string, reader: string,
+  whileBlocked: (check: () => Promise<void>) => Promise<void>) {
   const url = origin + "/api/sop";
   const read = (cookie: string, query = "") => fetch(url + query, { headers: { cookie } });
   const changes = (cookie: string) => ({ cookie, origin, "X-Castle-Request": "workspace" });
@@ -23,7 +24,6 @@ export async function verifySop(origin: string, admin: string, reader: string) {
   assert.equal((await upload(admin, new File(["not PDF"], "manual.pdf"))).status, 422);
   const word = new File([Uint8Array.from(exampleDocx())], "工作流程.docx");
   assert.equal((await upload(admin, word, "/convert")).status, 404);
-  assert.equal((await upload(reader, word)).status, 403);
   const created = await upload(admin, word);
   assert.equal(created.status, 201, "Word conversion and publication failed");
   const { document }: { document: SopDocument } = await created.json();
@@ -32,11 +32,16 @@ export async function verifySop(origin: string, admin: string, reader: string) {
   assert.equal(document.source, "docx");
   assert.equal(document.title, "Guest Check-In");
   assert(!("contents" in document));
-  assert.deepEqual(await (await read(reader)).json(), { documents: [document], canManage: false });
+  assert.deepEqual(await (await read(reader)).json(), { documents: [document], canManage: true });
 
   const query = "?id=" + document.id;
   assert.equal((await read("", query)).status, 401);
-  assert.equal((await remove(reader, query)).status, 403);
+  await whileBlocked(async () => {
+    assert.equal((await read(reader)).status, 403);
+    assert.equal((await read(reader, query)).status, 403);
+    assert.equal((await upload(reader, word)).status, 403);
+    assert.equal((await remove(reader, query)).status, 403);
+  });
   assert.equal((await remove(admin, query, "https://other.example")).status, 403);
   const view = await read(reader, query);
   assert.equal(view.status, 200);
@@ -58,16 +63,16 @@ export async function verifySop(origin: string, admin: string, reader: string) {
   const attachment = await read(admin, query + "&download=1");
   assert.match(attachment.headers.get("content-disposition") ?? "", /^attachment; .*\.pdf$/);
   assert.deepEqual(new Uint8Array(await attachment.arrayBuffer()), pdf);
-  assert.equal((await remove(admin, query)).status, 200);
+  assert.equal((await remove(reader, query)).status, 200);
   assert.equal((await read(reader, query)).status, 404);
 
-  const copy = await upload(admin, new File([pdf], "Check-in.pdf", { type: "application/pdf" }));
+  const copy = await upload(reader, new File([pdf], "Check-in.pdf", { type: "application/pdf" }));
   assert.equal(copy.status, 201);
   const { document: direct } = await copy.json();
   assert.equal(direct.source, "pdf");
   const directQuery = "?id=" + direct.id;
   assert.deepEqual(new Uint8Array(await (await read(reader, directQuery)).arrayBuffer()), pdf);
   assert.equal((await remove(admin, directQuery)).status, 200);
-  assert.deepEqual(await (await read(reader)).json(), { documents: [], canManage: false });
+  assert.deepEqual(await (await read(reader)).json(), { documents: [], canManage: true });
   console.log("SOP conversion, PDF storage, access, viewing and removal passed.");
 }

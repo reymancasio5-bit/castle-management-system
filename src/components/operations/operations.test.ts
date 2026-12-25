@@ -28,14 +28,13 @@ test("CSV export preserves quotes and commas while protecting spreadsheet formul
     '"Title","Hours"\r\n"Data Operations Team, ""phase 2""","5"\r\n"\'=2+2","1"');
 });
 
-test("dashboard shows only the employee’s own assignments", () => {
+test("default employee access includes all active work on the dashboard", () => {
   const workspace = createSeed();
   const joey = workspace.employees.find(person => person.name === "Joey")!;
   const administrator = workspace.employees.find(person => person.role === "Administrator")!;
   const employeeWork = visibleWork(workspace, joey, joey.role);
-  assert.ok(employeeWork.tasks.length > 0);
-  assert.ok(employeeWork.tasks.length < visibleWork(workspace, administrator, administrator.role).tasks.length);
-  assert.ok(employeeWork.tasks.every(task => task.assigneeId === joey.id));
+  assert.deepEqual(employeeWork, visibleWork(workspace, administrator, administrator.role));
+  assert.ok(employeeWork.tasks.some(task => task.assigneeId !== joey.id));
 });
 
 test("task and project grants control each board independently", () => {
@@ -64,7 +63,7 @@ test("task and project grants control each board independently", () => {
 test("project updates follow current project access", () => {
   const workspace = createSeed();
   const member = workspace.employees.find(p => p.name === "Joey")!;
-  assert.equal(updateFeed(workspace,member,"projects","p2"),undefined);
+  assert.equal(updateFeed(workspace,member,"projects","p2")?.title,workspace.projects[1].name);
   member.pageAccess = { projects:true };
   assert.equal(updateFeed(workspace,member,"projects","p2")?.title,workspace.projects[1].name);
   member.pageAccess = { projects:false };

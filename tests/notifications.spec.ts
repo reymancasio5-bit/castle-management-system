@@ -268,7 +268,7 @@ test("a demo manager with no messages sees an empty panel without other users' n
   workspace.viewerId = "e2";
   await page.route("**/api/workspace", route => route.fulfill({ json: { mode: "demo", workspace } }));
   await page.goto(dashboard);
-  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
   await button(page, "Open notifications").click();
   await expect(panel(page)).toContainText("No Notifications Yet");
   await expect(taskLinks(page)).toHaveCount(0);

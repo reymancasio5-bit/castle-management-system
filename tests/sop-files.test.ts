@@ -38,11 +38,12 @@ test("SOP validation checks PDF signatures and output limits", () => {
   assert.throws(() => assertSopPdf(new Uint8Array(sopMaxBytes * 2 + 1)), { status: 413 });
 });
 
-test("active members can read SOPs and management requires administrator or delegated access", () => {
+test("active members with inherited or explicit SOP access can manage files", () => {
   const reader = { role: "Employee", team: "Operations" } as const;
   assert(hasPage(reader, "sop"));
-  assert(!fullPage(reader, "sop"));
+  assert(fullPage(reader, "sop"));
   assert(!hasPage({ ...reader, pageAccess: { sop: false } }, "sop"));
+  assert(!fullPage({ ...reader, pageAccess: { sop: false } }, "sop"));
   assert(fullPage({ ...reader, pageAccess: { sop: true } }, "sop"));
   assert(fullPage({ ...reader, role: "Administrator" }, "sop"));
   assert(!hasPage({ ...reader, role: "Administrator", accessStatus: "deactivated" }, "sop"));

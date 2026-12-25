@@ -158,10 +158,29 @@ async function connected(page: Page, peers = 1) {
   await waitForAudio(page, peers);
 }
 
+type MediaProbe = { tones: Set<BaseAudioContext>; display: MediaStreamTrack | null; deviceRequests: number };
+declare global { interface Window { callProbe: MediaProbe } }
+
+async function launch(workspace: Page, action: Locator) {
+  const [tab] = await Promise.all([workspace.context().waitForEvent("page"), action.click()]);
+  await tab.waitForURL(new URL("/call", workspace.url()).href);
+  await tab.setViewportSize(workspace.viewportSize()!);
+  assert(await tab.evaluate(() => window.opener === null));
+  await expect(workspace).toHaveURL(/#castle\/dashboard$/);
+  assert.equal(await workspace.locator("audio, video").count(), 0);
+  return tab;
+}
+
 // Only replace the OS display picker. The video must travel through WebRTC to each receiver.
 async function prepareCaller(page: Page) {
-  return page.evaluateHandle(() => {
-    const probe = { tones: new Set<BaseAudioContext>(), display: null as MediaStreamTrack | null };
+  await page.context().addInitScript(() => {
+    if (location.pathname !== "/call") return;
+    const probe: MediaProbe = { tones: new Set(), display: null, deviceRequests: 0 };
+    const media = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = constraints => {
+      probe.deviceRequests++;
+      return media(constraints);
+    };
     const start = AudioScheduledSourceNode.prototype.start;
     AudioScheduledSourceNode.prototype.start = function(when) {
       probe.tones.add(this.context);
@@ -182,7 +201,7 @@ async function prepareCaller(page: Page) {
       }, 100);
       return stream;
     };
-    return probe;
+    window.callProbe = probe;
   });
 }
 
@@ -197,12 +216,10 @@ async function sharedScreen(page: Page) {
   });
 }
 
-async function fourPersonMeeting(host: Page, guests: Page[]) {
+async function fourPersonMeeting(workspace: Page, workspaces: Page[]) {
   step = "creating a four-person video meeting from the Messages toolbar";
-  const everyone = [host, ...guests];
-  await prepareCaller(host);
-  await button(dock(host), "New meeting").click();
-  const dialog = host.getByRole("dialog", { name: "New meeting" });
+  await button(dock(workspace), "New meeting").click();
+  const dialog = workspace.getByRole("dialog", { name: "New meeting" });
   await dialog.getByLabel("Meeting name").fill("Weekly review");
   await button(dialog, "Video").click();
   await button(dialog, "Jamie Lee").click();
@@ -211,8 +228,10 @@ async function fourPersonMeeting(host: Page, guests: Page[]) {
   await button(dialog, "Riley Chen").click();
   await expect(dialog).toContainText("4 people including you");
   await dialog.screenshot({ path: out + "new-meeting.png" });
-  await button(dialog, "Start meeting").click();
-  await Promise.all(guests.map(page => button(call(page), "Join meeting").click()));
+  const host = await launch(workspace, button(dialog, "Start meeting"));
+  const guests = await Promise.all(workspaces.map(page => launch(page, button(call(page), "Join meeting"))));
+  const everyone = [host, ...guests];
+  await workspace.getByRole("region", { name: "Conversation with Weekly review" }).waitFor();
   step = "checking audio and cameras for all four people";
   await Promise.all(everyone.map(async page => {
     await connected(page, 3);
@@ -222,6 +241,9 @@ async function fourPersonMeeting(host: Page, guests: Page[]) {
       return videos.length === 3 && videos.every(video => video.videoWidth > 0);
     });
   }));
+  step = "closing the host and a guest workspace while the four-person meeting stays live";
+  await Promise.all([workspace.close(), workspaces[2].close()]);
+  await Promise.all(everyone.map(page => connected(page, 3)));
   await button(host, "Maximize Call").click();
   await host.screenshot({ path: out + "four-person-meeting.png" });
   step = "sharing the meeting screen with three other people";
@@ -229,7 +251,8 @@ async function fourPersonMeeting(host: Page, guests: Page[]) {
   await Promise.all(guests.map(sharedScreen));
   await button(host, "Leave Meeting").click();
   await Promise.all(guests.map(page => connected(page, 2)));
-  await button(guests[0], "Leave Meeting").click();
+  await guests[0].close();
+  await connected(guests[1]);
   await button(guests[1], "Leave Meeting").click();
   await button(guests[2], "Leave Meeting").waitFor({ state: "detached" });
   console.log("Four-person video, audio, screen sharing and meeting continuation passed.");
@@ -247,10 +270,12 @@ async function verify() {
   const errors: string[] = [];
   try {
     const open = async () => {
-      const page = await browser.newPage({ viewport: { width: 1520, height: 900 }, serviceWorkers: "block" });
-      page.setDefaultTimeout(18_000);
-      page.on("pageerror", e => errors.push(e.message));
-      await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const context = await browser.newContext({ viewport: { width: 1520, height: 900 }, serviceWorkers: "block" });
+      context.setDefaultTimeout(18_000);
+      context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
+      await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const page = await context.newPage();
+      await prepareCaller(page);
       return page;
     };
     async function post(page: Page, path: string, data: unknown) {
@@ -367,13 +392,31 @@ async function verify() {
       console.log("Edit, search and delete passed.");
       await personalMessages(a, b);
 
-      const probe = await prepareCaller(a);
-      const receiver = await prepareCaller(b);
+      const caller = a, recipient = b;
+      step = "rejecting a blocked call tab without starting a call";
+      const windowOpen = await caller.evaluateHandle(() => window.open);
+      await caller.evaluate(() => { window.open = () => null; });
+      await button(caller, "Voice call").click();
+      await call(caller).getByText(/Allow pop-ups/).waitFor();
+      await button(caller, "Dismiss call message").click();
+      await caller.evaluate(original => { window.open = original; }, windowOpen);
+      step = "rejecting a different account before the call tab requests devices";
+      await caller.context().route("**/api/messenger", route => {
+        if (route.request().frame().page() === caller) return route.fallback();
+        return route.fulfill({ json: { viewerId: "different-account" } });
+      });
+      const stale = await launch(caller, button(caller, "Video call"));
+      await stale.getByText(/Your account changed/).waitFor();
+      assert.equal(await stale.evaluate(() => window.callProbe.deviceRequests), 0);
+      await caller.context().unroute("**/api/messenger");
+      await stale.close();
       for (const type of ["Voice", "Video"]) {
         step = type + " call";
-        await button(a, type + " call").click();
+        const a = await launch(caller, button(caller, type + " call"));
+        const probe = await a.evaluateHandle(() => window.callProbe);
         await a.waitForFunction(({ tones }) => [...tones].some(ctx => ctx.state === "running"), probe);
-        await button(b, "Answer call").click();
+        const b = await launch(recipient, button(recipient, "Answer call"));
+        const receiver = await b.evaluateHandle(() => window.callProbe);
         await a.waitForFunction(({ tones }) => [...tones].every(ctx => ctx.state === "closed"), probe);
         for (const page of [a, b]) {
           await connected(page);
@@ -381,6 +424,13 @@ async function verify() {
             const video = document.querySelector<HTMLVideoElement>('video[aria-label="Remote camera"]');
             return video && video.videoWidth > 0;
           });
+        }
+        if (type === "Voice") {
+          step = "reloading the caller's workspace during the voice call";
+          await caller.reload();
+          await openMessages(caller, "Jamie Lee");
+          await expect(button(caller, "Voice call")).toBeDisabled();
+          await Promise.all([connected(a), connected(b)]);
         }
         await button(a, "Mute Microphone").click();
         await button(a, "Unmute Microphone").click();
@@ -426,6 +476,11 @@ async function verify() {
         await button(a, "Expand Call").click();
         await button(a, "End Call").click();
         await button(b, "End Call").waitFor({ state: "detached" });
+        await a.reload();
+        await a.getByText("Start or answer a call from Castle Messages.").waitFor();
+        assert.equal(await a.evaluate(() => window.callProbe.deviceRequests), 0);
+        await expect(call(a)).toHaveCount(0);
+        await Promise.all([a.close(), b.close()]);
         console.log(type + " call connected with simulated devices and ended on both clients.");
       }
       step = "creating a named group";
@@ -452,54 +507,62 @@ async function verify() {
       await openMessages(c, "Listing team");
       const thread = c.getByRole("region", { name: "Conversation with Listing team" });
       await thread.waitFor();
-      await button(a, "Video meeting").click();
-      await button(call(c), "Decline meeting").click();
-      await a.waitForFunction(({ tones }) => [...tones].some(ctx => ctx.state === "running"), probe);
-      await button(call(b), "Join meeting").click();
-      await connected(a);
-      assert(await probe.evaluate(({ tones }) => [...tones].every(ctx => ctx.state === "closed")));
-      await button(a, "Share screen").click();
-      await sharedScreen(b);
-      step = "joining an ongoing meeting with a screen share";
-      await button(thread, "Join meeting").click();
-      await Promise.all([a, b, c].map(page => connected(page, 2)));
-      await sharedScreen(c);
-      await c.screenshot({ path: out + "meeting.png" });
-      await b.screenshot({ path: out + "meeting-mobile.png" });
-      await button(b, "Maximize Call").click();
-      await expect(call(b)).toHaveCSS("width", "390px");
-      await expect(button(b, "Leave Meeting")).toBeInViewport({ ratio: .99 });
-      await b.keyboard.press("Escape");
-      await button(b, "Maximize Call").waitFor();
-      step = "continuing the meeting after the starter leaves";
-      await button(a, "Leave Meeting").click();
-      await Promise.all([connected(b), connected(c)]);
-      assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
-      await button(b, "Leave Meeting").click();
-      await button(c, "Leave Meeting").waitFor({ state: "detached" });
-      console.log("Three-way meeting, late join, display sharing and participant departure passed.");
+      const third = c;
+      {
+        const a = await launch(caller, button(caller, "Video meeting"));
+        const probe = await a.evaluateHandle(() => window.callProbe);
+        await button(call(third), "Decline meeting").click();
+        await a.waitForFunction(({ tones }) => [...tones].some(ctx => ctx.state === "running"), probe);
+        const b = await launch(recipient, button(call(recipient), "Join meeting"));
+        await connected(a);
+        assert(await probe.evaluate(({ tones }) => [...tones].every(ctx => ctx.state === "closed")));
+        await button(a, "Share screen").click();
+        await sharedScreen(b);
+        step = "joining an ongoing meeting with a screen share";
+        const c = await launch(third, button(thread, "Join meeting"));
+        await Promise.all([a, b, c].map(page => connected(page, 2)));
+        await sharedScreen(c);
+        await c.screenshot({ path: out + "meeting.png" });
+        await b.screenshot({ path: out + "meeting-mobile.png" });
+        await button(b, "Maximize Call").click();
+        await expect(call(b)).toHaveCSS("width", "390px");
+        await expect(button(b, "Leave Meeting")).toBeInViewport({ ratio: .99 });
+        await b.keyboard.press("Escape");
+        await button(b, "Maximize Call").waitFor();
+        step = "continuing the meeting after the starter leaves";
+        await button(a, "Leave Meeting").click();
+        await Promise.all([connected(b), connected(c)]);
+        assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
+        await button(b, "Leave Meeting").click();
+        await button(c, "Leave Meeting").waitFor({ state: "detached" });
+        console.log("Three-way meeting, late join, display sharing and participant departure passed.");
+        await Promise.all([a.close(), b.close(), c.close()]);
+      }
       step = "keeping a voice meeting live when one screen sender fails";
-      await button(a, "Voice meeting").click();
-      await Promise.all([b, c].map(page => button(call(page), "Join meeting").click()));
-      await Promise.all([a, b, c].map(page => connected(page, 2)));
-      await expect(call(a).locator("video")).toHaveCount(0);
-      await a.evaluate(() => {
-        const original = RTCRtpSender.prototype.replaceTrack;
-        RTCRtpSender.prototype.replaceTrack = function(track) {
-          if (track?.kind !== "video") return original.call(this, track);
-          RTCRtpSender.prototype.replaceTrack = original;
-          return Promise.reject(new DOMException("Test sender failure", "InvalidModificationError"));
-        };
-      });
-      await button(a, "Share screen").click();
-      await call(a).getByText("Some participants can’t see your screen.").waitFor();
-      await Promise.any([sharedScreen(b), sharedScreen(c)]);
-      await waitForAudio(a, 2);
-      await button(a, "Stop sharing").click();
-      await button(a, "Leave Meeting").click();
-      await button(b, "Leave Meeting").click();
-      await button(c, "Leave Meeting").waitFor({ state: "detached" });
-      console.log("Voice meeting and isolated screen sender failure passed.");
+      {
+        const a = await launch(caller, button(caller, "Voice meeting"));
+        const [b, c] = await Promise.all([recipient, third].map(page => launch(page, button(call(page), "Join meeting"))));
+        await Promise.all([a, b, c].map(page => connected(page, 2)));
+        await expect(call(a).locator("video")).toHaveCount(0);
+        await a.evaluate(() => {
+          const original = RTCRtpSender.prototype.replaceTrack;
+          RTCRtpSender.prototype.replaceTrack = function(track) {
+            if (track?.kind !== "video") return original.call(this, track);
+            RTCRtpSender.prototype.replaceTrack = original;
+            return Promise.reject(new DOMException("Test sender failure", "InvalidModificationError"));
+          };
+        });
+        await button(a, "Share screen").click();
+        await call(a).getByText("Some participants can’t see your screen.").waitFor();
+        await Promise.any([sharedScreen(b), sharedScreen(c)]);
+        await waitForAudio(a, 2);
+        await button(a, "Stop sharing").click();
+        await button(a, "Leave Meeting").click();
+        await button(b, "Leave Meeting").click();
+        await button(c, "Leave Meeting").waitFor({ state: "detached" });
+        console.log("Voice meeting and isolated screen sender failure passed.");
+        await Promise.all([a.close(), b.close(), c.close()]);
+      }
       step = "loading older messages and checking the compact layout";
       const sync: ChatSync = await post(a, "messenger", { type: "sync" });
       const conversationId = sync.conversations.find(chat => chat.name === "Listing team")?.id;
@@ -523,7 +586,9 @@ async function verify() {
       assert.deepEqual(errors, []);
       console.log("Group chat, pinning and responsive layouts passed.");
     } catch (error) {
-      for (const [index, page] of [a, b, c, d].entries()) await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
+      for (const [index, page] of browser.contexts().flatMap(context => context.pages()).entries()) {
+        await page.screenshot({ path: out + "error-" + index + ".png" }).catch(() => {});
+      }
       throw error;
     }
   } finally { await browser.close(); }

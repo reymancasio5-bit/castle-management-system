@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Project, Task } from "@/lib/domain";
-import { filterTasks, isOverdue, canReview, canSubmit, visibleTasks, emptyFilters } from "./work-logic";
+import { pageRole } from "@/lib/page-access";
+import { createSeed } from "@/lib/seed";
+import { filterTasks, isOverdue, canReview, canSubmit, memberTasks, visibleTasks, emptyFilters } from "./work-logic";
 
 const base: Task = {
   id: "t1", title: "Supplier review", description: "", priority: "High", status: "To Do", projectId: "p1", assigneeId: "e3", dueDate: "2026-12-09", effort: 2,
@@ -22,18 +24,31 @@ test("upcoming deadlines include open tasks through the seventh day", () => {
   const filtered = filterTasks([...tasks, { ...base, title: "Boundary", dueDate: "2026-12-17" }, { ...base, title: "Later", dueDate: "2026-12-18" }], { ...emptyFilters, deadline: "Next 7 days" }, "Due soonest", "2026-12-10");
   assert.deepEqual(filtered.map(t => t.title), ["Homepage", "Boundary"]);
 });
-test("employees see assigned tasks, managers see team projects, administrators see all tasks", () => {
+test("members with default Tasks access can submit and review work across projects", () => {
+  for (const viewer of createSeed().employees) {
+    const role = pageRole(viewer, "work");
+    assert.deepEqual(memberTasks(tasks, projects, viewer), tasks);
+    assert(canSubmit(role, viewer.id, base));
+    assert(canReview(role, "In Review"));
+    assert(!canSubmit(role, viewer.id, tasks[1]));
+    assert(!canReview(role, "Done"));
+    if (viewer.role !== "Administrator") {
+      assert.deepEqual(memberTasks(tasks, projects, { ...viewer, pageAccess: { work: false } }), []);
+    }
+  }
+});
+test("visibleTasks filters by the supplied effective role", () => {
   assert.equal(visibleTasks(tasks, projects, "Employee", "e4").length, 1);
   assert.equal(visibleTasks(tasks, projects, "Manager", "e2").length, 2);
   assert.equal(visibleTasks(tasks, projects, "Administrator", "e1").length, 3);
 });
-test("review actions appear only for managers and administrators on work in review", () => {
+test("canReview checks the effective role and submission status", () => {
   assert.equal(canReview("Employee", "In Review"), false);
   assert.equal(canReview("Manager", "In Review"), true);
   assert.equal(canReview("Administrator", "In Review"), true);
   assert.equal(canReview("Manager", "Done"), false);
 });
-test("employees can submit their own open work once and cannot submit completed work", () => {
+test("canSubmit checks the effective role, assignee and completion status", () => {
   assert.equal(canSubmit("Employee", "e3", base), true);
   assert.equal(canSubmit("Employee", "e4", base), false);
   assert.equal(canSubmit("Employee", "e3", { ...base, status: "In Review" }), false);

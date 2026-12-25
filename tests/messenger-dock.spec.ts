@@ -140,7 +140,7 @@ for (const path of ["messages", "messages/" + conversationId]) {
 
 test("a Messages denial also blocks old conversation links and sync", async ({ page }) => {
   const { trigger, dock, requests } = await openWorkspace(page, "messages/" + conversationId, true);
-  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
   await expect(trigger).toHaveCount(0);
   await expect(dock).toHaveCount(0);
   expect(requests).toEqual([]);

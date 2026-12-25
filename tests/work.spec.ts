@@ -12,7 +12,8 @@ async function showTask(page: Page) {
 test("an employee creates, filters and submits a task and a manager reviews the submission", async ({ page }) => {
   await page.goto("/#castle/work");
   await selectDemoRole(page, "Employee");
-  const work = page.getByRole("heading", { name: "My Work", exact: true });
+  await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
+  const work = page.getByRole("heading", { name: "Tasks", exact: true });
   await expect(work).toBeVisible();
   await page.getByRole("button", { name: "New Options", exact: true }).click();
   await page.getByRole("button", { name: "New Task" }).click();
@@ -41,7 +42,7 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await detail.getByLabel("Demo Attachment Name").fill("supplier-review.pdf");
   await detail.getByRole("button", { name: "Submit Work", exact: true }).click();
   await expect(detail.getByText("supplier-review.pdf", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
   await detail.getByRole("button", { name: "Close updates" }).click();
   await expect(page.getByLabel("Status of " + taskTitle, { exact: true })).toHaveValue("In Review");
 

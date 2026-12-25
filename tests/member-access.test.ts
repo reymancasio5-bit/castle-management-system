@@ -106,8 +106,9 @@ test("roles take effect immediately, preserve custom job titles and reject stale
   assert.equal(person(changed).role, "Manager");
   assert.equal(person(changed).title, person(before).title);
   assert.equal(person(changed).accessRevision, 1);
-  assert(!scopedWorkspace(before, "e3").tasks.some(t => t.id === "t2"));
-  assert(scopedWorkspace(changed, "e3").tasks.some(t => t.id === "t2"));
+  assert(!hasPage(person(before), "reports"));
+  assert(fullPage(person(changed), "reports"));
+  assert.deepEqual(scopedWorkspace(before, "e3").tasks, scopedWorkspace(changed, "e3").tasks);
   assert.equal(changed.accessHistory?.[0].action, "Role changed");
   assert.equal(changed.accessHistory?.[0].actorId, "e1");
   assert.equal(changed.accessHistory?.[0].targetId, "e3");
@@ -118,7 +119,8 @@ test("roles take effect immediately, preserve custom job titles and reject stale
   const restored = apply(changed, "e1", { ...promote, revision: 1, role: "Employee" });
   assert.equal(person(restored).title, "Employee");
   assert.equal(person(restored).accessRevision, 2);
-  assert(!scopedWorkspace(restored, "e3").tasks.some(t => t.id === "t2"));
+  assert(!hasPage(person(restored), "reports"));
+  assert(fullPage(person(restored), "work"));
 });
 
 test("deactivation immediately denies access while retaining work and supports reactivation", () => {

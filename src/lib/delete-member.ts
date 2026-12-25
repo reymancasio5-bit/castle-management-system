@@ -27,6 +27,7 @@ export function deleteMember(state: Workspace, person: Employee, admin: Employee
   state.invitations = state.invitations.filter(i => i.email !== person.email.toLowerCase());
   state.accessHistory?.forEach(event => redactMemberAccess(event, person));
   if (state.boardMentionIds) state.boardMentionIds = state.boardMentionIds.filter(keep);
+  if (state.boardParticipants) state.boardParticipants = state.boardParticipants.filter(p => keep(p.id));
 
   function activity(entry: Activity) {
     if (entry.actorId === person.id) entry.actorId = deletedMemberId;

@@ -48,11 +48,16 @@ test("an empty manual group offers quick assignment without creating a project",
   await expect(page.locator("tr[data-row]")).toHaveCount(0);
   await page.goto(work);
   await selectDemoRole(page, "Manager");
+  await expect(button(page, "Open profile menu")).toHaveAttribute("title", "Reyman Casio");
   await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
-  await expect(page.locator("tr[data-row]")).toHaveCount(0);
+  // Grouping is saved per viewer. Other accounts open the status groups by default.
+  const sharedAssignee = page.getByLabel("Assignee for Check guest arrival", { exact: true });
+  await expect(sharedAssignee).toHaveValue("e3");
   await selectDemoRole(page, "Employee");
-  await expect(page.getByLabel("Assignee for Check guest arrival")).toBeDisabled();
-  await expect(projectFor(page, "Check guest arrival")).toBeDisabled();
+  await expect(button(page, "Open profile menu")).toHaveAttribute("title", "Joey");
+  await expect(projectFor(page, "Check guest arrival")).toBeEnabled();
+  await sharedAssignee.selectOption({ label: "Ahl" });
+  await expect(sharedAssignee).toHaveValue("e4");
 });
 
 test("the full editor creates a standalone task before any project exists", async ({ page }, info) => {

@@ -12,7 +12,7 @@ test("team assignment grants access without promoting employees and revocation b
   await expect(page.getByRole("status").filter({ hasText:"Team updated for Joey" })).toBeVisible();
   await page.screenshot({path:info.outputPath("teams.png"),animations:"disabled"});
   await selectDemoRole(page, "Employee");
-  await expect(page.getByRole("heading", {name:"My Overview"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Organization Overview"})).toBeVisible();
   await crm.click();
   await expect(page.getByRole("button",{name:"Open Willow House"})).toBeVisible();
   await expect(page.getByRole("button",{name:"User Access",exact:true})).toHaveCount(0);
@@ -24,10 +24,11 @@ test("team assignment grants access without promoting employees and revocation b
   await selectDemoRole(page, "Employee");
   await expect(crm).toHaveCount(0);
   await page.goto("/#castle/onboarding/sample-0");
-  await expect(page.getByRole("heading", {name:"My Overview"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Organization Overview"})).toBeVisible();
   await expect(page.getByText("Willow House")).toHaveCount(0);
   await selectDemoRole(page, "Manager");
-  await expect(page.getByRole("heading",{name:"Team Overview"})).toBeVisible();
+  await expect(page.getByRole("button", {name:"Open profile menu"})).toHaveAttribute("title", /Reyman/);
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
   await expect(crm).toHaveCount(0);
 });
 

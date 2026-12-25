@@ -107,7 +107,10 @@ function Session({ children, viewerId, linkedChat }: {
 }) {
   const chat = useChatSession(viewerId, linkedChat);
   return <MessengerContext.Provider value={chat}>
-    <CallProvider viewerId={viewerId} incoming={chat.incoming}>{children}</CallProvider>
+    <CallProvider viewerId={viewerId} incoming={chat.incoming} onMeetingCreated={id => {
+      chat.setFilter("All");
+      chat.open(id);
+    }}>{children}</CallProvider>
   </MessengerContext.Provider>;
 }
 

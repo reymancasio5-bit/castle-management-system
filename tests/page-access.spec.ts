@@ -19,14 +19,16 @@ test("admin can grant full page actions, block navigation and deep links, and re
   const {dialog,permission,save} = await editJoey(page);
   await expect(dialog.getByRole("checkbox")).toHaveCount(10);
   await expect(permission("Discussions")).toHaveCount(0);
-  await expect(permission("SOP")).toHaveJSProperty("indeterminate",true);
-  await permission("SOP").check();
+  for (const name of ["Overview", "Tasks", "Projects", "Board", "SOP"]) {
+    await expect(permission(name)).toBeChecked();
+    await expect(permission(name)).toHaveAccessibleDescription(/Full Access.*Default/);
+  }
+  await expect(dialog.locator("input:indeterminate")).toHaveCount(0);
+  await expect(permission("Team")).not.toBeChecked();
+  await expect(permission("Reports")).not.toBeChecked();
   await expect(permission("Onboarding Team")).not.toBeChecked();
-  await expect(permission("Tasks")).toHaveJSProperty("indeterminate",true);
   await expect(dialog).toContainText("authenticated PostgreSQL");
   await permission("Onboarding Team").check();
-  await permission("Tasks").check();
-  await permission("Projects").click();
   await permission("Projects").uncheck();
   await permission("Assistant").uncheck();
   await permission("Reports").check();
@@ -40,8 +42,10 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await expect(permission("Onboarding Team")).toBeChecked();
   await dialog.getByRole("button",{name:"Cancel"}).click();
   await selectDemoRole(page,"Employee");
-  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
-  for (const name of ["User Access","Messages","AI Assistant","Projects","Discussions"]) await expect(button(page,name)).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
+  for (const name of ["User Access","Messages","Team","Projects","Discussions"]) await expect(button(page,name)).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"AI Assistant",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Invite A User"})).toHaveCount(0);
   await expect(button(page,"Reports")).toBeVisible();
   await button(page,"SOP").click();
   await expect(page.getByRole("button",{name:"Upload SOP"})).toBeVisible();
@@ -54,7 +58,7 @@ test("admin can grant full page actions, block navigation and deep links, and re
   for (const link of ["projects/updates/p1","discussions/p1?update=old","discussions"]) {
     await page.goto("/#castle/"+link);
     await expect(page).toHaveURL(/#castle\/dashboard$/);
-    await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   await selectDemoRole(page,"Administrator");
@@ -65,14 +69,16 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await page.getByRole("link",{name:"Access History"}).click();
   await expect(page.getByRole("region",{name:"Access changes"})).toContainText("Page access changed");
   await selectDemoRole(page,"Employee");
-  await expect(button(page,"My Work")).toBeVisible();
+  await expect(button(page,"Tasks")).toBeVisible();
+  await expect(button(page,"Reports")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"AI Assistant",exact:true})).toBeVisible();
   await expect(button(page,"Projects")).toBeVisible();
   await expect(button(page,"Onboarding Team")).toHaveCount(0);
   await page.goto("/#castle/discussions/p1");
   await expect(page).toHaveURL(/#castle\/projects\/updates\/p1$/);
   await expect(page.getByRole("dialog",{name:"Data Operations"})).toBeVisible();
   await page.goto("/#castle/onboarding/sample-0");
-  await expect(page.getByRole("heading",{name:"My Overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Organization Overview"})).toBeVisible();
   await expect(page.getByText("Willow House")).toHaveCount(0);
 });
 
@@ -84,10 +90,7 @@ test("a member with no workspace pages can still use personal settings and sign 
   await expect(dialog).toBeVisible();
   await page.screenshot({path:info.outputPath("permissions-phone.png"),animations:"disabled"});
   expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  for (const box of await dialog.getByRole("checkbox").all()) {
-    if (await box.evaluate(node => (node as HTMLInputElement).indeterminate)) await box.click();
-    await box.uncheck();
-  }
+  for (const box of await dialog.getByRole("checkbox").all()) await box.uncheck();
   await expect(dialog).toContainText("0 of 10 pages allowed");
   await save();
   await selectDemoRole(page,"Employee");

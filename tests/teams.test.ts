@@ -60,7 +60,8 @@ test("invitation team survives validation and is independent of the initial proj
   const member = joined.employees.find(p => p.id === joined.viewerId)!;
   assert.deepEqual([member.team, member.role], [ONBOARDING_TEAM, "Manager"]);
   assert.ok(canAccessOnboarding(member));
-  assert.deepEqual(scopedWorkspace(joined, joined.viewerId).projects, []);
+  assert.deepEqual(scopedWorkspace(joined, joined.viewerId).projects, state.projects);
+  assert(!joined.projects.some(project => project.memberIds.includes(member.id)));
 
   const legacy = apply(state, "e1", { type: "inviteUser", input: { ...input, team: undefined, projectId: "p2" } });
   delete legacy.invitations[0].team;

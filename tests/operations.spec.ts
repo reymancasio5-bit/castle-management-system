@@ -2,14 +2,17 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { profileButton, selectDemoRole } from "./profile-menu";
 
-test("dashboard and organization settings track the selected demo role", async ({ page }) => {
+test("the full dashboard is shared while invitations and organization settings stay admin-only", async ({ page }) => {
   await page.goto("/#castle/dashboard");
   await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
-  await selectDemoRole(page, "Manager");
-  await expect(page.getByRole("heading", { name: "Team Overview" })).toBeVisible();
-  await selectDemoRole(page, "Employee");
-  await expect(page.getByRole("heading", { name: "My Overview" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "My Submissions" })).toBeVisible();
+  for (const [role, name] of [["Manager", "Reyman Casio"], ["Employee", "Joey"]] as const) {
+    await selectDemoRole(page, role);
+    await expect(profileButton(page)).toHaveAttribute("title", name);
+    await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Review Queue" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Invite A User" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "User Access", exact: true })).toHaveCount(0);
+  }
   await page.goto("/#castle/settings");
   await expect(page.getByRole("button", { name: "Organization", exact: true })).toHaveCount(0);
   await selectDemoRole(page, "Administrator");

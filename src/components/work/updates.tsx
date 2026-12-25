@@ -52,11 +52,11 @@ function ProjectConversation({feed,updateId,onClose}: ConversationProps) {
   </Drawer>;
 }
 
-function ActivityLog({entries}: {entries:Feed["activity"]}) {
+function ActivityLog({entries, members}: {entries:Feed["activity"]; members:Feed["members"]}) {
   const { workspace } = useCastle();
   return <ol className={s.activity}>
     {entries.map(entry=>{
-      const actor = workspace.employees.find(p=>p.id===entry.actorId);
+      const actor = members.find(p=>p.id===entry.actorId) ?? workspace.employees.find(p=>p.id===entry.actorId);
       return <li key={entry.id}><Initials person={actor}/><div>
         <div className={s.who}><strong>{actor?.name ?? "Former member"}</strong><Timestamp value={entry.createdAt}/></div>
         <p>{entry.text}</p>
@@ -208,7 +208,7 @@ export function useUpdateControls(feed:Feed,updateId?:string) {
           {fileFilter==="All" ? <button onClick={()=>write()}>Write An Update</button> :
             <button onClick={()=>setFilter("Files","All")}>Show All Files</button>}
         </div>)}
-      {tab==="Activity Log" && (activity.length ? <ActivityLog entries={activity}/> :
+      {tab==="Activity Log" && (activity.length ? <ActivityLog entries={activity} members={feed.members}/> :
         <div className={s.empty}><Clock3/><strong>{activityFilter==="All" ? "No Activity Yet" : "No Matching Activity"}</strong>
           {activityFilter!=="All" && <button onClick={()=>setFilter("Activity Log","All")}>Show All Activity</button>}
         </div>)}

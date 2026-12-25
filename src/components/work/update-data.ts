@@ -12,8 +12,9 @@ type FeedComment = Omit<Comment, "authorId" | "createdAt"> & {
 export type Update = FeedComment & { title?: string; replies: FeedComment[] };
 type FeedFile = Attachment & { source: "Updates" | "Board" };
 export type UpdateTarget = { board: BoardName | "standalone"; boardId?: string; rowId: string };
+export type FeedMember = Pick<Employee, "id" | "name" | "initials" | "accessStatus">;
 export type Feed = UpdateTarget & {
-  title: string; owner?: Employee; members: Employee[]; task?: Task;
+  title: string; owner?: FeedMember; members: FeedMember[]; task?: Task;
   updates: Update[]; activity: Activity[]; files: FeedFile[];
 };
 
@@ -74,8 +75,11 @@ export function standaloneFeed(workspace: Workspace, viewer: Employee, boardId: 
   const row = source.rows.find(item => item.id === rowId && !item.archived);
   if (!row) return;
   const eligible = workspace.boardMentionIds && new Set(workspace.boardMentionIds);
-  const members = workspace.employees.filter(person =>
+  const members: FeedMember[] = workspace.employees.filter(person =>
     (!eligible || eligible.has(person.id)) && hasPage(person,"board"));
+  for (const person of workspace.boardParticipants ?? []) {
+    if (eligible?.has(person.id)) members.push(person);
+  }
   const owner = members.find(person => person.id === source.ownerId);
   // Resolve the append-only source indexes before sorting posts or grouping replies.
   const entries = row.updates ?? [];

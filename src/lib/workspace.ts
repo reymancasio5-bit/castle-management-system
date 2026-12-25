@@ -112,20 +112,28 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
     }
     return profile;
   });
+  // Board collaboration needs display names even when the directory is unavailable.
+  const boardMembers = boards?.length ? state.employees.filter(person => hasPage(person, "board")) : [];
+  const boardIds = new Set(boardMembers.map(person => person.id));
+  const profiles = new Set(employees.map(person => person.id));
+  const boardParticipants = boardMembers.filter(person => !profiles.has(person.id))
+    .map(({ id, name, initials }) => ({ id, name, initials }));
   // Changes in team membership must not reveal unrelated accounts via old likes or read receipts.
-  const visibleFeedback = <T extends { likedBy?: string[]; seenBy?: string[] }>(post: T): T => {
+  const feedbackFor = (allowed: Set<string>) => <T extends { likedBy?: string[]; seenBy?: string[] }>(post: T): T => {
     if (!post.likedBy && !post.seenBy) return post;
     const visible = { ...post };
-    if (post.likedBy) visible.likedBy = post.likedBy.filter(id => scope.active.teammates.has(id));
-    if (post.seenBy) visible.seenBy = post.seenBy.filter(id => scope.active.teammates.has(id));
+    if (post.likedBy) visible.likedBy = post.likedBy.filter(id => allowed.has(id));
+    if (post.seenBy) visible.seenBy = post.seenBy.filter(id => allowed.has(id));
     return visible;
   };
+  const visibleFeedback = feedbackFor(scope.active.teammates);
+  const boardFeedback = feedbackFor(boardIds);
   const standalone = boards?.map(board=>({...board, rows: board.rows.map(row=>
-    row.updates?.length ? {...row, updates:row.updates.map(visibleFeedback)} : row)}));
+    row.updates?.length ? {...row, updates:row.updates.map(boardFeedback)} : row)}));
   const result: Workspace = {
     viewerId, employees, settings: { ...state.settings },
-    ...(standalone?.length ? {boardMentionIds: state.employees.filter(p=>
-      scope.active.teammates.has(p.id) && hasPage(p,"board")).map(p=>p.id)} : {}),
+    ...(standalone?.length ? { boardMentionIds: [...boardIds] } : {}),
+    ...(boardParticipants.length ? { boardParticipants } : {}),
     invitations: viewer.role === "Administrator" ? state.invitations : [],
     projects: scope.projectList,
     tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),

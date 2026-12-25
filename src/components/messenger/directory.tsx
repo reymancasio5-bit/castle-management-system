@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Archive, BellOff, Check, LockKeyhole, MessageCirclePlus, MessagesSquare, Phone, Pin, Search, SquarePen, UserRoundMinus, Users, Video, X } from "lucide-react";
 import { chatGroupLimit, type ChatContact, type Conversation } from "@/lib/messenger";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useChat } from "./context";
 import { useCalls } from "./calls";
+import { blockedMessage } from "./call-tab";
 import { ChatActions } from "./manage";
 import { chatName, isOnline, peer, shortTime, typingText } from "./client";
 import s from "./messenger.module.css";
@@ -35,8 +36,7 @@ export function NewConversation({ children, className, label = "New message", me
   children: ReactNode; className: string; label?: string; meeting?: boolean;
 }) {
   const { contacts, viewerId, start } = useChat();
-  const { startCall, busy } = useCalls();
-  const submitButton = useRef<HTMLButtonElement>(null);
+  const { startMeeting, busy } = useCalls();
   const [video, setVideo] = useState(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -55,11 +55,14 @@ export function NewConversation({ children, className, label = "New message", me
   }
   async function submit() {
     if (!canSubmit) return;
+    if (meeting) {
+      if (startMeeting(selected, name.trim(), video)) setOpen(false);
+      else setError(blockedMessage);
+      return;
+    }
     setLoading(true);
     try {
-      const id = await start(selected, group ? name.trim() : undefined);
-      // Don't start media if the user left the workspace while the group was being created.
-      if (meeting && submitButton.current?.isConnected) startCall({ id, name: name.trim() }, video);
+      await start(selected, group ? name.trim() : undefined);
       setOpen(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Couldn’t start this conversation.");
@@ -101,7 +104,7 @@ export function NewConversation({ children, className, label = "New message", me
         <div className={s.submit}><span aria-live="polite">{meeting && selected.length
           ? (selected.length + 1) + " people including you"
           : selected.length ? selected.length + " selected" : "Only registered members"}</span>
-          <button ref={submitButton} className={s.primary} disabled={!canSubmit} onClick={() => void submit()}>
+          <button className={s.primary} disabled={!canSubmit} onClick={() => void submit()}>
             {loading ? "Opening…" : meeting ? "Start meeting" : group ? "Create Group" : "Start Chat"}
           </button>
         </div>
