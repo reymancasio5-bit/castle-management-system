@@ -50,6 +50,14 @@ An administrator can inspect `/var/lib/castle-release/last-release.log` and the 
 
 Pre-release backups are private PostgreSQL archives under `/root/castle-backups`. The service reads each archive back before applying migrations. These backups are on the same VPS. Monitor free space, retain independent off-server backups, and test restoration separately.
 
+## Docker storage
+
+After a new version passes container and website checks, the installed release service records the active revision and the last two distinct successful revisions in `/var/lib/castle-release/healthy-revisions`. It holds the same deployment lock during cleanup. Repeated releases of an already healthy version and failed deployments skip cleanup. A maintenance warning leaves the healthy app running and records details in the private release log.
+
+Image removal waits for three protected image IDs. If the history file is missing, the service rebuilds it from successful releases. It only removes older `castle-workspace` tags with full commit hashes, without forcing removal. Tags sharing a protected image and images referenced by running or stopped containers are skipped. Missing rollback images, a failed health check or a mismatch with Compose stops cleanup.
+
+Successful releases also trim unused Docker build cache with a 4 GB retention target. The default builder is shared across the VPS, so a later build may need to download dependencies again. This does not prune containers, volumes, database backups or images from other repositories. To review usage, run `docker system df` and `df -h /`. Docker can count shared layers in several categories. Use the filesystem change to measure actual savings.
+
 ## Administration
 
 Only the release job uses the `castle-production` environment, restricted to main. Its three secrets hold the host, pinned SSH host identity and dedicated key. The VPS account can invoke only the installed release command. It has no Docker group membership. The server independently checks the exact commit against GitHub's public main branch before building and again before taking the backup. Making the repo private will require separate read-only fetch access.

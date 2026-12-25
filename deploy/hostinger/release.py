@@ -92,6 +92,55 @@ def activate(config):
             stdin=check, stdout=sys.stderr, timeout=95)
 
 
+def maintain_storage(revision, previous, *, reclaim=False):
+    """Run under deploy.lock after health checks. Preserve two successful rollbacks."""
+    history = STATE / "healthy-revisions"
+    known = history.read_text().splitlines() if history.exists() else []
+    if (not re.fullmatch("[0-9a-f]{40}", revision) or len(known) > 3 or
+            any(not re.fullmatch("[0-9a-f]{7,40}", tag) for tag in [previous, *known])):
+        raise ValueError("Invalid Castle release history")
+
+    images = {}
+    listing = run("docker", "image", "ls", "--no-trunc", "--format",
+                  "{{.Repository}}:{{.Tag}} {{.ID}}", "castle-workspace")
+    for line in listing.splitlines():
+        match = re.fullmatch(r"castle-workspace:([0-9a-f]{7,40}) (sha256:[0-9a-f]{64})", line)
+        if match:
+            images[match[1]] = match[2]
+
+    def verify_live():
+        configured = re.findall(r"^    image: castle-workspace:([0-9a-f]{7,40})$",
+                                COMPOSE.read_text(), re.M)
+        live = run("docker", "inspect", "-f",
+                   "{{.State.Health.Status}} {{.Config.Image}} {{.Image}}", "castle-web-1")
+        if (configured != [revision] or revision not in images or
+                live != f"healthy {TAG}{revision} {images[revision]}"):
+            raise RuntimeError("Castle health or live image changed, skipping cleanup")
+
+    verify_live()
+    # Docker creation times include failed candidates and do not reflect rollbacks.
+    keep = list(dict.fromkeys([revision, previous, *known]))[:3]
+    if any(tag not in images for tag in keep):
+        raise RuntimeError("Missing rollback image, skipping cleanup")
+    atomic_write(history, "".join(tag + "\n" for tag in keep))
+    protected = {images[tag] for tag in keep}
+    removed = 0
+    if len(protected) == 3:
+        for tag, image_id in images.items():
+            if len(tag) != 40 or image_id in protected:
+                continue
+            if run("docker", "ps", "-aq", "--filter", "ancestor=" + image_id):
+                continue
+            verify_live()
+            run("docker", "image", "rm", "--no-prune", TAG + tag)
+            removed += 1
+    verify_live()
+    # This affects the default builder's unused cache only. No container/volume pruning.
+    limit = () if reclaim else ("--keep-storage", "4GB")
+    run("docker", "builder", "prune", "--all", "--force", *limit, timeout=240)
+    report(f"Castle maintenance removed {removed} old image tag(s) and trimmed build cache.")
+
+
 def deploy(revision, staging):
     before = COMPOSE.read_text()
     old = re.findall(r"^    image: castle-workspace:([0-9a-f]{7,40})$", before, re.M)
@@ -132,6 +181,12 @@ def deploy(revision, staging):
         report("Previous app is healthy. Committed database migrations remain applied.")
         raise
     report("Castle is healthy at " + revision)
+    try:
+        maintain_storage(revision, old[0])
+    except Exception:
+        # Maintenance must never cause a rollback or invalidate a successful deployment.
+        traceback.print_exc(file=sys.stderr)
+        report("Storage maintenance incomplete. Review the private release log.")
 
 
 def main():
