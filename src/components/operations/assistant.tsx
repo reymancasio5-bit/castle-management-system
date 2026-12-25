@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight, ArrowUp, ArrowUpRight, CalendarClock, Check, Copy, History, ListChecks,
-  Maximize2, Menu, MessageSquareText, Minimize2, Plus, ShieldCheck, Square, Trash2, X,
+  Maximize2, Menu, MessageSquareText, Minimize2, Plus, Square, Trash2, X,
 } from "lucide-react";
 import { askAssistant } from "@/lib/ai-client";
 import { CastleError } from "@/lib/domain";
@@ -14,7 +14,6 @@ import s from "./assistant.module.css";
 
 type Turn = { id: string; prompt: string; answer: string; time: string };
 type SavedChat = { turns: Turn[]; draft: string };
-const privacyNotice = "OpenAI receives your question, recent messages and a summary of visible work. Leave out sensitive details.";
 const suggestions = [
   { prompt: "What should I focus on today?", Icon: ListChecks },
   { prompt: "Show overdue tasks", Icon: CalendarClock },
@@ -69,7 +68,6 @@ export function Assistant() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [menu, setMenu] = useState<"history" | "ideas" | null>(null);
-  const [showInfo, setShowInfo] = useState(true);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [recent, setRecent] = useState<SavedChat[]>([]);
   const [draft, setDraft] = useState("");
@@ -249,10 +247,6 @@ export function Assistant() {
       </div>}
       <div className={s.body} ref={log}>
         <div className={s.column}>
-          {localAuth && showInfo && <div className={s.notice}>
-            <ShieldCheck size={17}/><p>{privacyNotice}</p>
-            <button type="button" className={s.icon} aria-label="Dismiss privacy notice" onClick={() => setShowInfo(false)}><X size={15}/></button>
-          </div>}
           {!started && <div className={s.welcome}>
             <div className={s.mascot}><CastleAgent size={104} smiling/></div>
             <h2>Hi, {employee.name.trim().split(/\s+/)[0]}!<br/>How can I help?</h2>
@@ -280,8 +274,6 @@ export function Assistant() {
           <div className={s.actions}>
             <button type="button" className={s.icon} disabled={!!waiting} title="Prompt ideas" aria-label="Prompt ideas" data-agent-menu
               aria-expanded={menu === "ideas"} onClick={() => setMenu(menu === "ideas" ? null : "ideas")}><Plus size={18}/></button>
-            <button type="button" className={s.icon} title="Privacy notice" aria-label="Privacy notice" aria-pressed={showInfo}
-              onClick={() => {setShowInfo(!showInfo); if (!showInfo) log.current?.scrollTo(0, 0);}}><ShieldCheck size={17}/></button>
             {draft.length >= 1800 && <span>{draft.length}/2000</span>}
             {waiting ? <button key="stop" type="button" aria-label="Stop response" title="Stop response" className={s.send} onClick={stop}><Square size={13} fill="currentColor"/></button>
               : <button key="send" type="submit" className={s.send} aria-label="Send message" disabled={!draft.trim()}><ArrowUp size={18}/></button>}

@@ -20,6 +20,7 @@ test("the row menu and drawer act on one listing and permanent deletion removes 
   await button(page, "Restore").click();
   await button(page, "Confirm Restore").click();
   await expect(page.getByRole("heading", { name: "No Archived Listings" })).toBeVisible();
+  await expect(page.getByText(/Archived properties and their activity history/)).toHaveCount(0);
   await button(page, "Listings").click();
   await button(page, "Open Willow House").click();
   const drawer = page.getByRole("dialog", { name: "Willow House" });
@@ -47,6 +48,8 @@ test("the row menu and drawer act on one listing and permanent deletion removes 
   await page.evaluate(() => Reflect.deleteProperty(indexedDB, "open"));
   await button(confirm, "Confirm Delete").click();
   await expect(drawer).toHaveCount(0);
+  // The listing URL is cleared when the drawer finishes its exit animation.
+  await expect(page).toHaveURL(route);
   await page.reload();
   await expect(button(page, "Open Lakeside Loft")).toBeVisible();
   await expect(button(page, "Open Willow House")).toHaveCount(0);

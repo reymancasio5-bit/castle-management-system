@@ -117,8 +117,6 @@ export function ImportCsv({onClose, onImported}: Props) {
             <input type="file" accept=".xlsx,.csv,.tsv,.txt" disabled={!!busy}
               onChange={e => void readFile(e.target.files?.[0], "auto")}/>
           </label>
-          {!file && <p>Choose a monday.com workbook, a Plaky export or another table up to 10 MB.
-            Review the columns before creating a new board. Tasks and projects stay unchanged.</p>}
         </div>
         <div className={styles.controls}>
           {file && !/\.xlsx$/i.test(file.name) && <label>Text Encoding

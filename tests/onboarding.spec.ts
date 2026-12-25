@@ -127,6 +127,7 @@ test("intake validates required fields and duplicate addresses without losing a 
   await button(page, "New Listing").click();
   const form = dialog(page, "New Listing");
   const create = button(form, "Create Listing");
+  await expect(form).toHaveAccessibleDescription("");
   const name = form.getByLabel("Listing Name", { exact: true });
   const address = form.getByLabel("Property Address", { exact: true });
   await create.click();

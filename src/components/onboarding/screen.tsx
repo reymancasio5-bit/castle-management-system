@@ -139,8 +139,9 @@ export default function OnboardingScreen({ section }: {section?: string}) {
         {switchingView ? <LoadingListings/> : !data.listings.length ? <div className={s.empty}>
           <span>{filtered ? <Search/> : archive ? <Archive/> : <HousePlus/>}</span>
           <h2>{query.page > 1 ? "No More Listings" : filtered ? "No Matching Listings" : archive ? "No Archived Listings" : "Add Your First Listing"}</h2>
-          <p>{query.page > 1 ? "Return to the first page to see the current results." : filtered ? "Try a different search or clear the current filters."
-            : archive ? "Archived properties and their activity history will appear here." : "Start with a property name and address. Add contacts and track each step through launch."}</p>
+          {query.page > 1 ? <p>Return to the first page to see the current results.</p>
+            : filtered ? <p>Try a different search or clear the current filters.</p>
+            : !archive && <p>Start with a property name and address. Add contacts and track each step through launch.</p>}
           {query.page > 1 ? <button onClick={() => apply({ page: 1 })}>First Page</button>
             : filtered ? <button onClick={() => reset(true)}>Show All Listings</button>
             : !archive && <button onClick={() => open("new")}><Plus size={16}/>Add First Listing</button>}

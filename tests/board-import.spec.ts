@@ -36,6 +36,8 @@ test("employees import grouped Excel items with Chinese fields and linked update
   await expect(page.getByRole("button", { name: "Open profile menu" })).toHaveAttribute("title", "Joey");
   await expect(page.locator(".castle-sidebar").getByRole("button",{name:"Tasks",exact:true})).toBeVisible();
   const dialog = await openImport(page);
+  await expect(dialog.getByLabel("Excel Or CSV File")).toBeVisible();
+  await expect(dialog).not.toContainText("Choose a monday.com workbook");
   await dialog.getByLabel("Excel Or CSV File").setInputFiles({
     name:"board.xlsx", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer:mondayBook(),
   });

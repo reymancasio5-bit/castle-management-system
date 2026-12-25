@@ -73,11 +73,9 @@ export function NewConversation({ children, className, label = "New message", me
       setName(""); setSelected([]); setSearch(""); setError(""); setVideo(false); setOpen(true);
     }}>{children}</button>
     <Dialog open={open} onOpenChange={value => { if (!loading) setOpen(value); }}>
-      <DialogContent className={s.create}>
+      <DialogContent className={s.create} {...(meeting && { "aria-describedby": undefined })}>
         <DialogTitle>{meeting ? "New meeting" : group ? "New Group" : "New Message"}</DialogTitle>
-        <DialogDescription>{meeting
-          ? `Select 2–${chatGroupLimit - 1} teammates for a one-time meeting. No group chat will be created.`
-          : "Choose a teammate or select several people for a group."}</DialogDescription>
+        {!meeting && <DialogDescription>Choose a teammate or select several people for a group.</DialogDescription>}
         {meeting && <div className={s.meetingType} role="group" aria-label="Meeting type">
           <button type="button" aria-pressed={!video} disabled={loading} onClick={() => setVideo(false)}><Phone size={16}/>Voice</button>
           <button type="button" aria-pressed={video} disabled={loading} onClick={() => setVideo(true)}><Video size={17}/>Video</button>
@@ -101,9 +99,9 @@ export function NewConversation({ children, className, label = "New message", me
           <button type="button" onClick={() => setSelected(selected.filter(id => people.some(p => p.id === id)))}>
             Remove Unavailable Members
           </button></p>}
-        <div className={s.submit}><span aria-live="polite">{meeting && selected.length
-          ? (selected.length + 1) + " people including you"
-          : selected.length ? selected.length + " selected" : "Only registered members"}</span>
+        <div className={s.submit}><span aria-live="polite">{selected.length > 0 && (
+          meeting ? (selected.length + 1) + " people including you" : selected.length + " selected"
+        )}</span>
           <button className={s.primary} disabled={!canSubmit} onClick={() => void submit()}>
             {loading ? "Opening…" : meeting ? "Start meeting" : group ? "Create Group" : "Start Chat"}
           </button>

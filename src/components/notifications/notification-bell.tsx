@@ -148,7 +148,7 @@ function NotificationPanel({ id, messages, unread, syncError, markAlerts, close 
       </> : <div className={styles.empty} role="status">
         <span>{unreadOnly ? <Check size={23}/> : <Bell size={22}/>}</span>
         <strong>{chat?.unread ? "No Other Notifications" : unreadOnly ? "You’re all caught up." : "No Notifications Yet"}</strong>
-        <p>{unreadOnly ? "You’ve read all your work notifications." : "Assignments, mentions, reminders and review requests will appear here."}</p>
+        {unreadOnly && <p>You’ve read all your work notifications.</p>}
       </div>}
     </div>
   </div>;

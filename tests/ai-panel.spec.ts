@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createSeed } from "../src/lib/seed";
 
+const warning = "Castle AI can make mistakes. Double-check important details.";
+
 async function openTeam(page: Page, workspace = createSeed()) {
   await page.route("**/api/**", route => {
     if (new URL(route.request().url()).pathname === "/api/workspace") {
@@ -204,7 +206,8 @@ test("Overview keeps the AI composer inside the assistant panel", async ({ page 
   await page.screenshot({ path: info.outputPath("assistant-overview.png"), animations: "disabled" });
   await shortcut.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(panel.getByText(/OpenAI receives/)).toBeVisible();
+  await expect(panel.getByText(/OpenAI receives/)).toHaveCount(0);
+  await expect(panel.getByText(warning, { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Prompt ideas" }).click();
   const prompt = "Show overdue tasks";
   await panel.locator("form").getByRole("button", { name: prompt }).click();
@@ -230,10 +233,8 @@ test("the dark mobile panel keeps controls in view and wraps long replies", asyn
   await expect(draft).toBeFocused();
   await expect(panel.getByRole("button", { name: "Show overdue tasks" })).toBeInViewport();
   await page.screenshot({ path: info.outputPath("assistant-dark-mobile.png"), animations: "disabled" });
-  await panel.getByRole("button", { name: "Dismiss privacy notice" }).click();
-  await expect(panel.getByText(/OpenAI receives/)).toBeHidden();
-  await panel.getByRole("button", { name: "Privacy notice" }).click();
-  await expect(panel.getByText(/OpenAI receives/)).toBeVisible();
+  await expect(panel.getByText(/OpenAI receives/)).toHaveCount(0);
+  await expect(panel.getByText(warning, { exact: true })).toBeInViewport();
   await draft.fill("List today's work");
   await draft.press("Enter");
   await expect(log).toContainText("A".repeat(320));

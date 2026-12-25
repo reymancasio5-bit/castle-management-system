@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpenText, ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, PanelLeftClose, PanelLeftOpen, TableProperties, UserPlus, Users } from "lucide-react";
+import { BookOpenText, ChartNoAxesColumn, FolderOpen, HousePlus, LayoutDashboard, ListChecks, PanelLeftClose, PanelLeftOpen, TableProperties, Users } from "lucide-react";
 import { pageRole } from "@/lib/page-access";
 import { canOpenScreen, useCastle, type Screen } from "./castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -11,7 +11,7 @@ import { WorkspaceHeader } from "./workspace-header";
 const workGroups = [
   [{id:"dashboard",label:"Overview",Icon:LayoutDashboard},{id:"work",label:"My Work",Icon:ListChecks},{id:"projects",label:"Projects",Icon:FolderOpen},{id:"board",label:"Board",Icon:TableProperties},{id:"onboarding",label:"Onboarding Team",Icon:HousePlus}],
   [{id:"team",label:"Team",Icon:Users},{id:"sop",label:"SOP",Icon:BookOpenText}],
-  [{id:"access",label:"User Access",Icon:UserPlus},{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
+  [{id:"reports",label:"Reports",Icon:ChartNoAxesColumn}],
 ] as const;
 
 const widthKey = "castle-sidebar-width";

@@ -97,6 +97,8 @@ test("the mobile meeting picker can select a group and cancel without calling an
   const picker = page.getByRole("dialog", { name: "New meeting" });
   const start = picker.getByRole("button", { name: "Start meeting" });
   await expect(picker.getByRole("button", { name: "Voice" })).toHaveAttribute("aria-pressed", "true");
+  await expect(picker).not.toContainText(/one-time meeting|Only registered members/);
+  await expect(start).toBeDisabled();
   await picker.getByLabel("Meeting name").fill("Weekly review");
   const teammates = createSeed().employees.slice(1, 5);
   for (const person of teammates) {

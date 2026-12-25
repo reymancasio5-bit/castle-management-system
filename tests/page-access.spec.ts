@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { selectDemoRole } from "./profile-menu";
+import { openProfileMenu, selectDemoRole } from "./profile-menu";
 
 const button = (page: Page, name: string) => page.locator(".castle-sidebar").getByRole("button",{name,exact:true});
 async function editJoey(page: Page) {
@@ -62,7 +62,8 @@ test("admin can grant full page actions, block navigation and deep links, and re
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   await selectDemoRole(page,"Administrator");
-  await button(page,"User Access").click();
+  const menu = await openProfileMenu(page);
+  await menu.getByRole("button",{name:"User Access",exact:true}).click();
   await editJoey(page);
   await dialog.getByRole("button",{name:"Reset To Defaults"}).click();
   await save();

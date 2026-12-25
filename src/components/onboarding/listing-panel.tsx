@@ -337,7 +337,8 @@ export function ListingPanel({
   const [edits, setDraft] = useState<Draft | null>(null);
   // A missing listing during the first fetch must never initialize a blank edit.
   const ready = !loading && !loadError;
-  const draft = edits ?? (ready && !listing ? draftFor(null, employee.id) : null);
+  const creating = ready && !listing;
+  const draft = edits ?? (creating ? draftFor(null, employee.id) : null);
   const [view, setView] = useState<"onboarding" | "activity" | "files">("onboarding");
   const [kind, setKind] = useState<ContactKind>("Note");
   const [note, setNote] = useState("");
@@ -430,7 +431,8 @@ export function ListingPanel({
   }
 
   return <Dialog open={!closing} onOpenChange={open => { if (!open) requestExit("close"); }}>
-    <DialogContent ref={content} className={s.panel} overlayClassName={s.shade} aria-busy={busy || loading}>
+    <DialogContent ref={content} className={s.panel} overlayClassName={s.shade} aria-busy={busy || loading}
+      {...(creating && { "aria-describedby": undefined })}>
       <header className={s.header}>
         <div className={s.eyebrow}>
           <House size={15}/> Onboarding Team
@@ -441,11 +443,10 @@ export function ListingPanel({
           {loading ? "Loading listing…" : loadError ? "Unable To Open Listing" :
             draft ? listing ? "Edit Listing" : "New Listing" : listing?.name}
         </DialogTitle>
-        <DialogDescription className={loading ? s.addressPlaceholder : undefined} role={loadError ? "alert" : undefined}>
+        {!creating && <DialogDescription className={loading ? s.addressPlaceholder : undefined} role={loadError ? "alert" : undefined}>
           {loading ? "Retrieving the latest property details." : loadError ||
-            (draft ? listing ? listing.name : "Enter the name and address. You’re assigned as the specialist by default."
-            : <><MapPin size={15}/>{listing?.address}</>)}
-        </DialogDescription>
+            (draft ? listing?.name : <><MapPin size={15}/>{listing?.address}</>)}
+        </DialogDescription>}
       </header>
       {loading ? <LoadingListing/> : loadError ? <div className={s.body}>
         <button type="button" className={s.primary} data-retry onClick={onRetry}>Try Again</button>

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { selectDemoRole } from "./profile-menu";
+import { openProfileMenu, selectDemoRole } from "./profile-menu";
 
 test("team assignment grants access without promoting employees and revocation blocks deep links", async ({ page }, info) => {
   await page.goto("/#castle/access");
@@ -17,7 +17,8 @@ test("team assignment grants access without promoting employees and revocation b
   await expect(page.getByRole("button",{name:"Open Willow House"})).toBeVisible();
   await expect(page.getByRole("button",{name:"User Access",exact:true})).toHaveCount(0);
   await selectDemoRole(page, "Administrator");
-  await page.getByRole("navigation").getByRole("button",{name:"User Access"}).click();
+  const menu = await openProfileMenu(page);
+  await menu.getByRole("button",{name:"User Access",exact:true}).click();
   await picker.selectOption("Unassigned");
   await save.click();
   await expect(page.getByRole("status").filter({ hasText:"Team updated for Joey" })).toBeVisible();

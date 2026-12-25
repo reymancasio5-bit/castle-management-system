@@ -9,7 +9,6 @@
 .form footer small { margin-right: auto; font-size: 12px }
 .file { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 15px; padding: 14px 17px; align-items: center; background: var(--bd-well); border-radius: 8px; border: 1px dashed var(--bd-border) }
 .file label { font-weight: 600 }
-.file p { grid-column: 2 }
 .file svg { color: var(--bd-green) }
 .file input[type=file]:not([type=checkbox]) { padding: 0; border: none; background: transparent; min-height: 30px; font-weight: 400 }
 .file input::file-selector-button { color:var(--bd-selected-text); background: var(--bd-selected); border-radius: 5px; cursor: pointer; padding: 5px 11px; margin-right: 10px }
@@ -40,6 +39,5 @@
   .list small { grid-row: 2 }
   .file { padding: 11px; grid-template-columns: minmax(0, 1fr) }
   .file svg { display: none }
-  .file p { grid-column: 1 }
   .form footer { gap: 5px }
 }

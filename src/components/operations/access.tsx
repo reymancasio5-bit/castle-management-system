@@ -252,7 +252,6 @@ function Invitations() {
           </> : <>
             <label>Full Name<input name="name" required maxLength={180} autoComplete="off" /></label>
             <label>Access Type<select value={role} onChange={e => setRole(e.target.value as typeof role)}><option>Employee</option><option>Manager</option></select></label>
-            <p className={styles.hint}>{accessSummary[role]}</p>
             <label>Team<select name="team" value={team} onChange={event => setTeam(event.target.value)}>
               {teams.map(name => <option key={name} value={name}>{teamLabel(name)}</option>)}
             </select></label>
@@ -268,8 +267,6 @@ function Invitations() {
             initialAction="reactivate" onClose={() => setRestoreId(undefined)} />}
       </section>
       <section className="ops-card"><SectionTitle icon={Mail} title="Pending Invitations" />
-        {localAuth && pending.length > 0 &&
-          <p className="ops-muted text-sm">Links work once and expire after seven days. Each copy creates a new link and cancels the previous one for that invitation.</p>}
         {accepted && <article className="invite-row" role="status">
           <strong>{accepted.name} · Accepted</strong><a className="ops-inline" href="#castle/access">View Active Users</a>
         </article>}

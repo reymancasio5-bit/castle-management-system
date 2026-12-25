@@ -1,5 +1,24 @@
 import { test, expect } from "@playwright/test";
 import { openProfileMenu, profileButton } from "./profile-menu";
+import { createSeed } from "../src/lib/seed";
+
+test("signed-in admins can manage pending invitations from their profile without extra guides", async ({ page }) => {
+  const workspace = createSeed();
+  workspace.invitations.push({ id: "invite1", email: "alex@example.test", name: "Alex Rivera",
+    role: "Employee", createdAt: new Date().toISOString(), status: "Pending" });
+  await page.route("**/api/**", route => new URL(route.request().url()).pathname === "/api/workspace"
+    ? route.fulfill({ json: { mode: "api", localAuth: true, workspace } }) : route.abort());
+  await page.goto("/#castle/dashboard");
+  const menu = await openProfileMenu(page);
+  await menu.getByRole("button", { name: "User Access" }).click();
+  await page.getByRole("link", { name: "Pending Invitations", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Copy Invitation Link" })).toBeVisible();
+  await expect(page.getByText(/Links work once/)).toHaveCount(0);
+  for (const role of ["Employee", "Manager"]) {
+    await page.getByLabel("Access Type").selectOption(role);
+    await expect(page.getByText(/Full access to/)).toHaveCount(0);
+  }
+});
 
 for (const role of ["Employee", "Manager"]) {
   test(`admin invites a ${role} and the recipient gets the assigned workspace`, async ({ page, context }) => {

@@ -24,6 +24,7 @@ test("the top-right avatar opens the signed-in profile and links to editing", as
   const sidebar = page.locator(".castle-sidebar");
   await expect(sidebar).not.toContainText("Arfey Li");
   await expect(sidebar.getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: "User Access", exact: true })).toHaveCount(0);
   const menu = await openProfileMenu(page);
   await expectTopRightMenu(page, menu);
   await expect(menu.locator(".profile-heading")).toContainText("Arfey Li");
@@ -152,6 +153,7 @@ test("Board defaults to the icon rail and remembers an explicit navigation choic
   await expect(sidebar).toHaveCSS("width", "68px");
   await expect(handle).toBeHidden();
   await expect(navButton("Expand navigation")).toHaveAttribute("aria-expanded", "false");
+  await expect(navButton("User Access")).toHaveCount(0);
   for (const section of [".main-content", ".workspace-header"]) {
     await expect.poll(() => page.locator(section).evaluate(node => node.getBoundingClientRect().left)).toBe(68);
   }
@@ -204,13 +206,14 @@ test("mobile navigation opens Projects and the profile menu opens Settings",asyn
   await page.getByRole("button",{name:"Open navigation"}).click();
   const drawer=page.getByRole("dialog",{name:"Navigation"});
   await expect(drawer.locator(".castle-logo")).toBeVisible();
-  await expect(drawer.getByRole("button",{name:/^(Light|Dark|Sign out|Settings)$/})).toHaveCount(0);
+  await expect(drawer.getByRole("button",{name:/^(Light|Dark|Sign out|Settings|User Access)$/})).toHaveCount(0);
   await expect(drawer).not.toContainText("Arfey Li");
   await expect(drawer.getByRole("button",{name:"Projects",exact:true})).toHaveAttribute("aria-current","page");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   const menu=await openProfileMenu(page);
   await expectTopRightMenu(page,menu);
+  await expect(menu.getByRole("button",{name:"User Access",exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath("profile-mobile.png"),animations:"disabled"});
   await menu.getByRole("button",{name:"Settings",exact:true}).click();

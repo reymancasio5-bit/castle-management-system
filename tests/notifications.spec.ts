@@ -271,6 +271,7 @@ test("a demo manager with no messages sees an empty panel without other users' n
   await expect(page.getByRole("heading", { name: "Organization Overview" })).toBeVisible();
   await button(page, "Open notifications").click();
   await expect(panel(page)).toContainText("No Notifications Yet");
+  await expect(panel(page)).not.toContainText("Assignments, mentions, reminders");
   await expect(taskLinks(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("empty.png"), animations: "disabled" });
 });
