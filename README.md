@@ -38,7 +38,7 @@ For a browser demo, set `CASTLE_DATA_MODE=demo` or start with no configuration. 
 | User access | Administrators can invite people, manage page access, roles and teams, transfer open work and review access history. |
 | Messages | Chat with registered members, exchange photos and files, start voice or video calls and group meetings, and share your screen. Available in PostgreSQL mode. |
 | Notifications | Use the bell beside your initials to open a linked task, project or board mention, mark a notification read or unread, or mark all as read. |
-| AI Assistant | Use the sparkle button next to Messages for answers about your visible work. Signed-in PostgreSQL accounts with Assistant access can use it when OpenAI is configured. |
+| AI Assistant | Use the crowned Castle AI icon next to Messages for answers about your visible work. Signed-in PostgreSQL accounts with Assistant access can use it when OpenAI is configured. |
 | Reports | Filter by dates and team, inspect trends and progress, and export the filtered work as CSV. |
 | Settings | Choose Light or Dark, update your profile and notification preferences, manage organization settings as an administrator and inspect integrations. |
 
@@ -74,7 +74,9 @@ Check **Pending invitations** for outstanding links and **Access history** to se
 
 ### AI Assistant and automatic listing analysis
 
-Use the sparkle button in the top right corner. Castle sends the question, up to six previous messages and a limited summary of visible tasks and projects to OpenAI. Task and project titles may contain sensitive information. Leave credentials and confidential details out of titles and chat. Clear the conversation with the trash button. Chat stays in the current browser session's memory. The assistant cannot edit records.
+Open the crowned Castle AI icon in the top right corner or use **Ask Castle AI** on Overview on larger screens. Use **Start new chat** for a fresh conversation and **Chat history** to switch between recent chats. The tab keeps up to ten previous chats in memory until you reload or sign out. Use the trash button to clear the current conversation.
+
+Castle sends the question, up to six previous messages from that conversation and a limited summary of visible tasks and projects to OpenAI. Task and project titles may contain sensitive information. Leave credentials and confidential details out of titles and chat. The assistant cannot edit records.
 
 Opening an active listing shows a brief analysis in the Next Step area for users with both Onboarding Team and Assistant access. The analysis uses stage, checklist progress, risk, issue counts and dates. It excludes the address, contact details, files, property notes and other free text. Manual next steps stay separate.
 

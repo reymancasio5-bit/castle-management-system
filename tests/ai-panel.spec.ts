@@ -75,6 +75,143 @@ test("the header assistant displays server replies, carries history and clears t
   await expect(page.getByRole("dialog", { name: "Notifications" })).toBeVisible();
 });
 
+test("expanding preserves drafts and switching chats isolates their histories", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { trigger, panel, draft, log } = await openTeam(page);
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const first = "What is due today?";
+  const second = "Which projects are active?";
+  const followUp = "What should I review first?";
+  const answers = ["The monthly statement is due today.", "Two projects are active.", "Check the statement totals."];
+  const requests: unknown[] = [];
+  await page.route("**/api/ai", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { text: answers[requests.length - 1] } });
+  });
+
+  await trigger.click();
+  await expect(draft).toBeFocused();
+  await page.screenshot({ path: info.outputPath("assistant-welcome.png"), animations: "disabled" });
+  const width = () => panel.evaluate(el => el.clientWidth);
+  const docked = await width();
+  await draft.fill(first);
+  await button("Expand assistant").click();
+  await expect.poll(width).toBeGreaterThan(docked);
+  await expect(draft).toHaveValue(first);
+  await draft.press("Enter");
+  await expect(log).toContainText(answers[0]);
+  await page.screenshot({ path: info.outputPath("assistant-expanded.png"), animations: "disabled" });
+  await button("Restore assistant").click();
+  await expect.poll(width).toBe(docked);
+  await expect(log).toContainText(answers[0]);
+
+  await button("Start new chat").click();
+  await expect(log).toBeEmpty();
+  await draft.fill(second);
+  await draft.press("Enter");
+  await expect(log).toContainText(answers[1]);
+  await button("Chat history").click();
+  await panel.getByRole("button", { name: first }).click();
+  await expect(log).toContainText(answers[0]);
+  await expect(log).not.toContainText(answers[1]);
+  await draft.fill(followUp);
+  await draft.press("Enter");
+  await expect(log).toContainText(answers[2]);
+  expect(requests).toEqual([
+    { type: "chat", message: first, history: [] },
+    { type: "chat", message: second, history: [] },
+    { type: "chat", message: followUp, history: [{ role: "user", text: first }, { role: "assistant", text: answers[0] }] },
+  ]);
+});
+
+test("stopping a response restores the draft and keeps late replies out of the chat", async ({ page }) => {
+  const { trigger, panel, draft, log } = await openTeam(page);
+  const prompt = "Summarize my projects.";
+  const release = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const requests: unknown[] = [];
+  await page.route("**/api/ai", async route => {
+    requests.push(route.request().postDataJSON());
+    const first = requests.length === 1;
+    if (first) await release.promise;
+    await route.fulfill({ json: { text: first ? "Outdated reply" : "One project is active." } });
+    if (first) delivered.resolve();
+  });
+  await trigger.click();
+  await draft.fill(prompt);
+  try {
+    await draft.press("Enter");
+    await expect.poll(() => requests.length).toBe(1);
+    const canceled = page.waitForEvent("requestfailed", request => request.url().endsWith("/api/ai"));
+    await panel.getByRole("button", { name: "Stop response" }).click();
+    await canceled;
+    await expect(draft).toHaveValue(prompt);
+    await expect(draft).toBeEditable();
+    await expect(log).toBeEmpty();
+    await draft.press("Enter");
+    await expect(log).toContainText("One project is active.");
+  } finally { release.resolve(); }
+  await delivered.promise;
+  await expect(log).not.toContainText("Outdated reply");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  expect(requests).toEqual(Array(2).fill({ type: "chat", message: prompt, history: [] }));
+});
+
+test("Overview offers a dismissible quick prompt and suggestions wait for confirmation", async ({ page }, info) => {
+  const { panel, trigger, draft, log } = await openTeam(page);
+  const quick = page.getByRole("textbox", { name: "Ask Castle AI" });
+  const requests: unknown[] = [];
+  await page.route("**/api/ai", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { text: "No overdue tasks." } });
+  });
+  await expect(quick).toBeHidden();
+  await page.goto("/#castle/dashboard");
+  await expect(quick).toBeVisible();
+  await page.screenshot({ path: info.outputPath("assistant-launcher.png"), animations: "disabled" });
+  await quick.focus();
+  await expect(page.getByText(/OpenAI receives/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("assistant-overview.png"), animations: "disabled" });
+  const prompt = "Show overdue tasks";
+  await page.getByRole("button", { name: prompt }).click();
+  await expect(draft).toHaveValue(prompt);
+  await expect(draft).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await page.screenshot({ path: info.outputPath("assistant-docked.png"), animations: "disabled" });
+  await panel.getByRole("button", { name: "Close assistant" }).click();
+  await expect(quick).toHaveValue(prompt);
+  await quick.press("Enter");
+  await expect(log).toContainText("No overdue tasks.");
+  expect(requests).toEqual([{ type: "chat", message: prompt, history: [] }]);
+  await panel.getByRole("button", { name: "Close assistant" }).click();
+  await page.getByRole("button", { name: "Hide quick prompt" }).click();
+  await expect(quick).toBeHidden();
+  await page.getByRole("button", { name: "Open Assistant", exact: true }).click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(log).toContainText("No overdue tasks.");
+});
+
+test("the dark mobile panel keeps controls in view and wraps long replies", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("castle-dark", "true"));
+  const { trigger, panel, draft, log } = await openTeam(page);
+  await page.route("**/api/ai", route => route.fulfill({ json: { text: "A".repeat(320) } }));
+  await trigger.click();
+  await expect(draft).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Show overdue tasks" })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("assistant-dark-mobile.png"), animations: "disabled" });
+  await panel.getByRole("button", { name: "Dismiss privacy notice" }).click();
+  await expect(panel.getByText(/OpenAI receives/)).toBeHidden();
+  await panel.getByRole("button", { name: "Privacy notice" }).click();
+  await expect(panel.getByText(/OpenAI receives/)).toBeVisible();
+  await draft.fill("List today's work");
+  await draft.press("Enter");
+  await expect(log).toContainText("A".repeat(320));
+  expect(await log.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(panel.getByRole("button", { name: "Copy reply" })).toBeInViewport();
+  await expect(draft).toBeInViewport();
+});
+
 test("on mobile, missing AI configuration preserves the question without inventing a reply", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 667 });
   const { trigger, panel, draft, log } = await openTeam(page);
@@ -83,6 +220,8 @@ test("on mobile, missing AI configuration preserves the question without inventi
     status: 503, json: { error: { code: "AI_NOT_CONFIGURED", message } },
   }));
   await trigger.click();
+  await expect(panel.getByRole("button", { name: /Summarize this week/ })).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: info.outputPath("assistant-mobile-welcome.png"), animations: "disabled" });
   const prompt = "Show overdue tasks";
   await draft.fill(prompt);
   await draft.press("Enter");
@@ -121,4 +260,6 @@ test("a team member without Assistant access has no chat launcher", async ({ pag
   const { trigger, panel } = await openTeam(page, workspace);
   await expect(trigger).toHaveCount(0);
   await expect(panel).toHaveCount(0);
+  await page.goto("/#castle/dashboard");
+  await expect(page.getByRole("textbox", { name: "Ask Castle AI" })).toHaveCount(0);
 });

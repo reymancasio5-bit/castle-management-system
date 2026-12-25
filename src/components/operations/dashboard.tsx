@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import {
   Activity, ArrowDown, ArrowUpRight, CalendarDays, CheckCheck, ChevronRight,
-  CircleCheck, Clock3, FolderKanban, Layers3, ListChecks, Sparkles, UserPlus, UsersRound,
+  CircleCheck, Clock3, FolderKanban, Layers3, ListChecks, UserPlus, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { useCastle } from "@/components/castle-context";
@@ -12,6 +12,7 @@ import { hasPage, pageRole } from "@/lib/page-access";
 import { isActiveMember } from "@/lib/teams";
 import { workScope } from "@/lib/work-access";
 import { Avatar, Drawer, TaskRows } from "../work/elements";
+import { CastleAgent } from "./castle-agent";
 import { Personnel } from "./personnel";
 import { OperationsRegister } from "./operations-register";
 import { dateKey, dayOffset, isOverdue, plural, prettyDate, progressByProject, visibleWork } from "./metrics";
@@ -97,7 +98,7 @@ function TaskStatus({ tasks, completed, onSelect }: {
     </div>
     <div className={styles.summary}>
       <span><CircleCheck size={16} aria-hidden/>{completed} completed in the last 7 days</span>
-      {hasPage(employee, "assistant") && <button type="button" onClick={() => navigate("assistant")}><Sparkles size={15} aria-hidden/>Open Assistant</button>}
+      {hasPage(employee, "assistant") && <button type="button" onClick={() => navigate("assistant")}><CastleAgent size={20}/>Open Assistant</button>}
     </div>
   </section>;
 }

@@ -301,8 +301,8 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
     }
   }
   :is(.ops-btn, .cw-btn, .action-button, .ops-round, .dialog-close,
-    .cw-iconbtn, .ops-composer button, .workspace-header > button,
-    .cw-pager button, .ops-suggestions button):enabled:active {
+    .cw-iconbtn, .workspace-header > button,
+    .cw-pager button):enabled:active {
     scale: .96;
     transition-duration: 80ms;
   }
@@ -357,10 +357,10 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
   }
 
   @media (hover: hover) {
-    :is(.ops-btn, .cw-btn, .action-button, .ops-suggestions button) {
+    :is(.ops-btn, .cw-btn, .action-button) {
       position: relative;
     }
-    :is(.ops-btn, .cw-btn, .action-button, .ops-suggestions button)::after {
+    :is(.ops-btn, .cw-btn, .action-button)::after {
       content: "";
       position: absolute;
       inset: 0;
@@ -371,7 +371,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
       clip-path: ellipse(0 0 at 10% 50%);
       transition: clip-path 320ms var(--flow);
     }
-    :is(.ops-btn, .cw-btn, .action-button, .ops-suggestions button):enabled:hover::after {
+    :is(.ops-btn, .cw-btn, .action-button):enabled:hover::after {
       clip-path: ellipse(110% 170% at 10% 50%);
     }
     .nav-group button:hover::before {
@@ -387,7 +387,7 @@ button > svg, .cw-search svg, .cw-inline svg, .cw-status svg, .castle-toast svg,
       translate: 0 -2px;
       box-shadow: 0 7px 20px #0b203912;
     }
-    :is(.ops-btn, .cw-btn, .action-button, .ops-composer button):enabled:hover {
+    :is(.ops-btn, .cw-btn, .action-button):enabled:hover {
       box-shadow: 0 3px 10px #122c4824;
     }
     :is(.dialog-close, .workspace-header > button, .cw-switch button[aria-pressed=false],
