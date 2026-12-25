@@ -42,7 +42,7 @@ export async function messagePage(db: PoolClient, viewer: string, id: string,
   return { hasMore: rows.length > pageSize, messages: rows.slice(0, pageSize).reverse() };
 }
 
-type Overview = Pick<ChatSync, "contacts" | "conversations">;
+type Overview = Pick<ChatSync, "contacts" | "conversations" | "meetings">;
 type Sync = Extract<ChatCommand, { type: "sync" }>;
 
 export async function syncChats(db: PoolClient, viewerId: string, command: Sync): Promise<ChatSync> {
@@ -60,7 +60,13 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
   // The regular poll needs no message history or attachment bytes. Use a single
   // statement for presence, registered contacts, participant state and unread counts.
   const { rows: [overview] } = await db.query<Overview>(`
-    WITH heartbeat AS (
+    WITH expired_rooms AS (
+      -- No permanent chat backs a standalone room. Sweep abandoned rooms
+      -- after the last live participant expires, even if nobody calls again.
+      DELETE FROM chat_meetings m WHERE m.conversation_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM chat_meeting_participants p
+          WHERE p.meeting_id = m.id AND p.seen_at > now() - interval '90 seconds')
+    ), heartbeat AS (
       INSERT INTO chat_presence(employee_id)
       SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM chat_presence
         WHERE employee_id = $1 AND seen_at > now() - interval '12 seconds')
@@ -103,6 +109,9 @@ export async function syncChats(db: PoolClient, viewerId: string, command: Sync)
       ORDER BY me.pinned DESC, COALESCE(last_message.created_at, c.created_at) DESC, c.id
     )
     SELECT (SELECT json_agg(contacts ORDER BY name, id) FROM contacts) AS contacts,
+      COALESCE((SELECT json_agg(s.info ORDER BY s.ring_until DESC)
+        FROM chat_meeting_invitees i JOIN chat_meeting_status s ON s.id = i.meeting_id
+        WHERE i.employee_id = $1 AND s.state IN ('ringing', 'active')), '[]') AS meetings,
       COALESCE((SELECT json_agg(chats) FROM chats), '[]') AS conversations`, [viewerId]);
   const result: ChatSync = { ...overview, viewerId, incoming: await incomingCall(db, viewerId) };
   if (id) {

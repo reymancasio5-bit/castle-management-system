@@ -153,4 +153,49 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   for (const cookie of [admin, manager]) await run(cookie, { type: "declineMeeting", id: unanswered.call.id });
   assert.equal((await run<MeetingSync>(member, { ...poll(caller), id: unanswered.call.id })).state, "declined");
   console.log("Direct and group calls, screen sharing, private signaling and independent departures passed.");
+
+  // Meet is a private invitation. Even though these three people already
+  // share a chat, this room must be independent of it and leave no thread.
+  const users = [member, manager, admin];
+  const before = await Promise.all(users.map(overview));
+  const [self, leadId, adminId] = before.map(state => state.viewerId);
+  const startRoom = { type: "startRoom" as const, tab: caller, name: "Team review", memberIds: [leadId, adminId], video: true };
+  for (const memberIds of [[self, leadId], [adminId, adminId], [leadId], [adminId, randomUUID()], Array(50).fill(leadId)]) {
+    assert.equal((await post(member, { ...startRoom, memberIds })).status, 400);
+  }
+  const standalone = await run<CallSetup>(member, startRoom);
+  const roomId = standalone.call.id;
+  assert(standalone.participantId);
+  assert.equal(standalone.call.conversationId, null);
+  assert.equal(standalone.call.groupName, startRoom.name);
+  assert.equal((await post(member, startRoom)).status, 409);
+  for (const cookie of [manager, admin]) {
+    const state = await overview(cookie);
+    assert.equal(state.incoming?.id, roomId);
+    assert.equal(state.incoming.conversationId, null);
+    assert.equal(state.meetings?.[0]?.id, roomId);
+    assert(!room(state));
+  }
+  for (const action of [{ type: "history" }, { type: "send", body: "No chat", nonce: randomUUID() }, { type: "sync" }]) {
+    assert.equal((await post(member, { ...action, conversationId: roomId }, "")).status, 404);
+  }
+  await run(admin, { type: "declineMeeting", id: roomId });
+  await run(manager, { ...join, id: roomId });
+  const lateRoom = await overview(admin);
+  assert.equal(lateRoom.incoming, null);
+  assert.equal(lateRoom.meetings?.[0]?.id, roomId);
+  await run(admin, { ...join, id: roomId, tab: thirdTab });
+  const live = await run<MeetingSync>(member, { ...poll(caller), id: roomId });
+  assert.equal(live.peers.length, 2);
+  await run(member, { ...leave, id: roomId });
+  assert.equal((await run<MeetingSync>(manager, { ...poll(callee), id: roomId })).state, "active");
+  await run(manager, { ...leave, tab: callee, id: roomId });
+  assert.equal((await run<MeetingSync>(admin, { ...poll(thirdTab), id: roomId })).state, "ended");
+  for (const [i, cookie] of users.entries()) {
+    const state = await overview(cookie);
+    assert.deepEqual(state.meetings, []);
+    assert.deepEqual(state.conversations, before[i].conversations);
+  }
+  assert.equal((await post(manager, { ...join, id: roomId })).status, 404);
+  console.log("Temporary meeting invitations, late join, cleanup and unchanged conversation lists passed.");
 }

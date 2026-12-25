@@ -1,31 +1,33 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { EyeOff, Maximize, Mic, MicOff, Minimize, Minus, Phone, PhoneOff, ScreenShare,
+import { CircleDot, EyeOff, Maximize, Mic, MicOff, Minimize, Minus, Phone, PhoneOff, ScreenShare,
   ScreenShareOff, Square, Users, Video, VideoOff, Volume2, X } from "lucide-react";
 import type { CallInfo } from "@/lib/calls";
 import type { Conversation } from "@/lib/messenger";
 import { callTone } from "./call-tone";
 import { blockedMessage, callChannel, openCallTab, takeCall, resolveCall, type Destination } from "./call-tab";
 import { CallSession, declineCall, type CallView } from "./calls-session";
+import type { RecordingState } from "./recording-client";
 import styles from "./calls.module.css";
 
-type Props = { viewerId: string; incoming?: CallInfo | null; children: ReactNode; onMeetingCreated: (id: string) => void };
+type Props = { viewerId: string; incoming?: CallInfo | null; children: ReactNode };
 type Controls = {
   startCall: (chat: Pick<Conversation, "id" | "meeting">, video: boolean) => void;
   startMeeting: (memberIds: string[], name: string, video: boolean) => boolean;
+  joinMeeting: (room: CallInfo) => void;
   busy: boolean;
   indicator?: ReactNode;
 };
-const Context = createContext<Controls>({ startCall: () => {}, startMeeting: () => false, busy: true });
+const Context = createContext<Controls>({ startCall: () => {}, startMeeting: () => false, joinMeeting: () => {}, busy: true });
 export const useCalls = () => useContext(Context);
 
 export function CallProvider(props: Props) {
   return <Calls key={props.viewerId} {...props}/>;
 }
 
-function Calls({ viewerId, incoming, children, onMeetingCreated }: Props) {
+function Calls({ viewerId, incoming, children }: Props) {
   const channel = useRef<BroadcastChannel | null>(null);
   const launched = useRef<ReturnType<typeof openCallTab>>(null);
   const [active, setActive] = useState("");
@@ -33,7 +35,6 @@ function Calls({ viewerId, incoming, children, onMeetingCreated }: Props) {
   const [notice, setNotice] = useState("");
   const ring = incoming && incoming.id !== ignored && !active ? incoming : null;
   const busy = !!active || !!ring;
-  const created = useEffectEvent(onMeetingCreated);
   const lastSeen = useRef(0);
   useEffect(() => {
     const calls = callChannel(viewerId);
@@ -47,7 +48,6 @@ function Calls({ viewerId, incoming, children, onMeetingCreated }: Props) {
         setActive(data.launchId);
       }
       if (data.type === "ended") setActive(id => id === data.launchId ? "" : id);
-      if (data.type === "created" && data.launchId === launched.current?.launchId) created(data.conversationId);
     };
     calls.postMessage({ type: "check" });
     return () => { channel.current = null; calls.close(); };
@@ -99,13 +99,17 @@ function Calls({ viewerId, incoming, children, onMeetingCreated }: Props) {
       if (!busy) launch({ conversationId: chat.id, answerId: chat.meeting?.id }, video);
     },
     startMeeting: (memberIds, name, video) => !busy && launch({ memberIds, name }, video),
+    joinMeeting(room) {
+      if (!busy) launch({ conversationId: null, answerId: room.id }, room.video);
+    },
   }), [launch, busy, active]);
 
   return <Context.Provider value={controls}>
     {children}
     {(ring || notice) && createPortal(<section className={styles.float} aria-label="Castle call">
       {ring && <Incoming key={ring.id} call={ring}
-        answer={() => launch({ conversationId: ring.conversationId, answerId: ring.id }, ring.video)}
+        answer={() => launch(ring.conversationId ? { conversationId: ring.conversationId, answerId: ring.id }
+          : { conversationId: null, answerId: ring.id }, ring.video)}
         decline={() => {
           dismissRing(ring.id);
           void declineCall(ring).catch(error => setNotice(error.message));
@@ -120,6 +124,14 @@ function Calls({ viewerId, incoming, children, onMeetingCreated }: Props) {
 export function CallTab() {
   const session = useRef<CallSession | null>(null);
   const [view, setView] = useState<CallView>();
+  const [recording, setRecording] = useState<RecordingState>({});
+  const protect = recording.delivering || recording.retry || recording.notice?.owner;
+  useEffect(() => {
+    if (!protect) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [protect]);
   const [hidden, setHidden] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -155,10 +167,9 @@ export function CallTab() {
         announce();
         timer = setInterval(announce, 5000);
       }
-      const { conversationId, video, groupName, answering } = await resolveCall(pending, controller.signal);
+      const { target, video, groupName, answering } = await resolveCall(pending, controller.signal);
       if (controller.signal.aborted) return;
-      if ("memberIds" in pending.destination) channel?.postMessage({ type: "created", launchId, conversationId });
-      session.current = new CallSession(conversationId, video, groupName, answering, setView, finish);
+      session.current = new CallSession(target, video, groupName, answering, setView, finish, setRecording);
       await session.current.connect();
     }
     window.addEventListener("pagehide", exit);
@@ -171,13 +182,17 @@ export function CallTab() {
     };
   }, []);
 
+  const record = () => void session.current?.recording?.start();
+  const panel = <RecordingPanel state={recording} stop={() => session.current?.recording?.stop()}/>;
   return <main className={styles.room}>
     <header><span><Phone size={18}/> Castle</span>{view && <span>Keep this tab open to stay connected.</span>}</header>
     {!view ? <div className={styles.result}>
       {notice ? <PhoneOff/> : <Phone/>}
       <h1 role="status">{notice || "Opening call…"}</h1>
-      {notice && <button onClick={() => window.close()}>Close tab</button>}
+      {panel}
+      {notice && !recording.delivering && <button onClick={() => window.close()}>Close tab</button>}
     </div> : <>
+      {hidden && panel}
       {hidden && <div className={styles.hiddenBar}>
         <Control label="Show Call" action={() => setHidden(false)}>
           {view.muted ? <MicOff/> : <Phone/>}Show Call{view.started && <Duration since={view.started}/>}
@@ -187,12 +202,29 @@ export function CallTab() {
       </div>}
       <section className={styles.float} data-hidden={hidden} aria-label="Castle call">
         {view.participants.map(person => person.media && <Sound key={person.id} stream={person.media}/>)}
-        {!hidden && <ActiveCall view={view} mute={() => session.current?.toggleMute()} hide={() => setHidden(true)}
+        {!hidden && <ActiveCall view={view} panel={panel}
+          record={recording.notice || recording.starting || recording.delivering || recording.retry ? undefined : record}
+          mute={() => session.current?.toggleMute()} hide={() => setHidden(true)}
           camera={() => void session.current?.toggleCamera()} share={() => void session.current?.toggleScreen()}
           end={() => session.current?.end()}/>}
       </section>
     </>}
   </main>;
+}
+
+function RecordingPanel({ state, stop }: { state: RecordingState; stop: () => void }) {
+  const { notice, message, retry } = state;
+  if (!notice && !message) return null;
+  return <div className={styles.recordPanel} data-live={!!notice} aria-live="polite">
+    {notice && <div>
+      <strong><CircleDot size={16} aria-hidden/>Recording</strong>
+      <button type="button" onClick={stop}>Stop recording</button>
+    </div>}
+    {message && <div>
+      <span role="status">{message}</span>
+      {retry && <button type="button" onClick={retry}>Retry delivery</button>}
+    </div>}
+  </div>;
 }
 function Avatar({ peer }: { peer: CallInfo["peer"] }) {
   return <span aria-hidden className={styles.avatar} style={{ backgroundColor: peer.color }}>{peer.initials}</span>;
@@ -310,7 +342,8 @@ function Control({ label, action, children, pressed, disabled, className }: {
 
 type Mode = "normal" | "minimized" | "maximized";
 
-function ActiveCall({ view, mute, camera, share, hide, end }: {
+function ActiveCall({ view, mute, camera, share, hide, end, panel, record }: {
+  panel: ReactNode; record?: () => void;
   view: CallView; mute: () => void; camera: () => void; share: () => void; hide: () => void; end: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("normal");
@@ -349,6 +382,7 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
       </div>
     </div>
     {stage && <Stage view={view}/>}
+    {panel}
     {view.startingCamera && <p className={styles.warning} role="status">Waiting for camera access…</p>}
     {view.cameraError && <p className={styles.warning} role="status">{view.cameraError}</p>}
     {view.shareError && <p className={styles.warning} role="status">{view.shareError}</p>}
@@ -361,6 +395,10 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
         {view.startingCamera ? <X/> : view.camera ? <Video/> : <VideoOff/>}
       </Control>}
       {view.started && shareButton}
+      {view.started && record && <Control label="Record meeting" action={record} className={styles.record}
+        disabled={view.status !== "Connected" || participants.some(p => p.state !== "connected")}>
+        <CircleDot/>{!small && <span>Record</span>}
+      </Control>}
       <Control label={groupName ? "Leave Meeting" : "End Call"} className={styles.end} action={end}><PhoneOff/></Control>
     </div>
   </div>;

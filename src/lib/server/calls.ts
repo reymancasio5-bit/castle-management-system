@@ -9,6 +9,7 @@ import { headers, mutationBody } from "../gateway";
 import { messagingEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { checkAvailable, enterMeeting, meetingCommand } from "./meetings";
+import { recordingNotice } from "./recordings";
 import { messengerSession } from "./messenger-files";
 import { databaseFailure } from "./routes";
 
@@ -66,7 +67,7 @@ export async function incomingCall(db: PoolClient, viewerId: string): Promise<Ca
       AND ${messagingEmployeeSql}
     UNION ALL
     SELECT jsonb_set(s.info, '{expiresAt}', to_jsonb(s.ring_until)), s.ring_until, 2
-    FROM chat_meeting_status s JOIN chat_members me ON me.conversation_id = s.conversation_id
+    FROM chat_meeting_status s JOIN chat_meeting_roster me ON me.meeting_id = s.id
     WHERE me.employee_id = $1 AND s.state IN ('ringing', 'active') AND s.ring_until > now()
       AND NOT ($1 = ANY(s.responded))
       AND NOT EXISTS (SELECT 1 FROM chat_calls WHERE $1 IN (caller_id, callee_id)
@@ -99,7 +100,7 @@ async function start(db: PoolClient, viewerId: string, input: Extract<CallReques
 }
 
 async function execute(db: PoolClient, viewerId: string, input: CallRequest): Promise<CallSetup | CallSync | MeetingSync | {ok:true}> {
-  if (input.type === "startMeeting" || input.type === "joinMeeting") {
+  if (input.type === "startRoom" || input.type === "startMeeting" || input.type === "joinMeeting") {
     return { ...await enterMeeting(db, viewerId, input), iceServers: iceServers() };
   }
   if (input.type === "syncMeeting" || input.type === "leaveMeeting" || input.type === "declineMeeting") {
@@ -173,7 +174,15 @@ export async function calls(request: NextRequest) {
   try {
     const cookie = messengerSession(request);
     const input = callRequest.parse(await mutationBody(request));
-    const result = await transaction(async db => execute(db, await sessionViewer(db, cookie, "messages"), input));
+    const result = await transaction(async db => {
+      const viewerId = await sessionViewer(db, cookie, "messages");
+      const result = await execute(db, viewerId, input);
+      return input.type === "sync" || input.type === "syncMeeting"
+        ? { ...result, recording: await recordingNotice(db, input.id, viewerId, input.tab,
+          "peers" in result ? result.peers.map(peer => peer.peer.id) :
+            "state" in result && result.state !== "active" ? [] : undefined) }
+        : result;
+    });
     return NextResponse.json(result, { headers });
   } catch (error) { return databaseFailure(error); }
 }

@@ -76,7 +76,7 @@ export function NewConversation({ children, className, label = "New message", me
       <DialogContent className={s.create}>
         <DialogTitle>{meeting ? "New meeting" : group ? "New Group" : "New Message"}</DialogTitle>
         <DialogDescription>{meeting
-          ? `Select 2–${chatGroupLimit - 1} teammates. Starting the meeting creates a group chat and calls everyone you select.`
+          ? `Select 2–${chatGroupLimit - 1} teammates for a one-time meeting. No group chat will be created.`
           : "Choose a teammate or select several people for a group."}</DialogDescription>
         {meeting && <div className={s.meetingType} role="group" aria-label="Meeting type">
           <button type="button" aria-pressed={!video} disabled={loading} onClick={() => setVideo(false)}><Phone size={16}/>Voice</button>
@@ -163,10 +163,12 @@ function QuickStart({ contact, compact }: { contact: ChatContact; compact?: bool
 }
 
 export function Directory() {
-  const { contacts, conversations, viewerId, loading, error, filter, setFilter, open, archiveId } = useChat();
+  const { contacts, conversations, meetings, viewerId, loading, error, filter, setFilter, open, archiveId } = useChat();
+  const { busy, joinMeeting } = useCalls();
   const [search, setSearch] = useState("");
   const term = search.trim().toLowerCase();
   const archived = filter === "Archived";
+  const rooms = filter === "All" ? meetings.filter(room => room.groupName?.toLowerCase().includes(term)) : [];
   const matchesName = (chat: Conversation) => chatName(chat, contacts, viewerId).toLowerCase().includes(term);
   const messageArchives = archived ? conversations.filter(chat => chat.archivedCount && matchesName(chat)) : [];
   const chats = conversations.filter(chat => !!chat.archived === archived && matchesName(chat) &&
@@ -189,6 +191,12 @@ export function Directory() {
       </div>
     </div>
     <div className={s.results}>
+      {!!rooms.length && <h3>Live meetings</h3>}
+      {rooms.map(room => <button key={room.id} className={s.item} disabled={busy}
+        aria-label={"Join " + room.groupName} onClick={() => joinMeeting(room)}>
+        <span className={s.avatar}>{room.video ? <Video/> : <Phone/>}</span>
+        <span className={s.label}><strong>{room.groupName}</strong><small>Join {room.video ? "video" : "voice"} meeting</small></span>
+      </button>)}
       {error && <p className={s.error} role="status">Can’t update messages. Reconnecting…</p>}
       {archived && !!chats.length && <h3><Archive size={14}/>Archived Chats</h3>}
       {!archived && !!pinned.length && <h3><Pin size={13}/>Pinned</h3>}
@@ -208,7 +216,7 @@ export function Directory() {
       })}
       {!!available.length && <h3>{term ? "People" : "Start A Chat"}</h3>}
       {available.map(person => <QuickStart key={person.id} contact={person}/>)}
-      {!chats.length && !messageArchives.length && !available.length && !error && <p className={s.note}>{loading ? "Loading…" : term ? "No matches found." :
+      {!rooms.length && !chats.length && !messageArchives.length && !available.length && !error && <p className={s.note}>{loading ? "Loading…" : term ? "No matches found." :
         archived ? "Chats and messages you archive will appear here." :
         filter === "Unread" ? "You’re all caught up." : filter === "Groups" ? "No group chats yet." : "No conversations yet."}</p>}
     </div>

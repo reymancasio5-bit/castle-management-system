@@ -41,11 +41,21 @@ globalThis.fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (!url.includes("openai.com")) return original(input, init);
   const request = new Request(input, init);
-  assert.equal(url, "https://api.openai.com/v1/responses");
   assert.equal(request.method, "POST");
   assert.equal(request.redirect, "error");
   assert(request.headers.get("authorization") === "Bearer " + key);
   assert(!request.headers.has("cookie"));
+  if (url === "https://api.openai.com/v1/audio/transcriptions") {
+    const form = await request.formData();
+    assert.deepEqual([...form.keys()].sort(), ["file", "model"]);
+    assert.equal(form.get("model"), "gpt-transcribe");
+    const file = form.get("file");
+    assert(file instanceof Blob && file.size > 0 && file.size <= 10 * 1024 * 1024);
+    assert(["audio/webm", "audio/mp4"].includes(file.type));
+    assert.equal(file.name, file.type === "audio/mp4" ? "audio.mp4" : "audio.webm");
+    return Response.json({ text: "Castle test meeting transcript.", languages: [{ code: "en" }] });
+  }
+  assert.equal(url, "https://api.openai.com/v1/responses");
   const body = await request.json();
   assert(!JSON.stringify(body).includes(key));
   assert.equal(body.store, false);

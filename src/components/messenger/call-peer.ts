@@ -17,6 +17,7 @@ export class CallPeer {
   private pc: RTCPeerConnection;
   private cameraSender?: RTCRtpSender;
   private screenSender?: RTCRtpSender;
+  private departure?: RTCDataChannel;
   private candidates: NonNullable<Outgoing["candidates"]> = [];
   private sent = 0;
   private received = 0;
@@ -36,8 +37,15 @@ export class CallPeer {
     private display: () => MediaStreamTrack | undefined,
     iceServers: RTCIceServer[],
     changed: () => void,
+    leaving?: () => void,
   ) {
     const pc = this.pc = new RTCPeerConnection({ iceServers });
+    // Let the recording tab cut the current part before the next server poll.
+    // Only the authenticated meeting roster can authorize the next part.
+    if (leaving && pc.createDataChannel) {
+      const channel = this.departure = pc.createDataChannel("castle-departure", { negotiated: true, id: 0 });
+      channel.onmessage = event => { if (event.data === "leave") leaving(); };
+    }
     pc.onconnectionstatechange = changed;
     pc.onicecandidate = ({ candidate }) => {
       if (candidate && this.candidates.length < 96) {
@@ -130,7 +138,13 @@ export class CallPeer {
     if (!this.failed && this.screenSender) await this.screenSender.replaceTrack(this.display() ?? null);
   }
 
-  close() {
+  close(leaving = false) {
+    if (this.departure) {
+      this.departure.onmessage = null;
+      if (leaving && this.departure.readyState === "open") {
+        try { this.departure.send("leave"); } catch { /* The next poll also signals departure. */ }
+      }
+    }
     this.failed = true;
     this.pc.onconnectionstatechange = null;
     this.pc.onicecandidate = null;

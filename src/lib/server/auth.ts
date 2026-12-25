@@ -110,6 +110,8 @@ export async function endMessaging(db: PoolClient, employeeId: string) {
       DELETE FROM chat_presence WHERE employee_id = $1
     ), left_meetings AS (
       DELETE FROM chat_meeting_participants WHERE employee_id = $1
+    ), withdrawn_invitations AS (
+      DELETE FROM chat_meeting_invitees WHERE employee_id = $1
     ), stopped AS (
       UPDATE chat_members SET typing_until = NULL WHERE employee_id = $1 AND typing_until IS NOT NULL
     )

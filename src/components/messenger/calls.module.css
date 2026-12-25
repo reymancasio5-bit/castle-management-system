@@ -187,6 +187,28 @@
 .controls button { width: 44px; height: 44px; background: var(--active); }
 .controls button[aria-pressed=true] { background: var(--ink); color: var(--panel); }
 .controls .end { background: #d72841; color: #fff; width: 64px; }
+.controls .record { width: auto; min-width: 44px; padding-inline: 12px; font-size: 13px; font-weight: 600; }
+.record svg { color: #dc3152; }
+.record:disabled { opacity: .5; }
+.controls { flex-wrap: wrap; }
+.recordPanel {
+  color: var(--ink); margin: 12px auto 0; padding: 12px 14px;
+  background: var(--back); border: 1px solid var(--line); border-radius: 14px;
+  font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere;
+  width: 100%; max-width: 740px; flex: none;
+}
+.recordPanel > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.recordPanel strong { display: inline-flex; align-items: center; gap: 6px; }
+.room .recordPanel button { height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.recordPanel[data-live=true] { background: color-mix(in srgb, #ff3551 8%, var(--panel)); border-color: #ea546755; }
+.recordPanel[data-live=true] svg { color: #ec3653; fill: #ed3653; }
+.room .active[data-mode=normal]:has(.recordPanel) .stage { height: clamp(160px, 100dvh - 334px, 68dvh); }
+@media (max-width: 540px) {
+  .record span, .share span { display: none; }
+  .controls { gap: 6px; }
+  .controls .end { width: 48px; }
+  .controls button, .controls .record { width: 40px; min-width: 40px; height: 40px; padding-inline: 0; }
+}
 .share:disabled { opacity: .5; }
 .float .share[aria-pressed=true] { width: auto; background: #076e59; color: white; padding-inline: 14px; }
 .share span { font-weight: 580; font-size: 13px; }

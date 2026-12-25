@@ -4,7 +4,7 @@ import type { CallInfo, CallRequest, MeetingSync } from "../calls";
 import { CastleError } from "../domain";
 import { messagingEmployeeSql } from "./auth";
 
-type Enter = Extract<CallRequest, { type: "startMeeting" | "joinMeeting" }>;
+type Enter = Extract<CallRequest, { type: "startRoom" | "startMeeting" | "joinMeeting" }>;
 type Command = Extract<CallRequest, { type: "syncMeeting" | "leaveMeeting" | "declineMeeting" }>;
 type Poll = Extract<Command, { type: "syncMeeting" }>;
 const unavailable = () => new CastleError("This meeting is unavailable.", "CALL_EXPIRED", 404);
@@ -27,30 +27,46 @@ export async function checkAvailable(db: PoolClient, ids: string[]) {
 // departure and join must agree on whether there is still a meeting to join.
 async function lockMeeting(db: PoolClient, viewer: string, id: string) {
   const result = await db.query(`SELECT m.id FROM chat_meetings m
-    JOIN chat_members me ON me.conversation_id = m.conversation_id
+    JOIN chat_meeting_roster me ON me.meeting_id = m.id
     WHERE m.id = $1 AND me.employee_id = $2 FOR UPDATE OF m`, [id, viewer]);
   if (!result.rowCount) throw unavailable();
 }
 
 export async function enterMeeting(db: PoolClient, viewer: string, input: Enter) {
-  await db.query("SELECT 1 FROM accounts WHERE employee_id = $1 FOR UPDATE", [viewer]);
+  // Serialize calls by this account while allowing concurrent invitations to
+  // reference it. Only the caller is reserved until someone actually joins.
+  await db.query("SELECT 1 FROM accounts WHERE employee_id = $1 FOR NO KEY UPDATE", [viewer]);
   let id: string;
-  if (input.type === "startMeeting") {
-    const group = await db.query(`SELECT c.id FROM chat_conversations c
-      JOIN chat_members me ON me.conversation_id = c.id AND me.employee_id = $2
-      WHERE c.id = $1 AND c.kind = 'group' AND EXISTS (
-        SELECT 1 FROM chat_members other JOIN employees e ON e.id = other.employee_id
-        WHERE other.conversation_id = c.id AND e.id <> $2 AND ${messagingEmployeeSql}
-      ) FOR UPDATE OF c`, [input.conversationId, viewer]);
-    if (!group.rowCount) throw unavailable();
+  if (input.type !== "joinMeeting") {
+    if (input.type === "startRoom") {
+      const members = await db.query(`SELECT e.id FROM employees e JOIN accounts a ON a.employee_id = e.id
+        WHERE e.id <> $1 AND e.id = ANY($2) AND ${messagingEmployeeSql} FOR SHARE OF e`, [viewer, input.memberIds]);
+      // Duplicate, self, unregistered and blocked recipients all fail this count.
+      if (members.rowCount !== input.memberIds.length) {
+        throw new CastleError("Choose different registered teammates for this meeting.", "INVALID_MEMBERS");
+      }
+    } else {
+      const group = await db.query(`SELECT c.id FROM chat_conversations c
+        JOIN chat_members me ON me.conversation_id = c.id AND me.employee_id = $2
+        WHERE c.id = $1 AND c.kind = 'group' AND EXISTS (
+          SELECT 1 FROM chat_members other JOIN employees e ON e.id = other.employee_id
+          WHERE other.conversation_id = c.id AND e.id <> $2 AND ${messagingEmployeeSql}
+        ) FOR UPDATE OF c`, [input.conversationId, viewer]);
+      if (!group.rowCount) throw unavailable();
+    }
     await checkAvailable(db, [viewer]);
     await db.query(`DELETE FROM chat_meetings WHERE id IN (
       SELECT id FROM chat_meeting_status WHERE state IN ('ended', 'declined'))`);
     const { rows: [room] } = await db.query<{ id: string }>(`
-      INSERT INTO chat_meetings (conversation_id, caller_id, video, responded) VALUES ($1, $2, $3, ARRAY[$2])
-      ON CONFLICT (conversation_id) DO NOTHING RETURNING id`, [input.conversationId, viewer, input.video]);
+      INSERT INTO chat_meetings (conversation_id, caller_id, video, responded, room_name)
+      VALUES ($1, $2, $3, ARRAY[$2], $4) ON CONFLICT (conversation_id) DO NOTHING RETURNING id`,
+    [input.type === "startMeeting" ? input.conversationId : null, viewer, input.video, input.type === "startRoom" ? input.name : null]);
     if (!room) throw new CastleError("A meeting is already in progress. Join it from the group chat.", "BUSY", 409);
     id = room.id;
+    if (input.type === "startRoom") {
+      await db.query(`INSERT INTO chat_meeting_invitees(meeting_id, employee_id)
+        SELECT $1, unnest($2::text[])`, [id, [viewer, ...input.memberIds]]);
+    }
   } else {
     id = input.id;
     await lockMeeting(db, viewer, id);
@@ -118,7 +134,7 @@ export async function meetingCommand(db: PoolClient, viewer: string, input: Comm
   }>(`SELECT s.state, m.video, s.ring_until > now() AND NOT ($2 = ANY(s.responded)) AS invited,
       p.id AS participant, p.tab
     FROM chat_meetings m JOIN chat_meeting_status s ON s.id = m.id
-      JOIN chat_members me ON me.conversation_id = m.conversation_id AND me.employee_id = $2
+      JOIN chat_meeting_roster me ON me.meeting_id = m.id AND me.employee_id = $2
       LEFT JOIN chat_meeting_participants p ON p.meeting_id = m.id AND p.employee_id = $2
         AND p.seen_at > now() - interval '90 seconds'
     WHERE m.id = $1 FOR SHARE OF m`, [input.id, viewer]);
@@ -129,8 +145,8 @@ export async function meetingCommand(db: PoolClient, viewer: string, input: Comm
     }
     await db.query(`UPDATE chat_meetings m SET responded = array_append(responded, $2),
       phase = CASE WHEN phase = 'ringing' AND NOT EXISTS (
-        SELECT 1 FROM chat_members other JOIN employees e ON e.id = other.employee_id
-        WHERE other.conversation_id = m.conversation_id AND e.id <> $2 AND NOT (e.id = ANY(m.responded))
+        SELECT 1 FROM chat_meeting_roster other JOIN employees e ON e.id = other.employee_id
+        WHERE other.meeting_id = m.id AND e.id <> $2 AND NOT (e.id = ANY(m.responded))
           AND ${messagingEmployeeSql}
       ) THEN 'declined' ELSE phase END WHERE id = $1`, [input.id, viewer]);
     return { ok: true };
@@ -142,6 +158,11 @@ export async function meetingCommand(db: PoolClient, viewer: string, input: Comm
     await db.query("DELETE FROM chat_meeting_participants WHERE id = $1", [room.participant]);
     return { ok: true };
   }
-  if (room.state === "ended" || room.state === "declined") return { state: room.state, peers: [] };
+  if (room.state === "ended" || room.state === "declined") {
+    // The last participant sees the terminal state once. Their browser will
+    // stop polling, so release its standalone room and signaling slot here.
+    await db.query("DELETE FROM chat_meeting_participants WHERE id = $1 AND conversation_id IS NULL", [room.participant]);
+    return { state: room.state, peers: [] };
+  }
   return { state: room.state, peers: await exchange(db, room.participant, input, room.video) };
 }

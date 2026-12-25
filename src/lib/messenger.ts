@@ -52,5 +52,5 @@ export type Conversation = {
 export type ChatPage = { messages: ChatMessage[]; hasMore: boolean };
 export type ChatSync = {
   viewerId: string; contacts: ChatContact[]; conversations: Conversation[];
-  incoming: CallInfo | null; page?: ChatPage;
+  incoming: CallInfo | null; meetings?: CallInfo[]; page?: ChatPage;
 };

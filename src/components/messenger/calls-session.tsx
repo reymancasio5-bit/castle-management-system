@@ -3,6 +3,7 @@
 import type { CallInfo, CallRequest, CallSetup, CallSync, MeetingSync } from "@/lib/calls";
 import { CallPeer, type Participant } from "./call-peer";
 import { callTone } from "./call-tone";
+import { RecordingClient, type RecordingState } from "./recording-client";
 
 export type CallView = {
   call?: CallInfo;
@@ -60,6 +61,7 @@ const cameraConstraints = { facingMode: "user", width: { ideal: 960 }, height: {
 // A session owns the devices and runs one signaling poll for all peers.
 // Late results from either browser permission picker must release their tracks.
 export class CallSession {
+  recording?: RecordingClient;
   private peers = new Map<string, CallPeer>();
   private unavailable: Participant[] = [];
   private tab = "";
@@ -72,12 +74,13 @@ export class CallSession {
   private view: CallView;
 
   constructor(
-    private conversationId: string,
+    private target: string | null | { name: string; memberIds: string[] },
     video: boolean,
     groupName: string | undefined,
     private incoming: CallInfo | undefined,
     private render: (view: CallView) => void,
     private finish: (message?: string) => void,
+    private showRecording?: (state: RecordingState) => void,
   ) {
     this.view = {
       video, groupName, camera: video, muted: false, participants: [],
@@ -124,8 +127,12 @@ export class CallSession {
       this.limit(20_000, "The call could not be started. Try again.");
       const setup = await signal<CallSetup>(this.incoming
         ? { type: groupName ? "joinMeeting" : "accept", id: this.incoming.id, tab: this.tab }
-        : { type: groupName ? "startMeeting" : "start", conversationId: this.conversationId, video, tab: this.tab });
+        : typeof this.target === "string"
+          ? { type: groupName ? "startMeeting" : "start", conversationId: this.target, video, tab: this.tab }
+          : { type: "startRoom", ...this.target!, video, tab: this.tab });
       if (this.closed) return this.hangUp(setup.call.id);
+      if (this.showRecording) this.recording = new RecordingClient(
+        { callId: setup.call.id, tab: this.tab }, () => this.view, this.showRecording);
       this.update({ call: setup.call, status: this.incoming ? "Connecting" : "Ringing" });
       this.ringback?.start();
       this.limit(this.incoming ? 30_000 : 50_000, this.incoming ? "The call could not connect." : "No answer.");
@@ -142,7 +149,8 @@ export class CallSession {
 
   private addPeer(setup: CallSetup, id: string, member: CallInfo["peer"], offerer: boolean) {
     const peer = new CallPeer(id, member, offerer, this.view.local!, this.view.video,
-      () => this.view.display?.getVideoTracks()[0], setup.iceServers, () => this.refreshParticipants());
+      () => this.view.display?.getVideoTracks()[0], setup.iceServers, () => this.refreshParticipants(),
+      setup.participantId ? () => this.recording?.departing(member.id) : undefined);
     this.peers.set(id, peer);
     return peer;
   }
@@ -161,6 +169,7 @@ export class CallSession {
     } else {
       this.update({ participants });
     }
+    this.recording?.connected();
   }
 
   private async exchange(setup: CallSetup) {
@@ -168,6 +177,7 @@ export class CallSession {
     const { call, participantId } = setup;
     const common = { id: call.id, tab: this.tab, camera: this.view.camera, sharing: !!this.view.display };
     const peers = Array.from(this.peers.values(), peer => peer.outgoing());
+    const recordingVersion = this.recording?.version;
     try {
       let response: MeetingSync | CallSync;
       if (participantId) {
@@ -188,6 +198,7 @@ export class CallSession {
         this.update({ status: "Connecting" });
         this.limit(30_000, "The call could not connect. Check your network and try again.");
       }
+      this.recording?.sync(response.recording, recordingVersion);
       for (const sent of peers) this.peers.get(sent.participantId)?.acknowledge(sent);
       if ("peers" in response) {
         const live = new Set(response.peers.map(p => p.participantId));
@@ -336,10 +347,11 @@ export class CallSession {
   end(message?: string, tellPeer = true) {
     if (this.closed) return;
     this.closed = true;
+    this.recording?.leave();
     clearTimeout(this.timer);
     clearTimeout(this.deadline);
     this.stopRinging();
-    for (const peer of this.peers.values()) peer.close();
+    for (const peer of this.peers.values()) peer.close(true);
     this.peers.clear();
     stopMedia(this.view.display);
     stopMedia(this.view.local);

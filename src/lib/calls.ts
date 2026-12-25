@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatGroupLimit } from "./messenger";
+import type { RecordingNotice } from "./meeting-recording";
 
 const candidate = z.strictObject({
   candidate: z.string().max(2048),
@@ -24,6 +25,10 @@ export const callRequest = z.discriminatedUnion("type", [
     type: z.literal("sync"), ...client, ...exchange, camera: z.boolean(), sharing: z.boolean().optional(),
   }),
   z.strictObject({ type: z.literal("startMeeting"), conversationId: z.uuid(), video: z.boolean(), tab: z.uuid() }),
+  z.strictObject({
+    type: z.literal("startRoom"), name: z.string().trim().min(1).max(80), video: z.boolean(), tab: z.uuid(),
+    memberIds: z.array(z.string().min(1).max(120)).min(2).max(chatGroupLimit - 1),
+  }),
   z.strictObject({ type: z.literal("joinMeeting"), ...client }),
   z.strictObject({ type: z.literal("declineMeeting"), id: z.uuid() }),
   z.strictObject({ type: z.literal("leaveMeeting"), ...client }),
@@ -38,7 +43,7 @@ export const callRequest = z.discriminatedUnion("type", [
 export type CallRequest = z.infer<typeof callRequest>;
 export type CallInfo = {
   id: string;
-  conversationId: string;
+  conversationId: string | null;
   video: boolean;
   expiresAt: string;
   groupName?: string;
@@ -46,6 +51,7 @@ export type CallInfo = {
 };
 export type CallSetup = { call: CallInfo; iceServers: RTCIceServer[]; offer?: string; participantId?: string };
 export type CallSync = {
+  recording?: RecordingNotice | null;
   state: "ringing" | "active" | "declined" | "ended" | "expired";
   description?: string;
   candidates: RTCIceCandidateInit[];
@@ -53,6 +59,7 @@ export type CallSync = {
   sharing?: boolean;
 };
 export type MeetingSync = {
+  recording?: RecordingNotice | null;
   state: "ringing" | "active" | "declined" | "ended";
   peers: {
     participantId: string;

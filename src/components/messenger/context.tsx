@@ -89,7 +89,7 @@ function useChatSession(viewerId: string, linkedChat?: string) {
   }
   return {
     activeId, active, dock, minimized, minimize, viewerId, contacts, conversations, unread, filter, setFilter, archiveId,
-    incoming: data?.incoming, page: data?.page, error: query.error?.message, loading: query.isPending || query.isPlaceholderData,
+    incoming: data?.incoming, meetings: data?.meetings ?? [], page: data?.page, error: query.error?.message, loading: query.isPending || query.isPlaceholderData,
     close: () => setDock(null), refresh, open, start, markVisible, showSent,
   };
 }
@@ -107,10 +107,7 @@ function Session({ children, viewerId, linkedChat }: {
 }) {
   const chat = useChatSession(viewerId, linkedChat);
   return <MessengerContext.Provider value={chat}>
-    <CallProvider viewerId={viewerId} incoming={chat.incoming} onMeetingCreated={id => {
-      chat.setFilter("All");
-      chat.open(id);
-    }}>{children}</CallProvider>
+    <CallProvider viewerId={viewerId} incoming={chat.incoming}>{children}</CallProvider>
   </MessengerContext.Provider>;
 }
 

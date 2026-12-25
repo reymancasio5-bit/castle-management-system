@@ -141,7 +141,7 @@ Select **Quick messages** beside the notification bell, then select the compose 
 
 Starting, answering or joining a call opens a dedicated **Castle | Call** tab. Allow pop-ups for Castle if your browser blocks the tab. You can refresh or close the workspace and keep talking. Leave the call tab open. Closing or reloading the call tab disconnects you, and reopening its URL does not dial anyone. Signing out or losing Messages access also ends the call.
 
-To start a new group meeting, open **Quick messages** in the top right and select **Meet**. Choose **Voice** or **Video**, name the meeting and select at least two teammates. **Start meeting** creates a group chat and calls the selected members. A group can have up to 50 members including you. For another meeting with the same people, use the existing group chat.
+To start a one-time meeting, open **Quick messages** in the top right and select **Meet**. Choose **Voice** or **Video**, name the meeting and select 2–49 teammates. **Start meeting** invites them to a temporary room. While it is active, invitees can join from **Live meetings** in the **All** tab. The room leaves no group chat behind. For an ongoing conversation, use **New message** and **Create Group**. Existing group chats still support calls.
 
 Open a direct or group chat and choose the phone or video icon. Use HTTPS or localhost and allow microphone access. Video also requires camera access. People signed into Castle can answer or decline from any screen. The caller hears a repeating tone until someone answers, everyone declines, the caller cancels or the invitation times out after 45 seconds. Browser audio settings can silence the tone.
 
@@ -150,15 +150,25 @@ Open a direct or group chat and choose the phone or video icon. Use HTTPS or loc
 - **Maximize call** fills the window. **Minimize call** keeps the audio and controls handy while you work. **Hide call** leaves a small call indicator. Select it to bring the window back. These controls keep your microphone, camera and screen share in their current states.
 - During a voice or video call, choose **Share screen** and select a tab, window or screen in the browser picker. Participants who join later can see the share too. Your microphone and camera stay independent of the share. Castle shares the display without system audio. Use **Stop sharing** in Castle or the browser to stop. Display capture requires a supported browser, typically on desktop.
 
-Castle handles call setup in PostgreSQL and sends media through WebRTC. It does not record calls. Each pair of participants connects directly or through a relay, so larger meetings require more bandwidth and processing power per device. The default configuration uses Google’s public STUN service for address discovery. Participants’ browsers may learn one another’s network addresses. Some networks require a [TURN relay](https://webrtc.org/getting-started/turn-server) for the call to connect.
+Castle handles call setup in PostgreSQL and sends media through WebRTC. Each pair of participants connects directly or through a relay, so larger meetings require more bandwidth and processing power per device. The default configuration uses Google’s public STUN service for address discovery. Participants’ browsers may learn one another’s network addresses. Some networks require a [TURN relay](https://webrtc.org/getting-started/turn-server) for the call to connect.
 
 To use your own infrastructure, set the server environment variable `CASTLE_ICE_SERVERS` to a JSON array such as `[{"urls":"stun:relay.example.com:3478"},{"urls":"turns:relay.example.com:5349"}]`, replacing the example host with your server. For a coturn server using shared-secret authentication, set `CASTLE_TURN_SECRET` on the server to issue one-hour credentials. Otherwise supply `username` and `credential` on each TURN entry. Participants receive the configured credentials, so prefer short-lived ones. Redeploy after environment changes.
 
+### Optional meeting recording
+
+Recording starts only when a connected participant with Assistant access clicks **Record**. Everyone sees the recording indicator and can select **Stop recording**. There is no approval prompt. Tell attendees before you start. The recording uses the call’s existing cameras, microphones and shared screens. Turning off a camera keeps it off. Only the mixed call audio is sent to OpenAI for transcription. Review the AI transcript against the recording before relying on names or decisions.
+
+Castle emails each participant separately at their registered address. Each email contains a playable video with audio and a text transcript. Longer recordings arrive in numbered parts, roughly every three minutes or sooner to stay within attachment limits. When the connected participants change, Castle starts a new set of parts for the new group. Late joiners receive no earlier parts, people who leave receive no later parts, and invitees who never join receive nothing. If the person recording leaves, another eligible participant can take over automatically while the meeting continues.
+
+Use **Stop recording** or **Leave meeting** and keep the recording tab open until delivery finishes. Use **Retry delivery** in that tab if needed. Closing or refreshing it early, losing the connection, or restarting the server can lose unsent parts. The browser and server handle recordings in memory. Castle does not write the recording or transcript to PostgreSQL, chat history or an application file archive. Copies sent by email remain with the mail provider and recipients.
+
+This workflow uses one Castle server process, the existing SMTP credentials and the assistant’s OpenAI key with access to `gpt-transcribe`. The hosting proxy must accept multipart requests a little over 10 MiB. Allow for email encoding overhead and provider send limits. Transcription and email usage may incur charges. A browser with MediaRecorder, canvas capture and Web Audio support is required to record.
+
 ### Database and verification
 
-Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Migration 010 adds personal archives and deletion. Active chats check for messages about every two seconds. Inactive and background views check less often. Messenger does not send external texts, email or push notifications.
+Run `npm.cmd run db:migrate` before starting or updating Castle. Migrations 006 and 007 add Messenger and direct call signaling. Migration 009 adds group meetings and screen sharing status. Migration 010 adds personal archives and deletion. Migration 018 adds temporary meeting rooms and invitation lists. Active chats check for messages about every two seconds. Inactive and background views check less often.
 
-After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging and calls with three temporary registered accounts and simulated microphone, camera and screen streams. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
+After a production build, run `npm.cmd run test:postgres -- --messenger` to test messaging, calls and recording delivery with temporary accounts, simulated devices, a local test inbox and a mock transcription response. The full PostgreSQL suite also tests access restrictions, private files and call signaling.
 
 ## Onboarding Team
 

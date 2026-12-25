@@ -80,7 +80,7 @@ function plainText(text: string) {
     .replace(/[ \t]+/g, " ").trim();
 }
 
-async function credential() {
+export async function openAICredential() {
   const unavailable = () => new CastleError("The AI assistant is not configured. Contact your administrator.", "AI_NOT_CONFIGURED", 503);
   // The VPS mounts a read-only Docker secret. Local runs can inject a process-only variable.
   let key: string | undefined;
@@ -96,7 +96,7 @@ async function credential() {
 }
 
 export async function generateAnswer(request: AnswerInput, signal: AbortSignal) {
-  const key = await credential();
+  const key = await openAICredential();
   const input = providerInput(request, key);
   const timeout = AbortSignal.timeout(request.type === "attachment" ? 55_000 : 25_000);
   let response: Response;

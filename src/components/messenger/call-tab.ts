@@ -4,6 +4,7 @@ import { chatRequest } from "./client";
 
 const key = "castle.pending-call";
 const destination = z.union([
+  z.object({ conversationId: z.null(), answerId: z.uuid() }),
   z.object({ conversationId: z.uuid(), answerId: z.uuid().optional() }),
   z.object({ name: z.string().trim().min(1).max(80), memberIds: z.array(z.string().min(1)).min(2).max(chatGroupLimit - 1) }),
 ]);
@@ -47,18 +48,17 @@ export async function resolveCall({ viewerId, destination, video }: z.infer<type
   const sync = await chatRequest({ type: "sync" }, [], signal);
   if (sync.viewerId !== viewerId) throw new Error("Your account changed. Start the call again from Messages.");
   if ("memberIds" in destination) {
-    const { conversationId } = await chatRequest({ type: "start", ...destination }, [], signal);
-    return { conversationId, video, groupName: destination.name, answering: undefined };
+    return { target: destination, video, groupName: destination.name, answering: undefined };
   }
   const { conversationId, answerId } = destination;
   const chat = sync.conversations.find(item => item.id === conversationId);
-  if (!chat?.memberIds.includes(viewerId)) throw new Error("This conversation is no longer available.");
-  const invitation = chat.meeting ?? sync.incoming;
+  if (conversationId && !chat?.memberIds.includes(viewerId)) throw new Error("This conversation is no longer available.");
+  const invitation = chat?.meeting ?? sync.meetings?.find(room => room.id === answerId) ?? sync.incoming;
   if (answerId) {
     if (invitation?.id !== answerId || invitation.conversationId !== conversationId) {
       throw new Error("This call is no longer available.");
     }
-    return { conversationId, video: invitation.video, groupName: invitation.groupName, answering: invitation };
+    return { target: conversationId, video: invitation.video, groupName: invitation.groupName, answering: invitation };
   }
-  return { conversationId, video, groupName: chat.name ?? undefined, answering: undefined };
+  return { target: conversationId, video, groupName: chat?.name ?? undefined, answering: undefined };
 }

@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect, type Page, type Locator } from "@playwright/test";
 import type { ChatSync } from "../src/lib/messenger";
+import { assertRecordingMail, startRecordingInbox } from "./recording-inbox";
 
 const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
 const dock = (page: Page) => page.getByRole("complementary", { name: "Quick messages", exact: true });
@@ -15,6 +17,7 @@ const call = (page: Page) => page.getByRole("region", { name: "Castle call" });
 const pass = () => randomBytes(7).toString("hex");
 const out = "test-results/messenger/";
 let step = "checking the disposable database";
+let recordingUploads = 0;
 
 async function openMessages(page: Page, conversation?: string) {
   await button(page, "Quick messages").click();
@@ -160,6 +163,7 @@ async function connected(page: Page, peers = 1) {
 
 type MediaProbe = {
   tones: Set<BaseAudioContext>; display: MediaStreamTrack | null; deviceRequests: number;
+  encoderStarts: number;
   cameraRequests: number; denyNextCamera?: boolean; cameras: MediaStreamTrack[]; microphones: MediaStreamTrack[];
 };
 declare global { interface Window { callProbe: MediaProbe } }
@@ -179,7 +183,12 @@ async function prepareCaller(page: Page) {
   await page.context().addInitScript(() => {
     if (location.pathname !== "/call") return;
     const probe: MediaProbe = {
-      tones: new Set(), display: null, deviceRequests: 0, cameraRequests: 0, cameras: [], microphones: [],
+      tones: new Set(), display: null, deviceRequests: 0, encoderStarts: 0, cameraRequests: 0, cameras: [], microphones: [],
+    };
+    const record = MediaRecorder.prototype.start;
+    MediaRecorder.prototype.start = function(timeslice) {
+      probe.encoderStarts++;
+      record.call(this, timeslice);
     };
     const media = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async constraints => {
@@ -249,8 +258,93 @@ async function sharedScreen(page: Page) {
   });
 }
 
-async function fourPersonMeeting(workspace: Page, workspaces: Page[]) {
+async function playRecording(page: Page, attachment: Buffer) {
+  // Play the emailed bytes, not the live preview. A frame from the mock
+  // presentation must survive encoding, the upload and MIME transport.
+  const played = await page.evaluate(async ({ data, mime }) => {
+    const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const video = document.createElement("video");
+    video.muted = true;
+    video.src = url;
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    let playback: MediaStream | undefined;
+    try {
+      await Promise.race([video.play(), new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error("Recording playback timed out")), 10_000);
+      })]);
+      playback = (video as HTMLVideoElement & { captureStream(): MediaStream }).captureStream();
+      for (let i = 0; i < 40; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (video.currentTime < .2 || video.readyState < 2 || !playback.getAudioTracks().length) continue;
+        ctx.drawImage(video, 0, 0, 10, 10);
+        const [r, g, b] = ctx.getImageData(5, 5, 1, 1).data;
+        if (r > 180 && g < 80 && b > 180) return true;
+      }
+      return false;
+    } finally {
+      playback?.getTracks().forEach(track => track.stop());
+      video.pause();
+      URL.revokeObjectURL(url);
+    }
+  }, { data: attachment.toString("base64"), mime: attachment.readUInt32BE() === 0x1a45dfa3 ? "video/webm" : "video/mp4" });
+  assert(played, "The emailed recording must play with meeting audio and the shared screen");
+}
+
+type RecordingInbox = Awaited<ReturnType<typeof startRecordingInbox>>;
+
+async function recordingActive(owner: Page, others: Page[], previousStarts = 0) {
+  await Promise.all([owner, ...others].map(async page => {
+    const panel = page.locator('[data-live="true"]').filter({ has: button(page, "Stop recording") });
+    await expect(panel).toHaveText(/^Recording\s*Stop recording$/);
+  }));
+  await owner.waitForFunction(count => window.callProbe.encoderStarts > count, previousStarts);
+  return owner.evaluate(() => window.callProbe.encoderStarts);
+}
+
+async function startRecording(owner: Page, others: Page[], inbox: RecordingInbox) {
+  for (const page of [owner, ...others]) {
+    assert.equal(await page.evaluate(() => window.callProbe.encoderStarts), 0);
+    await expect(page.getByText("Recording", { exact: true })).toHaveCount(0);
+  }
+  assert.equal(inbox.messages.length, 0);
+  await button(owner, "Record meeting").click();
+  return recordingActive(owner, others);
+}
+
+async function checkRecipients(inbox: RecordingInbox, offset: number, names: string[]) {
+  await expect.poll(() => inbox.messages.length, { timeout: 30_000 }).toBe(offset + names.length);
+  return assertRecordingMail(inbox.messages.slice(offset), names.map(n => n + "@castle.example"));
+}
+
+async function recordMeeting(host: Page, guests: Page[], inbox: RecordingInbox) {
+  step = "starting a recording in one click with a visible indicator in every call tab";
+  const everyone = [host, ...guests];
+  const before = recordingUploads;
+  await startRecording(host, guests, inbox);
+  await host.screenshot({ path: out + "recording.png" });
+  await guests[0].screenshot({ path: out + "recording-mobile.png" });
+  await delay(4500); // Collect several seconds of real mixed media from the simulated devices.
+  await button(host, "Stop recording").click();
+  step = "checking emailed playback and transcript delivery to participants only";
+  await host.getByText(/Recording emailed/i).first().waitFor({ timeout: 30_000 });
+  const attachment = await checkRecipients(inbox, 0, ["alex", "jamie", "morgan", "riley"]);
+  assert.equal(recordingUploads, before + 1);
+  await playRecording(host, attachment);
+  await Promise.all(everyone.map(async page => {
+    await page.getByText("Recording", { exact: true }).waitFor({ state: "hidden" });
+    await connected(page, 3);
+    await checkDevices(page, ["live"]);
+    await remoteCameras(page, 3);
+  }));
+  console.log("One-click recording, four participant emails, playable video with audio and AI transcripts passed.");
+}
+
+async function fourPersonMeeting(workspace: Page, workspaces: Page[], sync: (page: Page) => Promise<ChatSync>,
+  inbox: RecordingInbox) {
   step = "creating a four-person video meeting from the Messages toolbar";
+  const conversations = async (page: Page) => (await sync(page)).conversations.map(chat => chat.id).sort();
+  const original = await conversations(workspace);
   await button(dock(workspace), "New meeting").click();
   const dialog = workspace.getByRole("dialog", { name: "New meeting" });
   await dialog.getByLabel("Meeting name").fill("Weekly review");
@@ -260,11 +354,14 @@ async function fourPersonMeeting(workspace: Page, workspaces: Page[]) {
   await button(dialog, "Morgan Davis").click();
   await button(dialog, "Riley Chen").click();
   await expect(dialog).toContainText("4 people including you");
+  // A fifth invitee never joins and must not receive the video or transcript.
+  await button(dialog, "Taylor Kim").click();
   await dialog.screenshot({ path: out + "new-meeting.png" });
   const host = await launch(workspace, button(dialog, "Start meeting"));
   const guests = await Promise.all(workspaces.map(page => launch(page, button(call(page), "Join meeting"))));
   const everyone = [host, ...guests];
-  await workspace.getByRole("region", { name: "Conversation with Weekly review" }).waitFor();
+  await expect(workspace.getByRole("region", { name: "Conversation with Weekly review" })).toHaveCount(0);
+  assert.deepEqual(await conversations(workspace), original);
   step = "checking audio and cameras for all four people";
   await Promise.all(everyone.map(async page => {
     await connected(page, 3);
@@ -279,12 +376,29 @@ async function fourPersonMeeting(workspace: Page, workspaces: Page[]) {
   step = "sharing the meeting screen with three other people";
   await button(host, "Share screen").click();
   await Promise.all(guests.map(sharedScreen));
+  await recordMeeting(host, guests, inbox);
+  step = "transferring recording to a remaining participant when the recorder leaves";
+  const starts = await host.evaluate(() => window.callProbe.encoderStarts);
+  await button(host, "Record meeting").click();
+  await recordingActive(host, guests, starts);
+  await delay(3000);
   await button(host, "Leave Meeting").click();
   await Promise.all(guests.map(page => connected(page, 2)));
+  await checkRecipients(inbox, 4, ["alex", "jamie", "morgan", "riley"]);
+  const recordingTabs = () => Promise.all(guests.map(page => page.evaluate(() => window.callProbe.encoderStarts)));
+  await expect.poll(async () => (await recordingTabs()).filter(Boolean).length, { timeout: 20_000 }).toBe(1);
+  await delay(3000);
+  step = "stopping from a different tab after the recorder leaves";
+  const observer = (await recordingTabs()).findIndex(count => !count);
+  await button(guests[observer], "Stop recording").click();
+  await checkRecipients(inbox, 8, ["jamie", "morgan", "riley"]);
+  await Promise.all(guests.map(page => page.getByText("Recording", { exact: true }).waitFor({ state: "hidden" })));
   await guests[0].close();
   await connected(guests[1]);
   await button(guests[1], "Leave Meeting").click();
   await button(guests[2], "Leave Meeting").waitFor({ state: "detached" });
+  assert.deepEqual(await conversations(host), original);
+  assert.equal(inbox.messages.length, 11);
   console.log("Four-person video, audio, screen sharing and meeting continuation passed.");
 }
 
@@ -303,6 +417,10 @@ async function verify() {
       const context = await browser.newContext({ viewport: { width: 1520, height: 900 }, serviceWorkers: "block" });
       context.setDefaultTimeout(18_000);
       context.on("page", page => page.on("pageerror", e => errors.push(e.message)));
+      context.on("request", request => {
+        if (request.url().endsWith("/api/messenger/recording") &&
+          request.headers()["content-type"]?.startsWith("multipart/form-data")) recordingUploads++;
+      });
       await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const page = await context.newPage();
       await prepareCaller(page);
@@ -320,14 +438,16 @@ async function verify() {
     const b = await open();
     const c = await open();
     const d = await open();
+    const absent = await open();
     await post(a, "auth", { type: "setup", name: "Alex Reed", email: "alex@castle.example", password: pass(), code });
-    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c], ["Riley Chen", d]] as const) {
+    for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c], ["Riley Chen", d], ["Taylor Kim", absent]] as const) {
       const email = name.split(" ")[0].toLowerCase() + "@castle.example";
       const invited = await post(a, "commands", { type: "inviteUser", input: { name, email, role: "Employee" } });
       const invitationId = invited.workspace.invitations.find((i: { email: string }) => i.email === email).id;
       const { token } = await post(a, "auth", { type: "invitationLink", invitationId });
       await post(account, "auth", { type: "join", token, email, password: pass() });
     }
+    await absent.context().close();
     try {
       await b.setViewportSize({ width: 390, height: 844 });
       await b.addInitScript(() => localStorage.setItem("castle-dark", "true"));
@@ -546,7 +666,8 @@ async function verify() {
       const thread = c.getByRole("region", { name: "Conversation with Listing team" });
       await thread.waitFor();
       const third = c;
-      {
+      const rosterInbox = await startRecordingInbox();
+      try {
         const a = await launch(caller, button(caller, "Video meeting"));
         const probe = await a.evaluateHandle(() => window.callProbe);
         await button(call(third), "Decline meeting").click();
@@ -556,6 +677,11 @@ async function verify() {
         assert(await probe.evaluate(({ tones }) => [...tones].every(ctx => ctx.state === "closed")));
         await button(a, "Share screen").click();
         await sharedScreen(b);
+        step = "recording only after Jamie clicks Record with Alex present";
+        await connected(b);
+        assert.equal(recordingUploads, 0);
+        const first = await startRecording(b, [a], rosterInbox);
+        await delay(3000);
         step = "joining while the presenter shares a screen with the camera released";
         await button(a, "Turn Camera Off").click();
         await checkDevices(a, ["ended"]);
@@ -564,6 +690,10 @@ async function verify() {
         await Promise.all([a, b, c].map(page => connected(page, 2)));
         await Promise.all([remoteCameras(a, 2), remoteCameras(b, 1), remoteCameras(c, 1), sharedScreen(b), sharedScreen(c)]);
         await checkDevices(a, ["ended"]);
+        step = "excluding Morgan from the recording made before joining";
+        const second = await recordingActive(b, [a, c], first);
+        await checkRecipients(rosterInbox, 0, ["alex", "jamie"]);
+        await delay(3000);
         step = "restoring video for existing and late participants without interrupting the share";
         await button(a, "Turn Camera On").click();
         await Promise.all([remoteCameras(b, 2), remoteCameras(c, 2), sharedScreen(b), sharedScreen(c)]);
@@ -580,11 +710,21 @@ async function verify() {
         await button(a, "Leave Meeting").click();
         await Promise.all([connected(b), connected(c)]);
         assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
+        step = "delivering the three-person recording and continuing with Jamie and Morgan";
+        await recordingActive(b, [c], second);
+        await checkRecipients(rosterInbox, 2, ["alex", "jamie", "morgan"]);
+        await delay(3000);
+        step = "excluding Alex from the recording made after leaving";
+        await button(b, "Stop recording").click();
+        await b.getByText(/Recording emailed/i).first().waitFor({ timeout: 30_000 });
+        await checkRecipients(rosterInbox, 5, ["jamie", "morgan"]);
+        assert.equal(recordingUploads, 3);
         await button(b, "Leave Meeting").click();
         await button(c, "Leave Meeting").waitFor({ state: "detached" });
-        console.log("Three-way meeting, late join, display sharing and participant departure passed.");
+        assert.equal(rosterInbox.messages.length, 7);
+        console.log("Three-way meeting, late join, display sharing and participant-specific recording delivery passed.");
         await Promise.all([a.close(), b.close(), c.close()]);
-      }
+      } finally { await rosterInbox.close(); }
       step = "keeping a voice meeting live when one screen sender fails";
       {
         const a = await launch(caller, button(caller, "Voice meeting"));
@@ -630,7 +770,10 @@ async function verify() {
       await personalChat(a, c);
       await b.setViewportSize({ width: 390, height: 844 });
       await d.goto(origin + "/#castle/dashboard");
-      await fourPersonMeeting(a, [b, c, d]);
+      const inbox = await startRecordingInbox();
+      try {
+        await fourPersonMeeting(a, [b, c, d], page => post(page, "messenger", { type: "sync" }), inbox);
+      } finally { await inbox.close(); }
       assert.deepEqual(errors, []);
       console.log("Group chat, pinning and responsive layouts passed.");
     } catch (error) {
