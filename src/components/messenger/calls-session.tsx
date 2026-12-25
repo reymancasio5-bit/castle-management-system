@@ -17,6 +17,8 @@ export type CallView = {
   shareError?: string;
   participants: Participant[];
   camera: boolean;
+  startingCamera?: boolean;
+  cameraError?: string;
   muted: boolean;
 };
 
@@ -53,6 +55,7 @@ function mediaError(error: unknown, video: boolean) {
 }
 
 const stopMedia = (stream?: MediaStream) => stream?.getTracks().forEach(track => track.stop());
+const cameraConstraints = { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } };
 
 // A session owns the devices and runs one signaling poll for all peers.
 // Late results from either browser permission picker must release their tracks.
@@ -61,6 +64,7 @@ export class CallSession {
   private unavailable: Participant[] = [];
   private tab = "";
   private closed = false;
+  private cameraRequest = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private deadline?: ReturnType<typeof setTimeout>;
   private ringback?: ReturnType<typeof callTone>;
@@ -109,12 +113,13 @@ export class CallSession {
       this.limit(45_000, "Device permission timed out. Try calling again.");
       const local = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
-        video: video && { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } },
+        video: video && cameraConstraints,
       });
       if (this.closed) return stopMedia(local);
-      for (const track of local.getTracks()) {
-        track.onended = () => this.end("A call device disconnected. Check your camera or microphone and try again.");
+      for (const track of local.getAudioTracks()) {
+        track.onended = () => this.end("Your microphone disconnected. Check your microphone and try again.");
       }
+      for (const track of local.getVideoTracks()) this.watchCamera(track);
       this.update({ local, status: this.incoming ? "Connecting" : "Calling" });
       this.limit(20_000, "The call could not be started. Try again.");
       const setup = await signal<CallSetup>(this.incoming
@@ -136,7 +141,7 @@ export class CallSession {
   }
 
   private addPeer(setup: CallSetup, id: string, member: CallInfo["peer"], offerer: boolean) {
-    const peer = new CallPeer(id, member, offerer, this.view.local!,
+    const peer = new CallPeer(id, member, offerer, this.view.local!, this.view.video,
       () => this.view.display?.getVideoTracks()[0], setup.iceServers, () => this.refreshParticipants());
     this.peers.set(id, peer);
     return peer;
@@ -227,9 +232,61 @@ export class CallSession {
     this.update({ muted: !this.view.muted });
   }
 
-  toggleCamera() {
-    for (const track of this.view.local?.getVideoTracks() ?? []) track.enabled = !this.view.camera;
-    this.update({ camera: !this.view.camera });
+  private watchCamera(track: MediaStreamTrack) {
+    track.onended = () => {
+      if (!this.closed && this.view.local?.getVideoTracks().includes(track)) {
+        this.stopCamera("Your camera disconnected. You can turn it back on when it’s available.");
+      }
+    };
+  }
+
+  private stopCamera(cameraError?: string) {
+    // Release capture synchronously, independently of signaling or peer failures.
+    this.cameraRequest++;
+    const local = this.view.local;
+    for (const track of local?.getVideoTracks() ?? []) {
+      track.onended = null;
+      track.stop();
+      local?.removeTrack(track);
+    }
+    this.update({ camera: false, startingCamera: false, cameraError });
+    for (const peer of this.peers.values()) void peer.updateCamera().catch(() => {});
+  }
+
+  async toggleCamera() {
+    const { video, local, camera, startingCamera } = this.view;
+    if (this.closed || !video || !local) return;
+    if (camera || startingCamera) return this.stopCamera();
+
+    const request = ++this.cameraRequest;
+    this.update({ startingCamera: true, cameraError: undefined });
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: cameraConstraints });
+      // A browser permission prompt can outlive Cancel, Leave or a later request.
+      if (this.closed || request !== this.cameraRequest) return stopMedia(stream);
+      const track = stream.getVideoTracks()[0];
+      if (!track || track.readyState === "ended") throw new Error("Camera unavailable");
+      this.watchCamera(track);
+      local.addTrack(track);
+      this.update({ camera: true, startingCamera: false });
+      const recipients = Array.from(this.peers.values()).filter(peer => peer.participant.state !== "failed");
+      const results = await Promise.allSettled(recipients.map(peer => peer.updateCamera()));
+      if (this.closed || request !== this.cameraRequest) return;
+      const remaining = results.filter((_, i) => this.peers.get(recipients[i].id) === recipients[i]);
+      const failures = remaining.filter(result => result.status === "rejected");
+      if (failures.length && failures.length === remaining.length) {
+        this.stopCamera("Couldn’t send your video. Your camera is off. Try turning it on again.");
+      } else if (failures.length) {
+        this.update({ cameraError: "Some participants can’t see your video." });
+      }
+    } catch (error) {
+      stopMedia(stream);
+      if (this.closed || request !== this.cameraRequest) return;
+      this.stopCamera(error instanceof DOMException && error.name === "NotAllowedError"
+        ? "Camera access was denied. Allow it in your browser’s site settings to turn video on."
+        : "Couldn’t start the camera. Check your device and try again.");
+    }
   }
 
   async toggleScreen() {

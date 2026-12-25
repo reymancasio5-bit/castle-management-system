@@ -158,7 +158,10 @@ async function connected(page: Page, peers = 1) {
   await waitForAudio(page, peers);
 }
 
-type MediaProbe = { tones: Set<BaseAudioContext>; display: MediaStreamTrack | null; deviceRequests: number };
+type MediaProbe = {
+  tones: Set<BaseAudioContext>; display: MediaStreamTrack | null; deviceRequests: number;
+  cameraRequests: number; denyNextCamera?: boolean; cameras: MediaStreamTrack[]; microphones: MediaStreamTrack[];
+};
 declare global { interface Window { callProbe: MediaProbe } }
 
 async function launch(workspace: Page, action: Locator) {
@@ -175,11 +178,24 @@ async function launch(workspace: Page, action: Locator) {
 async function prepareCaller(page: Page) {
   await page.context().addInitScript(() => {
     if (location.pathname !== "/call") return;
-    const probe: MediaProbe = { tones: new Set(), display: null, deviceRequests: 0 };
+    const probe: MediaProbe = {
+      tones: new Set(), display: null, deviceRequests: 0, cameraRequests: 0, cameras: [], microphones: [],
+    };
     const media = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = constraints => {
+    navigator.mediaDevices.getUserMedia = async constraints => {
       probe.deviceRequests++;
-      return media(constraints);
+      if (constraints?.video) {
+        probe.cameraRequests++;
+        if (probe.denyNextCamera) {
+          probe.denyNextCamera = false;
+          throw new DOMException("Test camera permission denied", "NotAllowedError");
+        }
+      }
+      const stream = await media(constraints);
+      // Keep the original references so removing a live track from the stream cannot hide it.
+      probe.cameras.push(...stream.getVideoTracks());
+      probe.microphones.push(...stream.getAudioTracks());
+      return stream;
     };
     const start = AudioScheduledSourceNode.prototype.start;
     AudioScheduledSourceNode.prototype.start = function(when) {
@@ -203,6 +219,23 @@ async function prepareCaller(page: Page) {
     };
     window.callProbe = probe;
   });
+}
+
+async function checkDevices(page: Page, cameras: MediaStreamTrackState[], requests = cameras.length) {
+  const actual = await page.evaluate(() => ({
+    requests: window.callProbe.cameraRequests,
+    cameras: window.callProbe.cameras.map(track => track.readyState),
+    microphones: window.callProbe.microphones.map(track => track.readyState),
+  }));
+  assert.deepEqual(actual, { requests, cameras, microphones: ["live"] });
+}
+
+async function remoteCameras(page: Page, count: number) {
+  await page.waitForFunction(expected => {
+    const videos = [...document.querySelectorAll<HTMLVideoElement>('video[aria-label="Remote camera"]')];
+    return videos.length === expected && videos.every(video => video.videoWidth > 0 && video.readyState >= 2 &&
+      video.srcObject instanceof MediaStream && video.srcObject.getVideoTracks().some(track => !track.muted));
+  }, count);
 }
 
 async function sharedScreen(page: Page) {
@@ -236,10 +269,7 @@ async function fourPersonMeeting(workspace: Page, workspaces: Page[]) {
   await Promise.all(everyone.map(async page => {
     await connected(page, 3);
     await expect(call(page)).toContainText("4 people");
-    await page.waitForFunction(() => {
-      const videos = [...document.querySelectorAll<HTMLVideoElement>('video[aria-label="Remote camera"]')];
-      return videos.length === 3 && videos.every(video => video.videoWidth > 0);
-    });
+    await remoteCameras(page, 3);
   }));
   step = "closing the host and a guest workspace while the four-person meeting stays live";
   await Promise.all([workspace.close(), workspaces[2].close()]);
@@ -420,10 +450,8 @@ async function verify() {
         await a.waitForFunction(({ tones }) => [...tones].every(ctx => ctx.state === "closed"), probe);
         for (const page of [a, b]) {
           await connected(page);
-          if (type === "Video") await page.waitForFunction(() => {
-            const video = document.querySelector<HTMLVideoElement>('video[aria-label="Remote camera"]');
-            return video && video.videoWidth > 0;
-          });
+          await checkDevices(page, type === "Video" ? ["live"] : []);
+          if (type === "Video") await remoteCameras(page, 1);
         }
         if (type === "Voice") {
           step = "reloading the caller's workspace during the voice call";
@@ -436,9 +464,18 @@ async function verify() {
         await button(a, "Unmute Microphone").click();
         if (type === "Video") {
           await a.screenshot({ path: out + "call.png" });
+          step = "releasing the camera and keeping the microphone live after a denied restart";
           await button(b, "Turn Camera Off").click();
+          await checkDevices(b, ["ended"]);
           await a.getByText("Camera Off", { exact: true }).waitFor();
+          await b.evaluate(() => { window.callProbe.denyNextCamera = true; });
           await button(b, "Turn Camera On").click();
+          await call(b).getByText(/Camera access was denied/).waitFor();
+          await checkDevices(b, ["ended"], 2);
+          await connected(a);
+          await button(b, "Turn Camera On").click();
+          await remoteCameras(a, 1);
+          await checkDevices(b, ["ended", "live"], 3);
         }
         step = type + " call screen sharing";
         await button(a, "Share screen").click();
@@ -462,6 +499,7 @@ async function verify() {
           assert.equal(await receiver.evaluate(({ display }) => display?.readyState), "ended");
           await button(b, "Show Call").click();
           await a.locator('video[aria-label="Shared screen"]').waitFor({ state: "detached" });
+          await Promise.all([a, b].map(page => checkDevices(page, [])));
         }
         step = type + " call window controls";
         await button(a, "Maximize Call").click();
@@ -518,10 +556,19 @@ async function verify() {
         assert(await probe.evaluate(({ tones }) => [...tones].every(ctx => ctx.state === "closed")));
         await button(a, "Share screen").click();
         await sharedScreen(b);
-        step = "joining an ongoing meeting with a screen share";
+        step = "joining while the presenter shares a screen with the camera released";
+        await button(a, "Turn Camera Off").click();
+        await checkDevices(a, ["ended"]);
+        await remoteCameras(b, 0);
         const c = await launch(third, button(thread, "Join meeting"));
         await Promise.all([a, b, c].map(page => connected(page, 2)));
-        await sharedScreen(c);
+        await Promise.all([remoteCameras(a, 2), remoteCameras(b, 1), remoteCameras(c, 1), sharedScreen(b), sharedScreen(c)]);
+        await checkDevices(a, ["ended"]);
+        step = "restoring video for existing and late participants without interrupting the share";
+        await button(a, "Turn Camera On").click();
+        await Promise.all([remoteCameras(b, 2), remoteCameras(c, 2), sharedScreen(b), sharedScreen(c)]);
+        await checkDevices(a, ["ended", "live"]);
+        await Promise.all([a, b, c].map(page => connected(page, 2)));
         await c.screenshot({ path: out + "meeting.png" });
         await b.screenshot({ path: out + "meeting-mobile.png" });
         await button(b, "Maximize Call").click();
@@ -557,6 +604,7 @@ async function verify() {
         await Promise.any([sharedScreen(b), sharedScreen(c)]);
         await waitForAudio(a, 2);
         await button(a, "Stop sharing").click();
+        await Promise.all([a, b, c].map(page => checkDevices(page, [])));
         await button(a, "Leave Meeting").click();
         await button(b, "Leave Meeting").click();
         await button(c, "Leave Meeting").waitFor({ state: "detached" });

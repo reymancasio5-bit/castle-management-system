@@ -188,7 +188,7 @@ export function CallTab() {
       <section className={styles.float} data-hidden={hidden} aria-label="Castle call">
         {view.participants.map(person => person.media && <Sound key={person.id} stream={person.media}/>)}
         {!hidden && <ActiveCall view={view} mute={() => session.current?.toggleMute()} hide={() => setHidden(true)}
-          camera={() => session.current?.toggleCamera()} share={() => void session.current?.toggleScreen()}
+          camera={() => void session.current?.toggleCamera()} share={() => void session.current?.toggleScreen()}
           end={() => session.current?.end()}/>}
       </section>
     </>}
@@ -349,13 +349,16 @@ function ActiveCall({ view, mute, camera, share, hide, end }: {
       </div>
     </div>
     {stage && <Stage view={view}/>}
+    {view.startingCamera && <p className={styles.warning} role="status">Waiting for camera access…</p>}
+    {view.cameraError && <p className={styles.warning} role="status">{view.cameraError}</p>}
     {view.shareError && <p className={styles.warning} role="status">{view.shareError}</p>}
     <div className={styles.controls}>
       {local && <Control label={view.muted ? "Unmute Microphone" : "Mute Microphone"} pressed={view.muted} action={mute}>
         {view.muted ? <MicOff/> : <Mic/>}
       </Control>}
-      {video && local && <Control label={view.camera ? "Turn Camera Off" : "Turn Camera On"} pressed={!view.camera} action={camera}>
-        {view.camera ? <Video/> : <VideoOff/>}
+      {video && local && <Control label={view.startingCamera ? "Cancel Camera Start" : view.camera ? "Turn Camera Off" : "Turn Camera On"}
+        pressed={!view.camera} action={camera}>
+        {view.startingCamera ? <X/> : view.camera ? <Video/> : <VideoOff/>}
       </Control>}
       {view.started && shareButton}
       <Control label={groupName ? "Leave Meeting" : "End Call"} className={styles.end} action={end}><PhoneOff/></Control>

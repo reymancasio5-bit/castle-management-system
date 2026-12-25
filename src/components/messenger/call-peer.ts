@@ -15,6 +15,7 @@ export type Participant = {
 // and reserve a separate video track for presentations, even in voice calls.
 export class CallPeer {
   private pc: RTCPeerConnection;
+  private cameraSender?: RTCRtpSender;
   private screenSender?: RTCRtpSender;
   private candidates: NonNullable<Outgoing["candidates"]> = [];
   private sent = 0;
@@ -31,6 +32,7 @@ export class CallPeer {
     readonly peer: CallInfo["peer"],
     private offerer: boolean,
     private local: MediaStream,
+    private video: boolean,
     private display: () => MediaStreamTrack | undefined,
     iceServers: RTCIceServer[],
     changed: () => void,
@@ -74,7 +76,13 @@ export class CallPeer {
     this.sharing = !!input.sharing;
     const pc = this.pc;
     if (this.offerer && !pc.localDescription) {
-      for (const track of this.local.getTracks()) pc.addTrack(track, this.local);
+      for (const track of this.local.getAudioTracks()) pc.addTrack(track, this.local);
+      // Reserve a camera slot even when the device is off. A late joiner
+      // must still receive the presentation separately from the webcam.
+      if (this.video) {
+        this.cameraSender = pc.addTransceiver(this.local.getVideoTracks()[0] ?? "video",
+          { direction: "sendrecv", streams: [this.local] }).sender;
+      }
       this.screenSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
       await this.updateDisplay();
       await pc.setLocalDescription(await pc.createOffer());
@@ -86,12 +94,17 @@ export class CallPeer {
       const tracks = pc.getTransceivers();
       const microphone = tracks.find(t => t.receiver.track.kind === "audio")!;
       const videos = tracks.filter(t => t.receiver.track.kind === "video");
-      const camera = this.local.getVideoTracks()[0] ? videos.shift() : undefined;
+      const camera = this.video ? videos.shift() : undefined;
       const screen = videos[0];
       this.media = new MediaStream([microphone.receiver.track, ...(camera ? [camera.receiver.track] : [])]);
       if (screen) this.screen = new MediaStream([screen.receiver.track]);
       if (!this.offerer) {
-        for (const track of this.local.getTracks()) pc.addTrack(track, this.local);
+        for (const track of this.local.getAudioTracks()) pc.addTrack(track, this.local);
+        if (camera) {
+          camera.direction = "sendrecv";
+          this.cameraSender = camera.sender;
+          await this.updateCamera();
+        }
         if (screen) {
           screen.direction = "sendrecv";
           this.screenSender = screen.sender;
@@ -107,6 +120,10 @@ export class CallPeer {
         this.received++;
       }
     }
+  }
+
+  async updateCamera() {
+    if (!this.failed && this.cameraSender) await this.cameraSender.replaceTrack(this.local.getVideoTracks()[0] ?? null);
   }
 
   async updateDisplay() {
