@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { PoolClient } from "pg";
 import { CastleError } from "../domain";
@@ -9,55 +9,61 @@ import { messagingEmployeeSql, sessionViewer } from "./auth";
 import { transaction } from "./database";
 import { messengerSession } from "./messenger-files";
 import { databaseFailure } from "./routes";
-import { checkRecordingDelivery, emailRecording, transcribeRecording } from "./recording-delivery";
+import { RecordingBatch, type RecordingTrack } from "./recording-batch";
+import { checkRecordingDelivery, noSpeech, transcribeVoice } from "./recording-delivery";
+import { recordingVoices, transcribeVoices } from "./recording-voices";
 
-type Attendee = { id: string; tab: string; email: string; canRecord: boolean };
+type Attendee = { id: string; tab: string; email: string; name: string; canRecord: boolean };
 type Segment = {
-  id: string; series: string; callId: string; owner: string; people: Attendee[];
+  id: string; series: RecordingBatch; track: RecordingTrack; callId: string; owner: string; people: Attendee[];
   started: number; stopped?: number; seen: number;
-  next: number; busy?: boolean; retry?: { digest: string; emails: string[] };
+  next: number;
 };
 
 // Share the current recording between the single Castle server's route handlers.
-// The membership snapshot stays in memory briefly to deliver the last part after
-// someone leaves. Neither the media nor the transcript is retained here.
+// Upload authority belongs to a single tab for each segment. All segments
+// from the same recording share one ordered set of files and attendees.
 const runtime = globalThis as typeof globalThis & { castleRecordings?: Map<string, Segment> };
 const sessions = runtime.castleRecordings ??= new Map<string, Segment>();
 const denied = () => new CastleError("This recording is unavailable for your call tab.", "RECORDING_DENIED", 403);
 function stop(item: Segment) {
   item.stopped ??= Date.now();
-}
-function expire(item: Segment) {
-  if (Date.now() - item.seen > 35_000) stop(item);
-  if (item.stopped && Date.now() - item.stopped > 15 * 60_000 && !item.busy) sessions.delete(item.id);
+  item.series.stop();
 }
 function active(callId: string) {
   for (const item of sessions.values()) {
-    if (item.callId !== callId) continue;
-    expire(item);
+    if (item.callId !== callId || item.stopped) continue;
+    if (Date.now() - item.seen > 35_000) stop(item);
     if (!item.stopped) return item;
   }
 }
 
-function segment(callId: string, owner: string, people: Attendee[], series: string = randomUUID()) {
+function segment(callId: string, owner: string, people: Attendee[], series = new RecordingBatch()) {
   const item: Segment = {
-    id: randomUUID(), series, callId, owner, people, started: Date.now(), seen: Date.now(), next: 1,
+    id: randomUUID(), series, track: series.addTrack(people), callId, owner, people,
+    started: Date.now(), seen: Date.now(), next: 1,
   };
   sessions.set(item.id, item);
-  const cleanup = setInterval(() => {
-    expire(item);
-    if (!sessions.has(item.id)) clearInterval(cleanup);
-  }, 30_000);
-  cleanup.unref();
   return item;
+}
+
+function monitor(item: Segment) {
+  const { series, callId } = item;
+  const cleanup = setInterval(() => {
+    active(callId);
+    series.progress();
+    if (!series.expired()) return;
+    for (const [id, session] of sessions) if (session.series === series) sessions.delete(id);
+    clearInterval(cleanup);
+  }, 5_000);
+  cleanup.unref();
 }
 
 export async function recordingNotice(db: PoolClient, callId: string, viewer: string, tab: string, peers?: string[]):
 Promise<RecordingNotice | undefined> {
   let item = active(callId);
   if (!item) return;
-  // On a roster change, issue a fresh recipient list. The previous recording
-  // still belongs exclusively to the people who were there.
+  // A roster change rotates capture without splitting the meeting's delivery.
   if (!item.people.some(person => person.id === viewer && person.tab === tab) ||
       (peers && (peers.length !== item.people.length - 1 || peers.some(id => !item!.people.some(p => p.id === id))))) {
     const people = await attendees(db, callId);
@@ -65,14 +71,20 @@ Promise<RecordingNotice | undefined> {
     if (!current) return;
     if (current.id === item.id && (people.length !== item.people.length ||
         people.some((p, i) => p.tab !== current.people[i].tab || p.id !== current.people[i].id))) {
-      stop(item);
       const owner = people.find(p => p.id === current.owner && p.canRecord) ?? people.find(p => p.canRecord);
-      if (people.length < 2 || !owner) return;
+      if (people.length < 2 || !owner) {
+        stop(item);
+        return;
+      }
+      item.stopped = Date.now();
       item = segment(callId, owner.id, people, current.series);
     } else item = current;
   }
   if (!item.people.some(person => person.id === viewer && person.tab === tab)) return;
-  if (item.owner === viewer) item.seen = Date.now();
+  if (item.owner === viewer) {
+    item.seen = Date.now();
+    item.track.expected = true;
+  }
   return { id: item.id, participants: item.people.map(p => p.id), owner: viewer === item.owner };
 }
 // Only live call participants qualify. Chat membership, invitation lists and
@@ -88,7 +100,7 @@ async function attendees(db: PoolClient, callId: string) {
       CROSS JOIN LATERAL (VALUES (c.caller_id, c.caller_tab), (c.callee_id, c.callee_tab)) who(employee_id, tab)
       WHERE c.id = $1 AND c.state = 'active' AND c.expires_at > now()
     )
-    SELECT e.id, e.email, live.tab,
+    SELECT e.id, e.email, e.data->>'name' AS name, live.tab,
       (e.role = 'Administrator' OR COALESCE(e.data->'pageAccess'->>'assistant','true') = 'true') AS "canRecord"
     FROM live
     JOIN employees e ON e.id = live.employee_id JOIN accounts a ON a.employee_id = e.id
@@ -100,8 +112,8 @@ async function control(request: NextRequest, cookie: string) {
   const command = recordingCommand.parse(await mutationBody(request, 2048));
   const { callId, tab } = command;
   const { viewer, people } = await transaction(async db => {
-    const viewer = command.type === "request" ? await sessionViewer(db, cookie, "messages", "assistant")
-      : await sessionViewer(db, cookie, "messages");
+    const viewer = command.type === "stop" ? await sessionViewer(db, cookie, "messages")
+      : await sessionViewer(db, cookie, "messages", "assistant");
     return { viewer, people: command.type === "request" ? await attendees(db, callId) : [] };
   });
   if (command.type === "request") {
@@ -113,6 +125,8 @@ async function control(request: NextRequest, cookie: string) {
     if (live.length < 2 || !live.some(p => p.id === viewer && p.tab === tab && p.canRecord)) throw denied();
     if (active(callId)) throw conflict();
     const item = segment(callId, viewer, live);
+    item.track.expected = true;
+    monitor(item);
     return { id: item.id, participants: live.map(p => p.id), owner: true };
   }
   const item = sessions.get(command.id);
@@ -121,73 +135,62 @@ async function control(request: NextRequest, cookie: string) {
     const current = active(callId);
     if (current?.series === item.series && current.people.some(p => p.id === viewer && p.tab === tab)) stop(current);
   }
-  if (command.type === "finish") {
-    if (item.owner !== viewer || item.busy) throw denied();
-    // If the recording tab just left, the remaining participants still need
-    // the current segment for their next poll to transfer the recorder.
-    if (item.stopped) sessions.delete(item.id);
+  if (command.type === "finish" || command.type === "retry") {
+    if (item.owner !== viewer || item.track.busy) throw denied();
+    if (item.series.accepting) item.track.finished = true;
+    const status = item.series.progress(command.type === "retry");
+    // A final upload can beat the concurrent stop or hangup request.
+    return { status: status === "staged" && !item.stopped ? "pending" : status };
   }
   return { ok: true };
 }
 
-async function validateMedia(file: FormDataEntryValue | null, kind: "audio" | "video") {
+async function validateVideo(file: FormDataEntryValue | null) {
   const invalid = new CastleError("Invalid recording attachment.", "RECORDING_FORMAT", 422);
   if (!file || typeof file === "string" || file.size < 32) throw invalid;
   const prefix = Buffer.from(await file.slice(0, 12).arrayBuffer());
-  if (file.type === kind + "/webm" && prefix.readUInt32BE() === 0x1a45dfa3) return file;
-  if (file.type === kind + "/mp4" && prefix.toString("ascii", 4, 8) === "ftyp") return file;
+  if (file.type === "video/webm" && prefix.readUInt32BE() === 0x1a45dfa3) return file;
+  if (file.type === "video/mp4" && prefix.toString("ascii", 4, 8) === "ftyp") return file;
   throw invalid;
 }
 
-async function deliver(request: NextRequest, cookie: string) {
+async function upload(request: NextRequest, cookie: string) {
   requireMutation(request, "multipart/form-data");
   const viewer = await transaction(db => sessionViewer(db, cookie, "messages", "assistant"));
-  const raw = await boundedBody(request, recordingBytes + 8192);
+  const raw = await boundedBody(request, recordingBytes + 64 * 1024);
   const form = await new Response(raw, { headers: { "Content-Type": request.headers.get("content-type")! } })
     .formData().catch(() => { throw new CastleError("Invalid recording upload.", "INVALID_UPLOAD"); });
   const { callId, id, tab, part } = recordingUpload.parse({
     callId: form.get("callId"), id: form.get("id"), tab: form.get("tab"), part: Number(form.get("part")),
   });
   const item = sessions.get(id);
-  if (item) expire(item);
-  if (!item?.started || !sessions.has(id) || item.callId !== callId || item.owner !== viewer ||
+  if (!item || item.callId !== callId || item.owner !== viewer ||
       !item.people.some(p => p.id === viewer && p.tab === tab)) throw denied();
   if (part < item.next) return { ok: true }; // The previous HTTP response may have been lost.
-  if (item.busy || part !== item.next || part > 2 + Math.floor(((item.stopped ?? Date.now()) - item.started) / 10_000)) {
+  if (!item.series.accepting || item.track.finished) throw denied();
+  // Simultaneous mono PCM inputs can fill a part faster in a large room.
+  const minPartMs = Math.min(10_000, 200_000 / item.people.length);
+  if (item.track.busy || part !== item.next || part > 2 + Math.floor(((item.stopped ?? Date.now()) - item.started) / minPartMs)) {
     throw new CastleError("Wait for the previous recording part to finish.", "RECORDING_BUSY", 409);
   }
-  item.busy = true;
+  item.track.busy = true;
   try {
-    const video = await validateMedia(form.get("video"), "video");
-    const audio = await validateMedia(form.get("audio"), "audio");
-    if (video.size + audio.size > recordingBytes) throw new CastleError("Recording part is too large.", "TOO_LARGE", 413);
-    const digest = createHash("sha256").update(new Uint8Array(await video.arrayBuffer()))
-      .update(new Uint8Array(await audio.arrayBuffer())).digest("hex");
-    if (item.retry && digest !== item.retry.digest) throw denied();
-    const transcript = await transcribeRecording(audio);
-    const eligible = await transaction(async db => {
-      await sessionViewer(db, cookie, "messages", "assistant");
-      return (await db.query<{id:string;email:string}>(`SELECT e.id, e.email FROM employees e
-        JOIN accounts a ON a.employee_id=e.id WHERE e.id=ANY($1) AND ${messagingEmployeeSql}`,
-        [item.people.map(p => p.id)])).rows;
-    });
-    const recipients = eligible.filter(person => item.people.some(p => p.id === person.id && p.email === person.email)
-      && (!item.retry || item.retry.emails.includes(person.email))).map(p => p.email);
-    const { failed } = await emailRecording({ recipients, video, transcript, part, startedAt: item.started });
-    if (failed.length) {
-      item.retry = { digest, emails: failed };
-      throw new CastleError("Some emails couldn’t be sent. Retry to send only the missing copies.", "RECORDING_EMAIL", 502);
-    }
-    item.retry = undefined;
+    const video = await validateVideo(form.get("video"));
+    const voices = await recordingVoices(form, item.owner, item.people);
+    const total = voices.reduce((size, clip) => size + clip.audio.size, video.size);
+    if (total > recordingBytes) throw new CastleError("Recording part is too large.", "TOO_LARGE", 413);
+    const transcript = await transcribeVoices(voices, transcribeVoice, request.signal);
+    await transaction(db => sessionViewer(db, cookie, "messages", "assistant"));
+    await item.series.save(item.track, video, transcript || noSpeech);
     item.next++;
     return { ok: true };
-  } finally { item.busy = false; }
+  } finally { item.series.uploadSettled(item.track); }
 }
 
 export async function recording(request: NextRequest) {
   try {
     const cookie = messengerSession(request);
     const multipart = request.headers.get("content-type")?.startsWith("multipart/form-data");
-    return NextResponse.json(await (multipart ? deliver(request, cookie) : control(request, cookie)), { headers });
+    return NextResponse.json(await (multipart ? upload(request, cookie) : control(request, cookie)), { headers });
   } catch (error) { return databaseFailure(error); }
 }

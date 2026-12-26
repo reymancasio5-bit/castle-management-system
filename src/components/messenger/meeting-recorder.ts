@@ -1,22 +1,20 @@
 import { recordingBytes } from "@/lib/meeting-recording";
 import type { CallView } from "./calls-session";
+import { voiceRate, VoiceTurns, type Voice } from "./recording-voices";
 
-export type RecordingPart = { video: Blob; audio: Blob; part: number };
+export type RecordingPart = { video: Blob; part: number; voices: Voice[] };
 
-// A timeslice is a fragment, not a playable file. Rotate both encoders well
-// before the upload limit and deliver only complete, independently playable pairs.
+// A timeslice is a fragment, not a playable file. Rotate the video encoder
+// before the combined video and isolated speech reach the upload limit.
 const rotateBytes = 8 * 1024 * 1024;
 const rotateMs = 180_000;
 const fps = 12;
-const formats = [
-  { video: "video/webm;codecs=vp8,opus", audio: "audio/webm;codecs=opus" },
-  { video: "video/mp4", audio: "audio/mp4" },
-];
+const formats = ["video/webm;codecs=vp8,opus", "video/mp4"];
 
 function supportedFormat() {
-  if (typeof window === "undefined" || !window.AudioContext || !window.MediaRecorder?.isTypeSupported ||
+  if (typeof window === "undefined" || !window.AudioContext || !window.AudioWorkletNode || !window.MediaRecorder?.isTypeSupported ||
     !HTMLCanvasElement.prototype.captureStream) return;
-  return formats.find(f => MediaRecorder.isTypeSupported(f.video) && MediaRecorder.isTypeSupported(f.audio));
+  return formats.find(format => MediaRecorder.isTypeSupported(format));
 }
 
 export function canRecordMeeting() {
@@ -175,6 +173,8 @@ export class MeetingRecorder {
   private stage?: Stage;
   private roster = new Set<string>();
   private context?: AudioContext;
+  private tap?: AudioWorkletNode;
+  private speakers: string[] = [];
   private composite?: MediaStream;
   private mix?: MediaStream;
   private timer?: number;
@@ -199,14 +199,26 @@ export class MeetingRecorder {
     }
     this.roster = new Set(initial.participants.map(p => p.id));
     try {
-      const context = this.context = new AudioContext();
+      const context = this.context = new AudioContext({ sampleRate: voiceRate });
+      await context.audioWorklet.addModule("/recording-voices.js");
+      if (this.stopped) return;
+      this.speakers = ["self", ...initial.participants.map(p => p.peer.id)];
+      const tap = this.tap = new AudioWorkletNode(context, "castle-voices", {
+        numberOfInputs: this.speakers.length, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit",
+      });
+      tap.onprocessorerror = () => this.fail("The browser stopped capturing microphone audio.");
       const destination = context.createMediaStreamDestination();
       this.mix = destination.stream;
       const limiter = context.createDynamicsCompressor();
       limiter.threshold.value = -8;
       limiter.knee.value = 6;
       limiter.connect(destination);
-      context.createMediaStreamSource(initial.local).connect(limiter);
+      const connect = (stream: MediaStream, input: number) => {
+        const source = context.createMediaStreamSource(stream);
+        source.connect(limiter);
+        source.connect(tap, 0, input);
+      };
+      connect(initial.local, 0);
       // Continue capturing the connected speakers while a late joiner's
       // connection is negotiated. Never mix a voice from a different segment.
       const mixed = new Set<string>();
@@ -214,7 +226,7 @@ export class MeetingRecorder {
         for (const p of view.participants) {
           if (!this.roster.has(p.id) || mixed.has(p.id) || p.state !== "connected" ||
               !p.media?.getAudioTracks().some(track => track.readyState === "live")) continue;
-          context.createMediaStreamSource(p.media).connect(limiter);
+          connect(p.media, this.speakers.indexOf(p.peer.id));
           mixed.add(p.id);
         }
       };
@@ -255,26 +267,27 @@ export class MeetingRecorder {
     const format = supportedFormat()!;
     const part = ++this.part;
     const start = performance.now();
-    let size = 0;
+    let videoBytes = 0;
+    const voices = new VoiceTurns(this.speakers);
     const fail = () => this.fail("The browser stopped capturing this recording.");
     const bytes = (count: number) => {
       if (this.stopped || part !== this.part) return;
-      size += count;
-      if (size >= rotateBytes || performance.now() - start >= rotateMs) {
+      videoBytes += count;
+      if (videoBytes + voices.bytes >= rotateBytes || voices.full || performance.now() - start >= rotateMs) {
         this.flush();
         try { this.beginPart(); } catch { fail(); }
       }
     };
-    const video = encoder(this.composite!, format.video, bytes, fail);
-    const audio = encoder(this.mix!, format.audio, bytes, fail);
+    const video = encoder(this.composite!, format, bytes, fail);
+    this.tap!.port.onmessage = ({ data }) => {
+      if (this.stopped) return;
+      voices.add(data.frame, data.inputs);
+      bytes(0);
+    };
     video.recorder.start(1000);
-    try { audio.recorder.start(1000); }
-    catch (error) { video.recorder.stop(); throw error; }
     this.finishPart = async () => {
-      for (const { recorder } of [video, audio]) {
-        if (recorder.state !== "inactive") recorder.stop();
-      }
-      return { video: await video.result, audio: await audio.result, part };
+      if (video.recorder.state !== "inactive") video.recorder.stop();
+      return { video: await video.result, voices: voices.finish(), part };
     };
   }
 
@@ -285,8 +298,9 @@ export class MeetingRecorder {
     this.output = this.output.then(async () => {
       const pair = await current;
       if (this.failed) return;
-      if (!pair.video.size || !pair.audio.size) return this.fail("The recording was too short to send.");
-      if (pair.video.size + pair.audio.size > recordingBytes) return this.fail("The recording exceeded the email attachment limit.");
+      if (!pair.video.size) return this.fail("The recording was too short to send.");
+      const size = pair.voices.reduce((n, voice) => n + voice.audio.size, pair.video.size);
+      if (size > recordingBytes) return this.fail("The recording exceeded the email attachment limit.");
       this.onPart(pair);
     }).catch(() => this.fail("Couldn’t prepare the recording for email."));
   }
@@ -306,6 +320,8 @@ export class MeetingRecorder {
       // Only the canvas and audio destination tracks belong to the recorder.
       this.composite?.getVideoTracks().forEach(track => track.stop());
       this.mix?.getAudioTracks().forEach(track => track.stop());
+      this.tap?.port.close();
+      this.tap = undefined;
       this.stage?.close();
       if (this.context) void this.context.close().catch(() => {});
       this.context = undefined;

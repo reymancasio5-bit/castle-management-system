@@ -7,6 +7,13 @@ const key = randomBytes(32).toString("hex");
 process.env.OPENAI_API_KEY = key;
 const original = globalThis.fetch;
 
+function completed(text) {
+  return Response.json({ status: "completed", id: key, output: [
+    { type: "reasoning", summary: [], content: null },
+    { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+  ] });
+}
+
 function attachmentKind(body, context) {
   if (!Array.isArray(body.input) && context.attachment === undefined) return;
   assert.match(body.instructions, /attach|document|uploaded file/i);
@@ -50,9 +57,20 @@ globalThis.fetch = async (input, init) => {
     assert.deepEqual([...form.keys()].sort(), ["file", "model"]);
     assert.equal(form.get("model"), "gpt-transcribe");
     const file = form.get("file");
-    assert(file instanceof Blob && file.size > 0 && file.size <= 10 * 1024 * 1024);
-    assert(["audio/webm", "audio/mp4"].includes(file.type));
-    assert.equal(file.name, file.type === "audio/mp4" ? "audio.mp4" : "audio.webm");
+    assert(file instanceof Blob && file.size > 44 && file.size <= 10 * 1024 * 1024);
+    assert.equal(file.type, "audio/wav");
+    assert.equal(file.name, "speech.wav");
+    const header = Buffer.from(await file.slice(0, 44).arrayBuffer());
+    assert.equal(header.toString("ascii", 0, 4), "RIFF");
+    assert.equal(header.toString("ascii", 8, 16), "WAVEfmt ");
+    assert.equal(header.readUInt16LE(20), 1);
+    assert.equal(header.readUInt16LE(22), 1);
+    assert.equal(header.readUInt32LE(24), 16_000);
+    assert.equal(header.readUInt16LE(34), 16);
+    assert.equal(header.readUInt32LE(40), file.size - 44);
+    // Synthetic HTTP fixtures put the simulated speech after the PCM header.
+    const sample = await file.slice(44, 160).text();
+    if (sample.startsWith("speech:")) return Response.json({ text: sample.slice(7).split("\0", 1)[0] });
     return Response.json({ text: "Castle test meeting transcript.", languages: [{ code: "en" }] });
   }
   assert.equal(url, "https://api.openai.com/v1/responses");
@@ -65,6 +83,26 @@ globalThis.fetch = async (input, init) => {
   const encoded = JSON.stringify(body.input);
   assert(!/castle\.example|Garden suite|Maple Lane|garden gate|property-owner|password_hash/i.test(encoded));
   assert(!/Private onboarding document contents|Owner agreement|Garden evidence|Private upload|Bearer /i.test(encoded));
+  if ("transcript" in context) {
+    assert.equal(body.model, "gpt-5.4-mini");
+    assert.match(body.instructions, /summar/i);
+    assert.equal(typeof body.input, "string");
+    assert.deepEqual(Object.keys(context), ["transcript"]);
+    if (context.transcript === "[00:00] Test Analyst: Summary outage.") {
+      return Response.json({ error: { message: "private provider details" } }, { status: 503 });
+    }
+    if (context.transcript === "[00:01] Test Analyst: How about Tuesday?\n[00:04] Task Lead: Friday works better.\n\n" +
+        "[00:00] Test Analyst: Friday was confirmed.") {
+      return completed("The team chose Friday instead of Tuesday.");
+    }
+    // A summary of just the first or last part must not pass the multipart delivery checks.
+    const parts = context.transcript.split("\n\n");
+    assert(parts.length >= 1 && parts.length <= 3);
+    for (const line of parts.flatMap(part => part.split("\n"))) {
+      assert.match(line, /^\[\d{2}:[0-5]\d\] (Alex Reed|Jamie Lee|Morgan Davis|Riley Chen): Castle test meeting transcript\.$/);
+    }
+    return completed("The team agreed to a Friday inspection. René will confirm the time for unit " + parts.length + ".");
+  }
   const kind = attachmentKind(body, context);
   const providerError = (status, code) => {
     const privateValue = "private-provider-" + randomBytes(16).toString("hex");
@@ -85,8 +123,5 @@ globalThis.fetch = async (input, init) => {
   const text = message === "sensitive output" ? key : kind ? kind + " — confirm the follow-up." : listing
     ? listing.stage + " — review the first open item."
     : "Open tasks: " + workspace.tasks.visible.open + ". Check follow-ups.";
-  return Response.json({ status: "completed", id: key, output: [
-    { type: "reasoning", summary: [], content: null },
-    { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
-  ] });
+  return completed(text);
 };

@@ -177,6 +177,11 @@ export async function calls(request: NextRequest) {
     const result = await transaction(async db => {
       const viewerId = await sessionViewer(db, cookie, "messages");
       const result = await execute(db, viewerId, input);
+      // Snapshot actual joins and departures even between two recorder polls.
+      // Ending the call can also be the final request from either browser.
+      if (input.type === "joinMeeting" || input.type === "leaveMeeting" || input.type === "end") {
+        await recordingNotice(db, input.id, viewerId, input.tab, []);
+      }
       return input.type === "sync" || input.type === "syncMeeting"
         ? { ...result, recording: await recordingNotice(db, input.id, viewerId, input.tab,
           "peers" in result ? result.peers.map(peer => peer.peer.id) :

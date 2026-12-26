@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { CastleError } from "../domain";
 import { providerFailure } from "./ai-failure";
-import { openAICredential } from "./openai";
+import { generateAnswer, openAICredential } from "./openai";
 import { createCastleMailer } from "./password-mail";
 
 const emailUnavailable = () => new CastleError(
@@ -21,24 +21,22 @@ export async function checkRecordingDelivery() {
   }
 }
 
-const transcription = z.object({ text: z.string().max(100_000).optional(), error: z.unknown().optional() });
+const transcription = z.object({ text: z.string().max(10_000).optional(), error: z.unknown().optional() });
+export const noSpeech = "[No speech detected in this part.]";
 
-export async function transcribeRecording(audio: Blob): Promise<string> {
-  if (!audio.size || !["audio/webm", "audio/mp4"].includes(audio.type)) {
-    throw new CastleError("The recorded audio format is unsupported.", "RECORDING_FORMAT", 422);
-  }
+export async function transcribeVoice(audio: Blob, signal: AbortSignal): Promise<string> {
   const key = await openAICredential();
   const body = new FormData();
   body.set("model", "gpt-transcribe");
   // Keep images, participant identities and meeting titles out of the request.
-  body.set("file", audio, audio.type === "audio/mp4" ? "audio.mp4" : "audio.webm");
+  body.set("file", audio, "speech.wav");
   const timeout = AbortSignal.timeout(60_000);
   let response: Response;
   let data: unknown;
   try {
     response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST", body, cache: "no-store", redirect: "error",
-      headers: { Authorization: "Bearer " + key }, signal: timeout,
+      headers: { Authorization: "Bearer " + key }, signal: AbortSignal.any([signal, timeout]),
     });
     data = await response.json().catch(() => null);
   } catch {
@@ -55,18 +53,67 @@ export async function transcribeRecording(audio: Blob): Promise<string> {
   if (typeof result?.text !== "string" || result.text.includes(key)) {
     throw new CastleError("OpenAI returned an invalid transcript. Try again.", "AI_INVALID_RESPONSE", 502);
   }
-  return result.text.trim() || "[No speech detected in this part.]";
+  return result.text.trim();
+}
+
+export type RecordingSummary = { text?: string; partial: boolean };
+
+// Split only between speaker turns. Usually the entire call fits in one request.
+function* summaryInputs(transcripts: string[]) {
+  let input = "";
+  for (const part of transcripts) {
+    if (part === noSpeech) continue;
+    let separator = "\n\n";
+    for (const line of part.split("\n")) {
+      if (input && input.length + separator.length + line.length > 100_000) {
+        yield input;
+        input = "";
+      }
+      input += (input ? separator : "") + line;
+      separator = "\n";
+    }
+  }
+  if (input) yield input;
+}
+
+export async function summarizeRecording(transcripts: string[], partial: boolean): Promise<RecordingSummary> {
+  let text: string | undefined;
+  for (const transcript of summaryInputs(transcripts)) {
+    try {
+      const answer = await generateAnswer({ type: "recording", transcript, previousSummary: text });
+      text = answer.text;
+    } catch (error) {
+      if (!(error instanceof CastleError)) throw error;
+      partial = true;
+    }
+  }
+  return { text, partial };
+}
+
+function summaryBody({ text, partial }: RecordingSummary) {
+  if (!text) return partial
+    ? "Castle couldn’t generate an AI summary. You can read the attached transcript."
+    : "No speech was detected in the recording.";
+  return partial
+    ? "Partial AI call summary\n\n" + text + "\n\nCastle couldn’t summarize every part of this recording."
+    : "AI call summary\n\n" + text;
 }
 
 type RecordingEmail = {
   recipients: string[];
   video: Blob;
   transcript: string;
+  combined: boolean;
+  summary: RecordingSummary;
   part: number;
+  total: number;
+  missingMedia: boolean;
   startedAt: number;
 };
 
-export async function emailRecording({ recipients, video, transcript, part, startedAt }: RecordingEmail) {
+export async function emailRecording({
+  recipients, video, transcript, combined, summary, part, total, missingMedia, startedAt,
+}: RecordingEmail) {
   if (!video.size || !["video/webm", "video/mp4"].includes(video.type)) {
     throw new CastleError("The recorded video format is unsupported.", "RECORDING_FORMAT", 422);
   }
@@ -74,11 +121,21 @@ export async function emailRecording({ recipients, video, transcript, part, star
   const date = new Date(startedAt).toISOString().slice(0, 19);
   const stamp = date.replace("T", " ") + " UTC";
   const number = String(part).padStart(3, "0");
-  const filename = "Castle-" + date.replaceAll(":", "-") + "Z-part-" + number;
+  const recording = "Castle-" + date.replaceAll(":", "-") + "Z";
+  const filename = recording + "-part-" + number;
   const extension = video.type === "video/mp4" ? ".mp4" : ".webm";
+  const text = [
+    summaryBody(summary),
+    missingMedia && "Some of the recording did not reach Castle. The attached files cover the available portions.",
+    total === 1 ? "The video and transcript are attached." : combined
+      ? `Attached are video part ${part} of ${total} and the full transcript. Timestamps restart with each video part.`
+      : `The attached video and transcript cover part ${part} of ${total}. Each email includes the same call summary.`,
+    "Check important details against the recording and keep the files private.",
+  ].filter(Boolean).join("\n\n");
   const attachments = [
     { filename: filename + extension, contentType: video.type, content: Buffer.from(await video.arrayBuffer()) },
-    { filename: filename + ".txt", contentType: "text/plain; charset=utf-8", content: Buffer.from(transcript, "utf8") },
+    { filename: combined ? recording + "-transcript.txt" : filename + ".txt",
+      contentType: "text/plain; charset=utf-8", content: Buffer.from(transcript, "utf8") },
   ];
   const queue = new Set(recipients);
   const failed: string[] = [];
@@ -91,12 +148,7 @@ export async function emailRecording({ recipients, video, transcript, part, star
           from: { name: "Castle", address: from },
           to: { name: "", address: email },
           subject: "Castle meeting recording | " + stamp + " | Part " + number,
-          text: [
-            "Your Castle meeting recording started at " + stamp + ".",
-            "Part " + number + " includes the video with audio and a text transcript.",
-            "AI transcripts can contain errors. Check names, figures and decisions against the recording.",
-            "Please keep these files private.",
-          ].join("\n\n"),
+          text,
           attachments,
         });
         if (result.accepted.length !== 1) failed.push(email);

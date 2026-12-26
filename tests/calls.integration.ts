@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { CallRequest, CallSetup, CallSync, MeetingSync } from "../src/lib/calls";
 import type { ChatSync } from "../src/lib/messenger";
+import { verifyRecordingDelivery } from "./recording.integration";
 
 // Three signed-in sessions from the disposable Messenger integration suite.
 export async function verifyCalls(origin: string, admin: string, member: string, manager: string,
@@ -68,6 +69,7 @@ export async function verifyCalls(origin: string, admin: string, member: string,
   assert.equal(connected.sharing, true);
   assert.deepEqual((await run<CallSync>(manager, { ...remote, sharing: false, received: 1 })).candidates, []);
   assert.equal((await run<CallSync>(member, sync)).sharing, false);
+  await verifyRecordingDelivery(origin, member, id, caller, first.call.peer.id);
   assert.equal((await post(manager, { type: "end", id, tab: randomUUID() })).status, 409);
   await run(member, { type: "end", id, tab: caller });
   const ended = await run<CallSync>(manager, { ...remote, needDescription: true });

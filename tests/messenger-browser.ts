@@ -312,9 +312,13 @@ async function startRecording(owner: Page, others: Page[], inbox: RecordingInbox
   return recordingActive(owner, others);
 }
 
-async function checkRecipients(inbox: RecordingInbox, offset: number, names: string[]) {
-  await expect.poll(() => inbox.messages.length, { timeout: 30_000 }).toBe(offset + names.length);
-  return assertRecordingMail(inbox.messages.slice(offset), names.map(n => n + "@castle.example"));
+const fourAttendees = ["Alex Reed", "Jamie Lee", "Morgan Davis", "Riley Chen"];
+const accountEmail = (name: string) => name.split(" ")[0].toLowerCase() + "@castle.example";
+
+async function checkRecipients(inbox: RecordingInbox, offset: number, ...rosters: string[][]) {
+  const emails = [...new Set(rosters.flat())].map(accountEmail);
+  await expect.poll(() => inbox.messages.length, { timeout: 30_000 }).toBe(offset + emails.length * rosters.length);
+  return assertRecordingMail(inbox.messages.slice(offset), emails, rosters);
 }
 
 async function recordMeeting(host: Page, guests: Page[], inbox: RecordingInbox) {
@@ -325,10 +329,11 @@ async function recordMeeting(host: Page, guests: Page[], inbox: RecordingInbox) 
   await host.screenshot({ path: out + "recording.png" });
   await guests[0].screenshot({ path: out + "recording-mobile.png" });
   await delay(4500); // Collect several seconds of real mixed media from the simulated devices.
+  assert.equal(inbox.messages.length, 0);
   await button(host, "Stop recording").click();
-  step = "checking emailed playback and transcript delivery to participants only";
+  step = "checking inline summaries, playable recordings and transcripts for participants only";
   await host.getByText(/Recording emailed/i).first().waitFor({ timeout: 30_000 });
-  const attachment = await checkRecipients(inbox, 0, ["alex", "jamie", "morgan", "riley"]);
+  const attachment = await checkRecipients(inbox, 0, fourAttendees);
   assert.equal(recordingUploads, before + 1);
   await playRecording(host, attachment);
   await Promise.all(everyone.map(async page => {
@@ -337,7 +342,7 @@ async function recordMeeting(host: Page, guests: Page[], inbox: RecordingInbox) 
     await checkDevices(page, ["live"]);
     await remoteCameras(page, 3);
   }));
-  console.log("One-click recording, four participant emails, playable video with audio and AI transcripts passed.");
+  console.log("Four participants received inline AI summaries, playable recordings and speaker-labeled transcripts.");
 }
 
 async function fourPersonMeeting(workspace: Page, workspaces: Page[], sync: (page: Page) => Promise<ChatSync>,
@@ -354,7 +359,7 @@ async function fourPersonMeeting(workspace: Page, workspaces: Page[], sync: (pag
   await button(dialog, "Morgan Davis").click();
   await button(dialog, "Riley Chen").click();
   await expect(dialog).toContainText("4 people including you");
-  // A fifth invitee never joins and must not receive the video or transcript.
+  // A fifth invitee never joins and must not receive the recording email.
   await button(dialog, "Taylor Kim").click();
   await dialog.screenshot({ path: out + "new-meeting.png" });
   const host = await launch(workspace, button(dialog, "Start meeting"));
@@ -384,21 +389,21 @@ async function fourPersonMeeting(workspace: Page, workspaces: Page[], sync: (pag
   await delay(3000);
   await button(host, "Leave Meeting").click();
   await Promise.all(guests.map(page => connected(page, 2)));
-  await checkRecipients(inbox, 4, ["alex", "jamie", "morgan", "riley"]);
   const recordingTabs = () => Promise.all(guests.map(page => page.evaluate(() => window.callProbe.encoderStarts)));
   await expect.poll(async () => (await recordingTabs()).filter(Boolean).length, { timeout: 20_000 }).toBe(1);
   await delay(3000);
+  assert.equal(inbox.messages.length, 4, "Only the earlier, stopped recording should have been delivered");
   step = "stopping from a different tab after the recorder leaves";
   const observer = (await recordingTabs()).findIndex(count => !count);
   await button(guests[observer], "Stop recording").click();
-  await checkRecipients(inbox, 8, ["jamie", "morgan", "riley"]);
+  await checkRecipients(inbox, 4, fourAttendees, ["Jamie Lee", "Morgan Davis", "Riley Chen"]);
   await Promise.all(guests.map(page => page.getByText("Recording", { exact: true }).waitFor({ state: "hidden" })));
   await guests[0].close();
   await connected(guests[1]);
   await button(guests[1], "Leave Meeting").click();
   await button(guests[2], "Leave Meeting").waitFor({ state: "detached" });
   assert.deepEqual(await conversations(host), original);
-  assert.equal(inbox.messages.length, 11);
+  assert.equal(inbox.messages.length, 12);
   console.log("Four-person video, audio, screen sharing and meeting continuation passed.");
 }
 
@@ -441,7 +446,7 @@ async function verify() {
     const absent = await open();
     await post(a, "auth", { type: "setup", name: "Alex Reed", email: "alex@castle.example", password: pass(), code });
     for (const [name, account] of [["Jamie Lee", b], ["Morgan Davis", c], ["Riley Chen", d], ["Taylor Kim", absent]] as const) {
-      const email = name.split(" ")[0].toLowerCase() + "@castle.example";
+      const email = accountEmail(name);
       const invited = await post(a, "commands", { type: "inviteUser", input: { name, email, role: "Employee" } });
       const invitationId = invited.workspace.invitations.find((i: { email: string }) => i.email === email).id;
       const { token } = await post(a, "auth", { type: "invitationLink", invitationId });
@@ -690,10 +695,10 @@ async function verify() {
         await Promise.all([a, b, c].map(page => connected(page, 2)));
         await Promise.all([remoteCameras(a, 2), remoteCameras(b, 1), remoteCameras(c, 1), sharedScreen(b), sharedScreen(c)]);
         await checkDevices(a, ["ended"]);
-        step = "excluding Morgan from the recording made before joining";
+        step = "continuing the recording when Morgan joins without emailing the first part";
         const second = await recordingActive(b, [a, c], first);
-        await checkRecipients(rosterInbox, 0, ["alex", "jamie"]);
         await delay(3000);
+        assert.equal(rosterInbox.messages.length, 0);
         step = "restoring video for existing and late participants without interrupting the share";
         await button(a, "Turn Camera On").click();
         await Promise.all([remoteCameras(b, 2), remoteCameras(c, 2), sharedScreen(b), sharedScreen(c)]);
@@ -710,19 +715,20 @@ async function verify() {
         await button(a, "Leave Meeting").click();
         await Promise.all([connected(b), connected(c)]);
         assert.equal(await probe.evaluate(({ display }) => display?.readyState), "ended");
-        step = "delivering the three-person recording and continuing with Jamie and Morgan";
+        step = "continuing with Jamie and Morgan without emailing earlier parts";
         await recordingActive(b, [c], second);
-        await checkRecipients(rosterInbox, 2, ["alex", "jamie", "morgan"]);
         await delay(3000);
-        step = "excluding Alex from the recording made after leaving";
+        assert.equal(rosterInbox.messages.length, 0);
+        step = "delivering all three parts and the complete summary to both early and late attendees";
         await button(b, "Stop recording").click();
         await b.getByText(/Recording emailed/i).first().waitFor({ timeout: 30_000 });
-        await checkRecipients(rosterInbox, 5, ["jamie", "morgan"]);
+        await checkRecipients(rosterInbox, 0, ["Alex Reed", "Jamie Lee"],
+          ["Alex Reed", "Jamie Lee", "Morgan Davis"], ["Jamie Lee", "Morgan Davis"]);
         assert.equal(recordingUploads, 3);
         await button(b, "Leave Meeting").click();
         await button(c, "Leave Meeting").waitFor({ state: "detached" });
-        assert.equal(rosterInbox.messages.length, 7);
-        console.log("Three-way meeting, late join, display sharing and participant-specific recording delivery passed.");
+        assert.equal(rosterInbox.messages.length, 9);
+        console.log("All three attendees received the complete recording after a late join and an early departure.");
         await Promise.all([a.close(), b.close(), c.close()]);
       } finally { await rosterInbox.close(); }
       step = "keeping a voice meeting live when one screen sender fails";

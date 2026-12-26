@@ -5,11 +5,12 @@ export type RecordingNotice = {
   owner: boolean;
   participants: string[];
 };
+export type RecordingStatus = "staged" | "pending" | "emailed" | "empty" | "partial" | "failed" | "unavailable";
 
 const call = { callId: z.uuid(), tab: z.uuid() };
 export const recordingCommand = z.union([
   z.strictObject({ ...call, type: z.literal("request") }),
-  z.strictObject({ ...call, type: z.enum(["stop", "finish"]), id: z.uuid() }),
+  z.strictObject({ ...call, type: z.enum(["stop", "finish", "retry"]), id: z.uuid() }),
 ]);
 export type RecordingCommand = z.infer<typeof recordingCommand>;
 export const recordingUpload = z.strictObject({

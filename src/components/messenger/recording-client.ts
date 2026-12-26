@@ -1,6 +1,8 @@
-import type { RecordingCommand, RecordingNotice } from "@/lib/meeting-recording";
+import type { RecordingCommand, RecordingNotice, RecordingStatus } from "@/lib/meeting-recording";
 import type { CallView } from "./calls-session";
 import { canRecordMeeting, MeetingRecorder, type RecordingPart } from "./meeting-recorder";
+
+const deliveryMessage = "Preparing the recording, transcript and AI summary… Keep this tab open.";
 
 export type RecordingState = {
   notice?: RecordingNotice;
@@ -10,7 +12,7 @@ export type RecordingState = {
   retry?: () => void;
 };
 
-async function send(input: RecordingCommand | FormData): Promise<{ id?: string }> {
+async function send(input: RecordingCommand | FormData): Promise<{ id?: string; status?: RecordingStatus }> {
   const multipart = input instanceof FormData;
   const headers = new Headers({ "X-Castle-Request": "workspace" });
   if (!multipart) headers.set("Content-Type", "application/json");
@@ -31,7 +33,7 @@ class Delivery {
   private uploading = false;
   private complete = false;
   private failed = "";
-  private sent = 0;
+  private retryEmail = false;
 
   constructor(private identity: { callId: string; tab: string; id: string },
     private show: (value: RecordingState) => void, private halt: () => void) {}
@@ -44,8 +46,31 @@ class Delivery {
 
   finish() {
     this.complete = true;
-    this.show({ delivering: true, message: "Transcribing and emailing… Keep this tab open." });
+    this.show({ delivering: true, message: deliveryMessage });
     void this.flush();
+  }
+
+  private async confirmDelivery() {
+    const type = this.retryEmail ? "retry" : "finish";
+    this.retryEmail = false;
+    let { status } = await send({ type, ...this.identity });
+    while (status === "pending") {
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      ({ status } = await send({ type: "finish", ...this.identity }));
+    }
+    if (status === "failed") {
+      this.retryEmail = true;
+      throw new Error("Some emails couldn’t be sent. Retry to send only the missing copies.");
+    }
+    if (!status) throw new Error("Couldn’t confirm delivery.");
+    const messages = {
+      staged: "Your part was uploaded. Castle will email the full recording when it stops.",
+      empty: "No recording was captured.",
+      unavailable: "No attendees were eligible to receive this recording.",
+      partial: "Castle emailed the available parts. Some of the recording was missing.",
+      emailed: "Recording emailed",
+    };
+    this.show({ message: messages[status] });
   }
 
   private async flush() {
@@ -53,31 +78,32 @@ class Delivery {
     this.uploading = true;
     try {
       while (!this.failed && this.queue.length) {
-        const { video, audio, part } = this.queue[0];
+        const { video, voices, part } = this.queue[0];
         const body = new FormData();
         for (const [field, value] of Object.entries(this.identity)) body.set(field, value);
         body.set("part", String(part));
         body.set("video", video, "meeting." + video.type.split("/")[1]);
-        body.set("audio", audio, "speech." + audio.type.split("/")[1]);
+        body.set("voices", JSON.stringify(voices.map(({ speaker, startMs }) => ({ speaker, startMs }))));
+        for (const { audio } of voices) body.append("voice", audio, "speech.wav");
         try {
           await send(body);
           this.queue.shift();
-          this.sent++;
         } catch (error) {
           this.failed = (error as Error).message;
           this.halt();
         }
       }
       if (!this.complete) return;
+      if (!this.failed) {
+        try { await this.confirmDelivery(); }
+        catch (error) { this.failed = (error as Error).message; }
+      }
       if (this.failed) {
         this.show({ message: this.failed + " Keep this tab open to retry.", retry: () => {
           if (!this.failed) return;
           this.failed = "";
           this.finish();
         } });
-      } else {
-        this.show({ message: this.sent ? "Recording emailed" : "No recording was captured." });
-        void send({ type: "finish", ...this.identity }).catch(() => {});
       }
     } finally { this.uploading = false; }
   }
@@ -103,7 +129,7 @@ export class RecordingClient {
     this.show({
       notice: this.current, starting: this.starting, delivering: pending.some(state => state.delivering),
       retry: failed?.retry, message: failed?.message ?? (pending.length && !this.current
-        ? "Transcribing and emailing… Keep this tab open." : this.message),
+        ? deliveryMessage : this.message),
     });
   }
 
@@ -174,7 +200,14 @@ export class RecordingClient {
 
   private flush() {
     const capture = this.capture;
-    if (!capture) return;
+    if (!capture) {
+      // A fast roster change can close a segment before WebRTC connects.
+      const notice = this.current;
+      if (notice?.owner && this.ignored !== notice.id && !this.deliveries.has(notice.id)) {
+        void send({ type: "finish", ...this.call, id: notice.id }).catch(() => {});
+      }
+      return;
+    }
     this.capture = undefined;
     this.deliveries.set(capture.id, { delivering: true });
     void capture.recorder.stop().then(() => capture.delivery.finish());
@@ -182,8 +215,8 @@ export class RecordingClient {
 
   departing(employeeId: string) {
     if (this.current?.owner && this.current.participants.includes(employeeId)) {
-      this.ignored = this.current.id;
       this.flush();
+      this.ignored = this.current.id;
       this.render();
     }
   }
@@ -204,11 +237,11 @@ export class RecordingClient {
       return;
     }
     this.version++;
-    this.ignored = id;
     clearTimeout(this.watchdog);
-    this.current = undefined;
     this.message = message || "Recording stopped.";
     this.flush();
+    this.ignored = id;
+    this.current = undefined;
     this.render();
     void send({ type: "stop", id, ...this.call }).catch(() => {
       this.message = "Couldn’t confirm the stop with Castle. Check your connection.";
@@ -219,8 +252,8 @@ export class RecordingClient {
   leave() {
     this.closed = true;
     clearTimeout(this.watchdog);
-    this.current = undefined;
     this.flush();
+    this.current = undefined;
     this.render();
   }
 }
