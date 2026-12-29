@@ -16,10 +16,10 @@ import { formatDay } from "@/components/work/work-logic";
 import type { ListingFile } from "@/lib/listing-files";
 import {
   channels, checklist, contactKinds, emptyListing, followUpDue, listingInput, listingInputSchema, listingUpdateSchema,
-  nextFollowUp, propertyTypes, stages,
+  nextFollowUp, propertyTypes, salesRepresentatives, stages,
   type ContactKind, type Listing, type ListingEvent, type ListingInput, type Stage, type TeamMember,
 } from "@/lib/onboarding";
-import { AttachmentPicker, ListingAttachments } from "./listing-attachments";
+import { AttachmentPicker, ListingAttachments, ListingLinks } from "./listing-attachments";
 import { analysisKey, readAnalysis, saveAnalysis } from "./analysis-cache";
 import { ListingActions, ListingConfirmation, type ApplyListingAction, type ListingTarget } from "./listing-actions";
 import s from "./listing-panel.module.css";
@@ -60,22 +60,30 @@ function toggle<T>(values: T[], value: T) {
 
 function Routing({ input, change, people, creating }: { input: ListingInput; change: Change; people: TeamMember[]; creating?: boolean }) {
   const member = people.find(person => person.id === input.assigneeId);
-  return <div className={s.pair}>
+  return <div className={s.routing}>
     <label className={s.field}>
       Stage
       <span className={s.stage} data-stage={input.stage}>
-        <select name="stage" aria-label="Stage" value={input.stage} disabled={creating}
+        <select name="stage" aria-label="Stage" title={input.stage} value={input.stage} disabled={creating}
           onChange={event => change({ stage: event.target.value as Stage })}>
           {stages.map(stage => <option key={stage}>{stage}</option>)}
         </select>
       </span>
     </label>
     <label className={s.field}>
+      Sales Representative
+      <select name="salesRepresentative" aria-label="Sales Representative" value={input.salesRepresentative ?? ""}
+        onChange={event => change({ salesRepresentative: event.target.value as ListingInput["salesRepresentative"] })}>
+        {!input.salesRepresentative && <option value="" disabled hidden>Select</option>}
+        {salesRepresentatives.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label>
+    <label className={s.field}>
       Onboarding Specialist
       <span className={s.person}>
         {member ? <i aria-hidden="true" style={{ background: member.color }}>{member.initials}</i> :
           input.assigneeId && <UserRound size={16}/>}
-        <select name="assigneeId" aria-label="Assigned to" value={input.assigneeId}
+        <select name="assigneeId" aria-label="Assigned to" title={member?.name} value={input.assigneeId}
           onChange={event => change({ assigneeId: event.target.value })}>
           {!input.assigneeId && <option value="" disabled>Choose a specialist</option>}
           {!member && input.assigneeId && <option value={input.assigneeId} disabled>Former Member</option>}
@@ -91,6 +99,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
   files: File[]; setFiles: (files: File[]) => void;
   save: (event: FormEvent<HTMLFormElement>) => void; cancel: () => void;
 }) {
+  const [editingLink, setEditingLink] = useState(false);
   const text = (name: keyof ListingInput, maxLength = 180) => ({
     name, maxLength, value: String(input[name]),
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ [name]: event.target.value }),
@@ -120,6 +129,9 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
         <section className={s.section}>
           <h3>Attachments</h3>
           <AttachmentPicker pending={files} choose={setFiles} disabled={busy}/>
+          <ListingLinks links={input.attachmentLinks} change={attachmentLinks => change({ attachmentLinks })}
+            onEditingChange={setEditingLink} disabled={busy}/>
+          {editingLink && <p className={s.hint}>Add or cancel the link before saving the listing.</p>}
         </section>
         <section className={s.section}>
           <h3>Onboarding Plan</h3>
@@ -170,7 +182,7 @@ function Editor({ input, change, people, creating, busy, stale, save, cancel, fi
     </div>
     <footer className={s.actions}>
       <button type="button" className={s.button} disabled={busy} onClick={cancel}>Cancel</button>
-      <button type="submit" className={s.primary} disabled={busy || stale}>
+      <button type="submit" className={s.primary} disabled={busy || stale || editingLink}>
         {busy ? "Saving…" : creating ? "Create Listing" : "Save Changes"}
       </button>
     </footer>
@@ -319,10 +331,10 @@ function LoadingListing() {
   return <div className={s.skeleton} aria-hidden="true">
     <div className={s.nav}><i/><i/><i/></div>
     <div className={s.body}>
-      <div className={s.pair}><i/><i/></div>
+      <div className={s.routing}><i/><i/><i/></div>
       <i className={s.planPlaceholder}/>
       <i className={s.sectionPlaceholder}/>
-      {checklist.slice(0, 6).map(step => <div key={step.id}><i/><i/></div>)}
+      {checklist.filter(step => step.phase === 0).map(step => <div key={step.id}><i/><i/></div>)}
     </div>
   </div>;
 }
@@ -461,7 +473,7 @@ export function ListingPanel({
         <button type="button" aria-label="Files" aria-describedby={fileCountId}
           aria-pressed={view === "files"} disabled={busy}
           onClick={() => { setView("files"); setError(""); }}>
-          <Paperclip size={15}/> Files <span id={fileCountId} className={s.fileCount}>{files.length}</span>
+          <Paperclip size={15}/> Files <span id={fileCountId} className={s.fileCount}>{files.length + (listing.attachmentLinks?.length ?? 0)}</span>
         </button>
         {!listing.archived && <button type="button" className={s.button} disabled={busy} aria-label="Edit listing"
           onClick={() => { setError(""); setDraft(draftFor(listing, employee.id)); }}>
@@ -484,6 +496,8 @@ export function ListingPanel({
         listing && <div className={s.body} key={view}>
           <fieldset disabled={busy}>
             {view === "files" ? <ListingAttachments listingId={listing.id} files={files} archived={listing.archived} busy={busy}
+              links={listing.attachmentLinks}
+              changeLinks={attachmentLinks => save({ ...listingInput(listing), attachmentLinks }, listing.version)}
               attach={selection => run(() => onAttach(selection))}
               remove={id => run(() => onRemoveFile(id))}
               download={file => run(() => onDownloadFile(file))}/>

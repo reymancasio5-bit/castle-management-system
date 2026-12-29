@@ -6,6 +6,7 @@ import type { BoardAction, BoardColumn, StandaloneBoard } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
 import { packList, readList } from "@/lib/workspace-lists";
 import { useCastle } from "../castle-context";
+import { AttachmentField, useAttachments } from "../attachment-field";
 import { Modal } from "./ui";
 import styles from "./standalone-board.module.css";
 
@@ -63,8 +64,8 @@ function GroupSelect({board,value,change}: {board:StandaloneBoard;value:string;c
   </select></label>;
 }
 
-function ItemEditor({board, panel, close, save, busy, error}: Common & {
-  panel:Extract<ItemPanel,{kind:"item"}>;save:Save;busy:boolean;error:string;
+function ItemEditor({board, panel, close, save, busy, error, draft}: Common & {
+  panel:Extract<ItemPanel,{kind:"item"}>;save:Save;busy:boolean;error:string;draft:ReturnType<typeof useAttachments>;
 }) {
   const [row] = useState(()=>board.rows.find(r=>r.id===panel.rowId));
   const parentId = row?.parentId ?? panel.parentId;
@@ -91,6 +92,7 @@ function ItemEditor({board, panel, close, save, busy, error}: Common & {
         {board.columns.slice(1).map(c=><Field key={c.id} column={c} people={people}
           value={changes[c.id] ?? row?.cells[c.id] ?? ""} update={v=>setChanges(prev=>({...prev,[c.id]:v}))}/>)}
       </div>
+      <AttachmentField draft={draft} saved={row?.itemAttachments}/>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" disabled={busy} onClick={close}>Cancel</button>
         <button className="bd-primary" disabled={busy || !name.trim()}>{row ? "Save Changes" : parentId ? "Add Subitem" : "Add Item"}</button>
@@ -179,24 +181,12 @@ function Archive({board,close,save,busy,error}:Common & {save:Save;busy:boolean;
 }
 
 export function ItemDialog({board,panel,close}:Common & {panel:ItemPanel}) {
-  const {mutate} = useCastle();
+  const draft = useAttachments();
   const [revision] = useState(board.revision ?? 0);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState("");
-  const save:Save = async (action,message)=>{
-    if (busy) return false;
-    setBusy(true);setError("");
-    try {
-      await mutate({type:"changeBoard",boardId:board.id,action,
-        revision:panel.kind==="archived" ? (board.revision??0) : revision}, message);
-      return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save changes.");
-      return false;
-    } finally {setBusy(false);}
-  };
-  const props = {board,save,close,busy,error};
+  const save:Save = (action,message)=>draft.save({type:"changeBoard",boardId:board.id,action,
+    revision:panel.kind==="archived" ? (board.revision??0) : revision}, message);
+  const props = {board,save,close,busy:draft.pending,error:draft.error};
   if (panel.kind==="archived") return <Archive {...props}/>;
   if (panel.kind==="batch") return <BatchDialog panel={panel} {...props}/>;
-  return <ItemEditor panel={panel} {...props}/>;
+  return <ItemEditor panel={panel} draft={draft} {...props}/>;
 }

@@ -87,7 +87,9 @@ export function standaloneFeed(workspace: Workspace, viewer: Employee, boardId: 
   const updates = threadedUpdates(entries.map((entry,index) => ({
     ...entry, id:key(index), parentId:entry.parentIndex === undefined ? undefined : key(entry.parentIndex),
   })));
-  const files = updateFiles(updates).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const files = updateFiles(updates);
+  for (const file of row.itemAttachments ?? []) files.push({ ...file, source: "Board" });
+  files.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   return { board:"standalone", boardId, rowId, title:row.cells.name, owner, members, updates, files, activity:row.activity ?? [] };
 }
 
@@ -122,13 +124,20 @@ export function updateFeed(workspace: Workspace, viewer: Employee, board: BoardN
   updates.sort((a,b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   const files = updateFiles(updates);
   for (const file of task?.attachments ?? []) files.push({ ...file, source: "Board" });
-  files.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const item = task ?? project;
+  for (const file of item?.itemAttachments ?? []) files.push({ ...file, source: "Board" });
+  for (const submission of task?.submissions ?? []) {
+    for (const file of submission.attachments ?? []) files.push({ ...file, source: "Board" });
+  }
   const data = workspace.boards[board];
-  for (const column of data.columns.filter(c => c.type === "files")) {
+  for (const column of data.columns) {
+    for (const file of data.cellAttachments?.[rowId]?.[column.id] ?? []) files.push({ ...file, source: "Board" });
+    if (column.type !== "files") continue;
     for (const entry of readAttachments(data.cells[rowId]?.[column.id] ?? "")) {
       files.push({ id:entry.key, name:entry.name, size:column.name, createdAt:"", downloadable:true, source:"Board" });
     }
   }
+  files.sort((a,b) => b.createdAt.localeCompare(a.createdAt));
   return { board, rowId, title, owner, members, updates, files, activity, task };
 }
 

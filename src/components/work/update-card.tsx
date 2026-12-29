@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Copy, Download, Ellipsis, Eye, FileText, Link2, Mail, MessageSquarePlus, Reply, ThumbsUp,
+  Copy, Ellipsis, Eye, FileText, Link2, Mail, MessageSquarePlus, Reply, ThumbsUp,
 } from "lucide-react";
-import type { Attachment } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
-import { useUpdateFiles } from "@/lib/update-files";
+import { SavedAttachments } from "../attachment-field";
 import { useCastle } from "../castle-context";
 import { useWorkMutation } from "./mutations";
 import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
@@ -36,24 +35,6 @@ export function Options({label, children, alignLeft}: {label: string; children: 
     <button type="button" ref={trigger} aria-label={label} title={label} aria-expanded={open}
       className={s.icon} onClick={()=>setOpen(!open)}><Ellipsis/></button>
     {open && <div className={s.menu} data-left={alignLeft} onClick={()=>setOpen(false)}>{children}</div>}
-  </div>;
-}
-
-export function FileLinks({files, list=false}: {files?: Attachment[]; list?: boolean}) {
-  const { download } = useUpdateFiles();
-  const [error,setError] = useState("");
-  if (!files?.length) return null;
-  return <div className={list ? s.attachments : s.fileList}>
-    {files.map((file,i)=><button key={file.id+i} className={s.chip} disabled={!file.downloadable}
-      title={file.downloadable ? "Download "+file.name : "File Name Only"}
-      onClick={async()=>{
-        setError("");
-        try { await download(file); } catch (cause) {setError(cause instanceof Error ? cause.message : "Download failed.");}
-      }}>
-      <FileText size={list ? 20 : 15}/><span>{file.name}{list && <small>{file.size}{file.createdAt && " · "+new Date(file.createdAt).toLocaleDateString()}</small>}</span>
-      {file.downloadable && <Download size={15}/>}
-    </button>)}
-    {error && <p role="alert" className={s.error}>{error}</p>}
   </div>;
 }
 
@@ -127,7 +108,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
       <div className={s.messageText}>
         {update.title && <strong className={s.subject}>{update.title}</strong>}
         <Body text={update.body} members={feed.members}/>
-        <FileLinks files={update.attachments}/>
+        <SavedAttachments files={update.attachments}/>
       </div>
       {reactions && <div className={s.views} title={readers.length ? "Seen by "+listNames(readers) : "No Views Yet"}>
         <Eye size={15}/><span aria-label={readers.length+" views"}>{readers.length}</span>
@@ -147,7 +128,7 @@ export function UpdateCard({update, feed, highlighted, copy}: {
         <div className={s.replyText}>
           <Byline person={person(item.authorId)} message={item}/>
           <Body text={item.body} members={feed.members}/>
-          <FileLinks files={item.attachments}/>
+          <SavedAttachments files={item.attachments}/>
         </div>
       </div>)}
       <div className={s.reply}><Initials person={employee}/><UpdateComposer feed={feed} parentId={update.id} ref={reply}/></div>

@@ -15,6 +15,7 @@ export function sameTaskSelection(current: ReadonlySet<string>, confirmed: reado
 function pruneBoard(board: BoardData, deleted: Set<string>, related: Set<string>) {
   for (const id of deleted) {
     delete board.cells[id];
+    if (board.cellAttachments) delete board.cellAttachments[id];
     delete board.membership[id];
   }
   board.order = board.order.filter(id => !deleted.has(id));

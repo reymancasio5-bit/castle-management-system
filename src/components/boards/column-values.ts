@@ -107,7 +107,12 @@ export function displayCustom(cell: CellDisplay): string {
       const done = checks.filter(c => /^(done|completed?|finished|true|verified)$/i.test(row.values[c.id] ?? ""));
       return checks.length ? Math.round(100 * done.length / checks.length) + "%" : "";
     }
-    case "files": return readAttachments(value).map(file => file.name).join(", ");
+    case "doc":
+    case "long-text":
+    case "files": {
+      const text = column.type === "files" ? readAttachments(value).map(file => file.name).join(", ") : value;
+      return [text, ...(row.attachments?.[column.id] ?? []).map(file => file.name)].filter(Boolean).join(", ");
+    }
     case "world-clock": return showClock(value);
     case "time-tracking": return readTimer(value, Date.now()).text;
     case "button": return "Open item";

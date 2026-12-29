@@ -59,7 +59,7 @@ const presets = [
     ["priority", "Priority", faChevronUp, gold, "Make the most urgent work easy to see."],
     ["label", "Label", faTags, violet, "Organize items with custom labels."],
     ["people", "People", faUser, ocean, "Assign one or more teammates to an item."],
-    ["doc", "Doc", faFileLines, indigo, "Keep a shared document with each item."],
+    ["doc", "Doc", faFileLines, indigo, "Keep notes, files and shared links with each item."],
     ["numbers", "Numbers", faHashtag, gold, "Add costs, estimates or quantities."],
     ["timeline", "Timeline", faBarsStaggered, violet, "Plan a date range with a start and end."],
     ["date", "Date", faCalendar, emerald, "Track a deadline or milestone."],

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import {
   faArrowUpRightFromSquare, faChevronDown, faCirclePlay, faCircleStop, faFileLines, faLink,
-  faPlus, faRotateLeft, faStar, faThumbsUp, faUser, faXmark,
+  faPaperclip, faPlus, faRotateLeft, faStar, faThumbsUp, faUser, faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { projectAccess } from "../work/work-logic";
 import { useCastle } from "../castle-context";
@@ -147,6 +147,7 @@ export function CustomCell(props: Props) {
   const url = type === "link" ? safeLink(readList(value)[0]) : undefined;
   const linked = ["mirror", "dependencies", "connect"].includes(type) ? linkedRows(props) : [];
   const canRead = ["doc", "long-text"].includes(type);
+  const attachmentCount = row.attachments?.[column.id]?.length ?? 0;
   const icon = type === "doc" ? faFileLines : type === "people" ? faUser :
     ["connect","link"].includes(type) ? faLink : undefined;
   return <>
@@ -158,7 +159,8 @@ export function CustomCell(props: Props) {
           {!display && !icon && !readOnly && <Icon className="bc-empty" icon={faPlus}/>}
           {display && (["dropdown","tags"].includes(type)
             ? readList(value).map(text => <span className="bc-tag" key={text}>{text}</span>)
-            : <span>{display}</span>)}
+            : <span>{canRead ? value : display}</span>)}
+          {attachmentCount > 0 && <span className="bc-attachment-count"><Icon icon={faPaperclip}/>{attachmentCount}</span>}
         </button>
         {url && <a title={"Open " + display} href={url} target="_blank" rel="noreferrer"><Icon icon={faArrowUpRightFromSquare}/></a>}
         {linked.length === 1 && (!linked[0].project || projectAccess(linked[0].project, employee)) && <button type="button" className="bc-source" title={"Open " + linked[0].name}

@@ -8,13 +8,14 @@ import {
 import { hasMention } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
 import { useCastle } from "../castle-context";
+import { AttachmentField, SavedAttachments, useAttachments } from "../attachment-field";
 import { Drawer, Empty } from "./elements";
 import { useWorkMutation } from "./mutations";
 import { TaskActions, TaskInfo, type TaskSection } from "./task-controls";
 import { TaskForm } from "./task-form";
 import { updateFeed, updateTarget, type Feed } from "./update-data";
-import { Initials, UpdateComposer, type ComposerHandle } from "./update-composer";
-import { emailLink, FileLinks, Options, Timestamp, UpdateCard, updateLink } from "./update-card";
+import { Initials, sharedMessage, UpdateComposer, type ComposerHandle } from "./update-composer";
+import { emailLink, Options, Timestamp, UpdateCard, updateLink } from "./update-card";
 import s from "./updates.module.css";
 
 type PanelProps = { rowId: string; updateId?: string; onClose: () => void };
@@ -81,6 +82,7 @@ export function useUpdateControls(feed:Feed,updateId?:string) {
   const [taskSection, setTaskSection] = useState<TaskSection>();
   const [editingTask, setEditingTask] = useState(false);
   const taskMove = useWorkMutation();
+  const attachments = useAttachments();
   const [filters, setFilters] = useState({Updates:"All", Files:"All", "Activity Log":"All"});
   const {Updates: filter, Files: fileFilter, "Activity Log": activityFilter} = filters;
   function setFilter(section: Tab, value: string) {
@@ -179,7 +181,7 @@ export function useUpdateControls(feed:Feed,updateId?:string) {
       <label className={s.filter}>
         <span>{filters[tab]}</span><ChevronDown size={16}/>
         <select aria-label={filterOptions[tab].label} value={filters[tab]} onChange={e=>setFilter(tab,e.target.value)}>
-          {filterOptions[tab].options.filter(name=>name!=="Board" || feed.board!=="standalone").map(name=><option key={name}>{name}</option>)}
+          {filterOptions[tab].options.map(name=><option key={name}>{name}</option>)}
         </select>
       </label>
       <button className={s.icon} aria-label="New update" title="New Update" onClick={()=>write()}><Plus/></button>
@@ -203,7 +205,21 @@ export function useUpdateControls(feed:Feed,updateId?:string) {
             <button onClick={()=>setFilter("Updates","All")}>Show All Updates</button>}
         </div>}
       </div>
-      {tab==="Files" && (files.length ? <FileLinks files={files} list/> :
+      {tab==="Files" && attachments.available && <form className={s.shareFiles} onSubmit={async event=>{
+        event.preventDefault();
+        if (attachments.count && await attachments.save({ type:"postUpdate", ...updateTarget(feed),
+          body:sharedMessage(attachments.files.length, attachments.links.length) })) setFilter("Files", "All");
+      }}>
+        <AttachmentField draft={attachments}/>
+        {attachments.error && <p role="alert" className={s.error}>{attachments.error}</p>}
+        {!!attachments.count && <div className={s.submit}>
+          <button type="button" disabled={attachments.pending} onClick={attachments.clear}>Cancel</button>
+          <button type="submit" className={s.primary} disabled={attachments.pending}>
+            {attachments.pending ? "Sharing…" : "Share in updates"}
+          </button>
+        </div>}
+      </form>}
+      {tab==="Files" && (files.length ? <SavedAttachments files={files} list/> :
         <div className={s.empty}><Files/><strong>{fileFilter==="All" ? "No Files Yet" : "No Matching Files"}</strong>
           {fileFilter==="All" ? <button onClick={()=>write()}>Write An Update</button> :
             <button onClick={()=>setFilter("Files","All")}>Show All Files</button>}

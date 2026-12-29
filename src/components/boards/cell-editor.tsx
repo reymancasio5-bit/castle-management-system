@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
+import { AttachmentField, useAttachments } from "../attachment-field";
 import { isActiveMember } from "@/lib/teams";
 import { projectAccess } from "../work/work-logic";
 import { ColumnDialog } from "./column-dialog";
@@ -42,6 +43,9 @@ export function CellEditor(props: Props) {
   const { workspace, employee } = useCastle();
   const sources = related.filter(item => !item.project || projectAccess(item.project, employee));
   const { type, name } = column;
+  const draft = useAttachments();
+  const documentCell = (type === "doc" || type === "long-text") && !!(props.row.task || props.row.project);
+  const close = () => { if (!draft.pending) onClose(); };
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(() => readList(value));
   const [error, setError] = useState("");
@@ -60,8 +64,17 @@ export function CellEditor(props: Props) {
   const tags = type === "tags"
     ? [...new Set(rows.flatMap(r => readList(r.values[column.id])))] : [];
   const [text, setText] = useState(type === "tags" ? selected.join(", ") : value);
-  function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (readOnly || draft.pending) return;
+    if (documentCell) {
+      if (text === value && !draft.count && !draft.removed.length && !draft.editingLink) return onClose();
+      if (await draft.save({
+        type: "setBoardCell", board: props.row.task ? "tasks" : "projects",
+        rowId: props.row.id, columnId: column.id, value: text,
+      })) onClose();
+      return;
+    }
     const data = new FormData(e.currentTarget);
     const field = (name: string) => String(data.get(name) ?? "").trim();
     let next = text;
@@ -86,10 +99,10 @@ export function CellEditor(props: Props) {
     if (next !== value) onChange(next);
     onClose();
   }
-  return <ColumnDialog title={name} className={"bc-editor " + (type === "doc" ? "bc-document" : "")} onClose={onClose}>
+  return <ColumnDialog title={name} className={"bc-editor " + (type === "doc" ? "bc-document" : "")} onClose={close}>
     <header>
       <h3>{name}</h3>
-      <button type="button" aria-label="Close editor" onClick={onClose}><FontAwesomeIcon icon={faXmark}/></button>
+      <button type="button" aria-label="Close editor" onClick={close} disabled={draft.pending}><FontAwesomeIcon icon={faXmark}/></button>
     </header>
     <p>{props.row.name}</p>
     <form onSubmit={save}>
@@ -150,12 +163,14 @@ export function CellEditor(props: Props) {
         })}</div>
       </>}
       {["doc", "long-text"].includes(type) && <textarea value={text} onChange={e => setText(e.target.value)}
-        readOnly={readOnly} aria-label={name} maxLength={32000} rows={type === "doc" ? 18 : 6}/>}
-      {error && <p role="alert">{error}</p>}
+        readOnly={readOnly || draft.pending} aria-label={name} maxLength={32000} rows={type === "doc" ? 14 : 6}/>}
+      {documentCell && <AttachmentField draft={draft} saved={props.row.attachments?.[column.id]} readOnly={readOnly}/>}
+      {(error || draft.error) && <p role="alert">{error || draft.error}</p>}
       {!readOnly && <footer>
-        {value && <button type="button" onClick={() => { onChange(""); onClose(); }}>Clear</button>}
-        <button type="button" onClick={onClose}>Cancel</button>
-        <button type="submit">Save</button>
+        {documentCell ? text && <button type="button" disabled={draft.pending} onClick={() => setText("")}>Clear text</button>
+          : value && <button type="button" onClick={() => { onChange(""); onClose(); }}>Clear</button>}
+        <button type="button" disabled={draft.pending} onClick={close}>Cancel</button>
+        <button type="submit" disabled={draft.pending}>{draft.pending ? "Saving…" : "Save"}</button>
       </footer>}
     </form>
   </ColumnDialog>;

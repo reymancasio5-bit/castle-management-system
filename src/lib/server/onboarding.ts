@@ -5,7 +5,7 @@ import { CastleError, type Employee } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { fileReference, type FileMutation } from "../listing-files";
 import {
-  changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, listingSchema, missingListing,
+  changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, listingSchema, listingSummary, missingListing,
   pageSize, planListingBatch, teamMemberSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type TeamMember,
 } from "../onboarding";
 import { canAccessOnboarding } from "../teams";
@@ -49,7 +49,7 @@ async function search(db: PoolClient, query: ListingQuery, eligible: string[]) {
     SELECT
       (SELECT jsonb_build_object(${counts}) FROM onboarding_listings) AS counts,
       COALESCE((SELECT jsonb_object_agg(stage, n) FROM buckets), '{}') AS "byStage",
-      COALESCE((SELECT jsonb_agg(l.data ORDER BY m.position, l.id)
+      COALESCE((SELECT jsonb_agg(l.data - 'attachmentLinks' ORDER BY m.position, l.id)
         FROM matched m JOIN onboarding_listings l ON l.id = m.id
         WHERE m.position > $${args.length + 1} AND m.position <= $${args.length + 2}), '[]') AS listings
   `, [...args, offset, offset + limit]);
@@ -64,7 +64,7 @@ async function detail(db: PoolClient, listing: Listing, before?: string) {
       ORDER BY seq DESC LIMIT $3) AS events,
     ARRAY(SELECT data FROM onboarding_files WHERE listing_id = $1 AND $2::text IS NULL ORDER BY seq DESC) AS files`,
   [listing.id, before ?? null, eventPageSize + 1]);
-  return { listing, files, events: events.slice(0, eventPageSize), more: events.length > eventPageSize };
+  return { listing: before ? listingSummary(listing) : listing, files, events: events.slice(0, eventPageSize), more: events.length > eventPageSize };
 }
 
 async function applyBatch(db: PoolClient, command: ListingBatch, actor: TeamMember, people: TeamMember[]) {

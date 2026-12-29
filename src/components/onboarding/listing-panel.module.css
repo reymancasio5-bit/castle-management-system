@@ -174,13 +174,13 @@
 .titlePlaceholder::after { height: 23px; width: 44%; }
 .skeleton .nav i { width: 17%; }
 .skeleton .body { overflow: hidden; }
-.skeleton .pair i { height: 40px; margin-top: 22px; border-radius: 8px; }
+.skeleton .routing i { height: 40px; margin-top: 22px; border-radius: 8px; }
 .skeleton .planPlaceholder { height: 132px; margin-block: 14px 40px; border-radius: 12px; }
 .skeleton .sectionPlaceholder { width: 35%; height: 16px; margin-bottom: 24px; }
-.skeleton .body > div:not(.pair) { display: flex; gap: 12px; align-items: center; min-height: 38px; }
-.skeleton .body > div:not(.pair) i:first-child { width: 16px; height: 16px; }
-.skeleton .body > div:not(.pair) i:last-child { width: 73%; }
-.skeleton .body > div:nth-child(odd):not(.pair) i:last-child { width: 55%; }
+.skeleton .body > div:not(.routing) { display: flex; gap: 12px; align-items: center; min-height: 38px; }
+.skeleton .body > div:not(.routing) i:first-child { width: 16px; height: 16px; }
+.skeleton .body > div:not(.routing) i:last-child { width: 73%; }
+.skeleton .body > div:nth-child(odd):not(.routing) i:last-child { width: 55%; }
 .section { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); margin-bottom: 22px; }
 .section:has(+ .section), .panel fieldset:has(+ .section), .body > fieldset > section:has(+ .row), .composer {
   border-bottom: 1px solid var(--edge);
@@ -203,8 +203,14 @@
 .hint, .count { color: var(--muted); font-size: 12px; }
 .section[data-complete=false] { --checklist: var(--link); }
 .count { color: var(--checklist, var(--green)); font-weight: 620; font-variant-numeric: tabular-nums; }
-.pair, .capacity { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.capacity { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pair, .capacity, .routing { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.capacity, .routing { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.routing select { display: flex; align-items: center; height: 100%; }
+/* Share the label and control rows even when a long stage or name wraps. */
+@media (width > 520px) {
+  .routing { row-gap: 5px; }
+  .routing .field { grid-row: span 2; grid-template-rows: subgrid; }
+}
 .field { display: grid; gap: 5px; align-content: start; min-width: 0; }
 .field, .channels legend { font-size: 12px; font-weight: 630; color: var(--secondary); }
 .field :is(input, select, textarea), .composer textarea {
@@ -433,6 +439,7 @@
 .analyzeFile:enabled:hover, .dismissAnalysis:enabled:hover { background: color-mix(in srgb, var(--link) 12%, var(--paper)); }
 .noFiles { display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--muted); padding: 20px 0; font-size: 13px; }
 @media (max-width: 520px) {
+  .routing { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .panel.panel[data-state] { border: none; }
   .nav { gap: 14px; }
   .nav .button { min-height: 36px; }

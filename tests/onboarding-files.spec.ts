@@ -7,6 +7,40 @@ const picker = (scope: Locator) => scope.getByLabel("Attach files", { exact: tru
 const sample = { name: "Owner agreement.pdf", mimeType: "application/pdf", buffer: Buffer.from("Sample listing agreement") };
 const second = { name: "設備 – guest notes.txt", mimeType: "text/plain", buffer: Buffer.from("Test notes") };
 
+test("Google Sheets and Docs links save alongside uploaded files at intake, in Files and on edit", async ({ page }) => {
+  await page.goto(route);
+  await button(page, "New Listing").click();
+  const panel = page.getByRole("dialog");
+  await panel.getByLabel("Listing Name").fill("Lake house");
+  await panel.getByLabel("Property Address").fill("17 Lake Street");
+  const sheet = "https://docs.google.com/spreadsheets/d/listing/edit#gid=4";
+  const document = "https://docs.google.com/document/d/agreement/edit";
+  const add = async (url: string) => {
+    await button(panel, "Attach link").click();
+    await panel.getByLabel("Document link").fill(url);
+    await button(panel, "Add link").click();
+  };
+  await picker(panel).setInputFiles(sample);
+  await add(sheet);
+  await button(panel, "Create Listing").click();
+  await expect(button(panel, "Files")).toHaveAccessibleDescription("2");
+  await button(panel, "Files").click();
+  await expect(panel.getByRole("link", { name: "Google Sheets" })).toHaveAttribute("href", sheet);
+  await add(document);
+  await expect(button(panel, "Files")).toHaveAccessibleDescription("3");
+  await button(panel, "Edit listing").click();
+  await button(panel, "Remove Google Sheets").click();
+  await button(panel, "Save Changes").click();
+  await expect(button(panel, "Files")).toHaveAccessibleDescription("2");
+  await page.reload();
+  await button(panel, "Files").click();
+  await expect(panel.getByRole("link", { name: "Google Sheets" })).toHaveCount(0);
+  await expect(panel.getByRole("link", { name: "Google Docs" })).toHaveAttribute("href", document);
+  await button(panel, "Remove Google Docs").click();
+  await expect(button(panel, "Files")).toHaveAccessibleDescription("1");
+  await expect(button(panel, "Download " + sample.name)).toBeVisible();
+});
+
 test("attach at intake and edit, download exact contents after reload, cancel and confirm removal", async ({ page }, info) => {
   await page.goto(route);
   await button(page, "New Listing").click();

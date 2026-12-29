@@ -39,7 +39,9 @@ test("an employee creates, filters and submits a task and a manager reviews the 
   await detail.getByRole("button", { name: "More Item Options" }).click();
   await detail.getByRole("button", { name: "Submissions", exact: true }).click();
   await detail.getByLabel("Submission Note").fill("Reviewed all terms and highlighted two amendments.");
-  await detail.getByLabel("Demo Attachment Name").fill("supplier-review.pdf");
+  await detail.getByRole("region", { name: "Submissions" }).getByLabel("Attach files", { exact: true }).setInputFiles({
+    name: "supplier-review.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nSupplier review"),
+  });
   await detail.getByRole("button", { name: "Submit Work", exact: true }).click();
   await expect(detail.getByText("supplier-review.pdf", { exact: true })).toBeVisible();
   await expect(detail.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();

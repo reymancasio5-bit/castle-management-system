@@ -1,7 +1,7 @@
 import { fullPage, hasPage } from "./page-access";
 import {
   CastleError, type BoardAction, type BoardColumn, type BoardImportCommand, type Command,
-  type Employee, type StandaloneBoard, type Workspace,
+  type Employee, type StandaloneBoard, type StandaloneRow, type Workspace,
 } from "./domain";
 import { updateColumn, validateColumn, validStandaloneCell } from "./board-cells";
 import { duplicateItems, editCell, editItems } from "./board-items";
@@ -175,6 +175,7 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
   const board = visibleStandaloneBoards(state, actor)?.find(board => board.id === command.boardId);
   if (!board) throw new CastleError("Board could not be found.", "NOT_FOUND", 404);
   const revision = board.revision ?? 0;
+  let saved: StandaloneRow | undefined;
   if (command.type === "changeBoard" && command.revision !== undefined && command.revision !== revision) {
     throw new CastleError("This board has changed. Refresh and try again.", "STALE_BOARD", 409);
   }
@@ -193,7 +194,7 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
       if (!row) throw new CastleError("Item could not be found.","NOT_FOUND",404);
       postBoardUpdate(state,board,row,actor,now,action.body,action.parentIndex);
     } else if ("rowIds" in action || action.kind === "saveItem") {
-      editItems(board, action, actor.id, now);
+      saved = editItems(board, action, actor.id, now);
       if (action.kind === "deleteItems") {
         const kept = new Set(board.rows.map(row=>row.id));
         state.notifications = state.notifications.filter(n=>n.boardId!==board.id || (n.rowId && kept.has(n.rowId)));
@@ -215,4 +216,5 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
     }
   }
   board.revision = revision + 1;
+  return saved;
 }

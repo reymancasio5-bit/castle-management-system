@@ -36,7 +36,7 @@ export function postBoardUpdate(state:Workspace, board:StandaloneBoard, row:Stan
 
 // Feedback is an independent operation on a post. Merely reading the panel
 // must not invalidate another member's item editing session.
-export function changeBoardDiscussion(state:Workspace,actor:Employee,command:UpdateCommand,now:string) {
+export function changeBoardDiscussion(state:Workspace,actor:Employee,command:UpdateCommand,now:string,attachments?:Attachment[]) {
   const board = state.boards.standalone?.find(b=>b.id===command.boardId);
   const row = board?.rows.find(r=>r.id===command.rowId);
   if (!hasPage(actor,"board") || !board || !row) throw new CastleError("Board item could not be found.", "NOT_FOUND",404);
@@ -52,7 +52,7 @@ export function changeBoardDiscussion(state:Workspace,actor:Employee,command:Upd
   }
   if (command.type==="postUpdate") {
     const index = command.parentId ? root(command.parentId).index : undefined;
-    postBoardUpdate(state,board,row,actor,now,command.body,index,command.demoFiles);
+    postBoardUpdate(state,board,row,actor,now,command.body,index,attachments);
     board.revision = (board.revision ?? 0)+1;
   } else if (command.type==="toggleUpdateLike") {
     const {message} = root(command.updateId);

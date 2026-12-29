@@ -49,7 +49,11 @@ Email recovery requires the server-side [SMTP settings](README.md#passwords-and-
 
 The administrator shares the link privately. The browser places the token in the URL fragment `#join/<token>` and exchanges it through the auth endpoint. Email delivery and mailbox verification are outside this flow. The PostgreSQL backend rejects direct `acceptInvitation` commands, client-selected acting identities and changes to the sign-in email. It scopes every returned snapshot to the session. A member’s saved profile and preferences come from the employee record.
 
-For a Files column, `POST /api/board-files` takes multipart form fields `board`, `rowId`, `columnId` and repeated `files` entries. The server validates the same headers and row permissions as a command. It accepts up to 20 files totaling 10 MiB, saves the bytes and updates the cell atomically, then returns a workspace envelope. `GET /api/board-files?key=<uuid>` requires access to a referencing cell, task attachment, update or reply. An ordinary `setBoardCell` command can remove file references. It cannot attach arbitrary keys. Downloads bypass caches.
+For an upload, `POST /api/board-files` takes a multipart `command` field containing one JSON command and repeated `files` entries. Supported commands include `setBoardCell` on Doc, Long Text and Files columns, task, project and mistake creation or update, `submitTask`, and `changeBoard` with a `saveItem` action. Files columns also support the original multipart address fields `board`, `rowId` and `columnId` in place of `command`. The server validates the same headers and permissions as a command, accepts up to 20 files totaling 10 MiB, and saves the bytes and record atomically. The response is a workspace envelope.
+
+These commands and `postUpdate` accept an optional top-level `attachmentLinks` array of up to 20 `{name, url}` objects. Each URL must use HTTP or HTTPS without embedded credentials. Editable records and cells also accept `removeAttachmentIds` for existing attachments on that record. Send changes without new bytes through the ordinary JSON command endpoint. File IDs are server-generated. API clients cannot supply `demoFiles`. Links open at the provider and do not create downloadable bytes.
+
+Task and project boards store attachments separately from cell text in `cellAttachments[rowId][columnId]`. Legacy Files values remain readable. Tasks, projects, standalone rows and mistakes expose their own `itemAttachments` arrays. `GET /api/board-files?key=<uuid>` requires access to a referencing cell, item, submission, mistake, update or reply. Downloads bypass caches. Unlinking the final reference removes stored bytes.
 
 Each database holds one workspace. A row lock serializes changes. Each collection has a table with one JSONB record per domain object and generated relational keys. Account credentials, sessions and file contents stay outside the snapshot. The full snapshot is loaded on the server, so capacity planning should account for workspace size and concurrent writers.
 
@@ -210,8 +214,8 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | BoardRule | id, when (status), field (priority, person or date), value (priority name, employee ID or string containing a day offset from 0 through 365) |
 | Subtask | id, title, done |
 | Comment | id, authorId, body, createdAt, optional parentId, attachments, likedBy and seenBy |
-| Attachment | id, name, size label, createdAt and optional downloadable |
-| Submission | id, authorId, note, createdAt, optional attachment filename |
+| Attachment | id, name, size label, createdAt, optional downloadable and optional url for shared links |
+| Submission | id, authorId, note, createdAt, optional attachments and optional legacy attachment filename |
 | Activity | id, actorId, text, createdAt, optional projectId and taskId |
 | Notification | id, recipientId, kind, title, body, read, createdAt, optional taskId, projectId, boardId, rowId and updateId |
 | DiscussionThread | id, projectId, title, authorId, body, createdAt, comments, attachments, optional inlineUpdate, likedBy and seenBy |
@@ -259,7 +263,7 @@ Send the discriminator in a string field named `type`. The body also contains th
 | deleteProjects | ids: string[], taskIds: string[] | Permanently delete distinct active projects and their tasks in one transaction. Administrators can delete any active project. Managers must own or belong to every selected project. Supply the complete set of linked task IDs shown at confirmation, including archived tasks. Send an empty array for projects with no tasks. |
 | toggleSubtask | taskId, subtaskId | Toggle the subtask completion state. |
 | commentTask | taskId, body | Append an attributed comment and process relevant @mentions. |
-| submitTask | taskId, note, attachment?: string | Add a submission, transition to In Review and alert the reviewer. |
+| submitTask | taskId, note, attachmentLinks?, attachment?: string | Add a submission with optional uploads or links, transition to In Review and alert the reviewer. The singular attachment is a legacy filename. |
 | reviewTask | taskId, decision: "approve" or "changes", feedback | Require a reviewer with access. Approve to Done or request changes to In Progress. Changes require feedback. |
 | createMistake | input: MistakeInput | Log a standalone quality issue for an active member and record their team. |
 | updateMistake | mistakeId, input: MistakeInput | Replace the record's input fields, retaining its ID and creation time. Omit a link to clear it. |
@@ -301,7 +305,7 @@ Administrators have access to all standalone work. A manager must be its owner o
 
 ## Onboarding Team
 
-The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migrations `003_listing_onboarding.sql` and `013_onboarding_stages.sql`. Demo mode uses browser storage.
+The built-in PostgreSQL backend stores listings and contact history separately from `/api/workspace`. Use `POST /api/onboarding` for reads and writes to keep owner searches out of URLs. Send a same-origin JSON request with the session cookie and `X-Castle-Request: workspace`. Responses are private and uncached. The PostgreSQL endpoint requires migrations `003_listing_onboarding.sql` and `013_onboarding_stages.sql`. Apply `019_intake_follow_up.sql` to exclude reminders for the retired `notifyAM` task from Due counts and follow-up sorting. Demo mode uses browser storage.
 
 The server checks the current employee on every request. Administrators and members with Onboarding Team access share all records. Existing **Listing Onboarding Team** membership grants access by default. An explicit `onboarding` override takes precedence for non-administrators. The assignee tracks responsibility. Assignment to a property or project alone grants no access. A team change takes effect on the next request even for an existing session.
 
@@ -319,6 +323,8 @@ Use the strict schemas in `src/lib/onboarding.ts` and `src/lib/onboarding-plan.t
 
 `GET /api/notifications/onboarding` returns `{viewerId, alerts}` for the authenticated onboarding member. Reminders are calculated from current records in Toronto time, using Monday through Friday as business days. The bell polls every 30 seconds and refreshes on open. A same-origin POST with the workspace header accepts `{type:"markAlert", viewerId, id, read}` or `{type:"markAllAlerts", viewerId}`. Both return the updated list. Receipts stay private to the member. The endpoint returns 403 when the member loses access.
 
+The optional listing field `salesRepresentative` accepts `Yilin`, `Evan`, `Charles`, `Ami` or `Other`. Omitting it on update preserves the current selection. It is independent of the onboarding specialist (`assigneeId`).
+
 The listing's `notes` field holds up to 4,000 characters of multiline property information. It defaults to an empty string on older listings. Activity records that the notes changed without copying their contents. If no reviewer is assigned, review defaults to the administrator Reyman, then to the onboarding lead.
 
 Dates use YYYY-MM-DD and an empty string represents an unset date. The server calculates `nextFollowUp` from listing, waiting task and pending licence dates. The due filter includes open records with a follow-up on or before the supplied local day. The unassigned filter includes records whose assignee has lost access.
@@ -328,6 +334,8 @@ Batch actions apply to the full selection or none of it. Send the exact version 
 Other writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
 
 ### Listing attachments
+
+Create and update inputs accept up to 20 named HTTP or HTTPS links in `input.attachmentLinks`. An explicit empty array clears links. Omitting the field preserves existing links on edits. URLs are available in the first detail response and omitted from searches and older activity pages.
 
 Apply `004_listing_files.sql` before deploying. The first detail page and successful writes that return a detail response include a `files` array with each attachment's `id`, `name`, byte `size`, `actorId`, `actorName` and `createdAt`. Older activity pages return an empty files array. Keep file metadata and bytes out of workspace snapshots and listing searches.
 

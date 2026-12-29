@@ -22,6 +22,12 @@ export function setColumns(board: BoardData, columns: BoardColumn[]) {
     if (!ids.has(old.id)) {
       const removed = [old,...(board.variants?.[old.id] ?? [])];
       for (const row of Object.values(board.cells)) for (const col of removed) delete row[col.id];
+      if (board.cellAttachments) {
+        for (const [id, row] of Object.entries(board.cellAttachments)) {
+          for (const col of removed) delete row[col.id];
+          if (!Object.keys(row).length) delete board.cellAttachments[id];
+        }
+      }
       if (board.variants) delete board.variants[old.id];
     }
   }
@@ -59,6 +65,8 @@ export function duplicateColumn(
   for (const id of writableIds) {
     const row = board.cells[id];
     if (row && Object.hasOwn(row, source.id)) row[copy.id] = row[source.id];
+    const files = board.cellAttachments?.[id];
+    if (files?.[source.id]) files[copy.id] = [...files[source.id]];
   }
 }
 
@@ -111,6 +119,7 @@ export function moveRows(board: BoardData, rows: {id: string}[], command: Extrac
 
 export function copyRow(board: BoardData, rowId: string, newId: string) {
   if (board.cells[rowId]) board.cells[newId] = { ...board.cells[rowId] };
+  if (board.cellAttachments?.[rowId]) board.cellAttachments[newId] = { ...board.cellAttachments[rowId] };
   assignGroup(board, newId, board.membership[rowId]);
   const at = board.order.indexOf(rowId);
   if (at !== -1) board.order.splice(at + 1, 0, newId);

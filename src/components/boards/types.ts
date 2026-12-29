@@ -9,6 +9,7 @@ export type BoardRow = {
   id:string;
   name:string;
   values:Record<string,string>;
+  attachments?: NonNullable<BoardData["cellAttachments"]>[string];
   createdAt:string;
   updatedAt:string;
   editable:boolean;
@@ -56,7 +57,8 @@ export function boardRows(workspace:Workspace, employee:Employee, archived=false
     .map((p):BoardRow=>{
       const items=tasks.filter(t=>t.projectId===p.id);
       const done=items.filter(t=>t.status==="Done").length;
-      return {id:p.id,project:p,name:p.name,editable:projectPage && projectRole!=="Employee",createdAt:p.createdAt ?? "",updatedAt:p.updatedAt ?? "",
+      return {id:p.id,project:p,name:p.name,attachments:workspace.boards.projects.cellAttachments?.[p.id],
+        editable:projectPage && projectRole!=="Employee",createdAt:p.createdAt ?? "",updatedAt:p.updatedAt ?? "",
         values:{...workspace.boards.projects.cells[p.id],name:p.name,person:p.ownerId,members:JSON.stringify(p.memberIds),
           date:p.targetDate,status:p.status ?? "To Do",priority:p.priority ?? "Medium",description:p.description,
           effort:String(items.reduce((sum,t)=>sum+t.effort,0)),progress:String(items.length?Math.round(done*100/items.length):0)}};
@@ -65,7 +67,8 @@ export function boardRows(workspace:Workspace, employee:Employee, archived=false
     .map((t):BoardRow=>{
       const count=t.subtasks.length;
       const progress=t.status==="Done"?100:count?Math.round(t.subtasks.filter(s=>s.done).length*100/count):t.status==="In Review"?80:t.status==="In Progress"?40:0;
-      return {id:t.id,task:t,name:t.title,editable:workRole!=="Employee" || t.assigneeId===id,createdAt:t.createdAt,updatedAt:t.updatedAt,
+      return {id:t.id,task:t,name:t.title,attachments:workspace.boards.tasks.cellAttachments?.[t.id],
+        editable:workRole!=="Employee" || t.assigneeId===id,createdAt:t.createdAt,updatedAt:t.updatedAt,
         values:{...workspace.boards.tasks.cells[t.id],name:t.title,person:t.assigneeId,date:t.dueDate,project:t.projectId ?? "",
           status:t.status,priority:t.priority,description:t.description,effort:String(t.effort),progress:String(progress)}};
     });

@@ -8,20 +8,17 @@ import { boundedBody, headers, requireMutation } from "../gateway";
 import { applyWorkspaceCommand, scopedWorkspace } from "../workspace";
 import { hasPage } from "../page-access";
 import { readAttachments } from "../workspace-lists";
-import { links, unlinkedFiles } from "../file-links";
+import { links, mayUnlinkFiles, unlinkedFiles } from "../file-links";
 import { loadWorkspace, lockWorkspace, saveWorkspace, transaction } from "./database";
 import { sessionViewer } from "./auth";
 
 const uploadLimit = 10 * 1024 * 1024;
-type Update = Extract<Command, { type: "postUpdate" }>;
+const commandLimit = 2 * 1024 * 1024;
 type Upload = { key: string; name: string; file: File };
 
 // The ordinary JSON endpoint can unlink existing files. Only the upload
 // endpoint may introduce new keys, even if a caller knows a private file ID.
 export function validateFileCommand(state: Workspace, command: Command) {
-  if (command.type === "postUpdate" && "demoFiles" in command) {
-    throw new CastleError("Upload files with your update.", "DEMO_ONLY");
-  }
   if (command.type !== "setBoardCell" && command.type !== "createTask" && command.type !== "createProject") return;
   const board = state.boards[command.type === "setBoardCell" ? command.board : command.type === "createTask" ? "tasks" : "projects"];
   const cells = command.type === "setBoardCell" ? { [command.columnId]: command.value } : command.cells;
@@ -42,42 +39,32 @@ export async function removeUnlinkedFiles(db: PoolClient, previous: Workspace, n
   if (removed.length) await db.query("DELETE FROM board_files WHERE id = ANY($1::uuid[])", [removed]);
 }
 
-function readUpdate(data: FormData): Update {
+function readUploadCommand(data: FormData, target: "board" | "update") {
+  // Previous Files-column clients provide only a cell address. Never allow
+  // a command and the legacy fields to compete for the same upload.
+  if (target === "board" && !data.has("command")) {
+    const fields = ["board", "rowId", "columnId"];
+    if (fields.some(key => data.getAll(key).length !== 1) ||
+        [...data.keys()].some(key => key !== "files" && !fields.includes(key))) {
+      throw new CastleError("Choose one Files column.", "INVALID_UPLOAD");
+    }
+    return;
+  }
   const raw = data.get("command");
   if (typeof raw !== "string" || data.getAll("command").length !== 1 ||
       [...data.keys()].some(key => key !== "command" && key !== "files")) {
-    throw new CastleError("Send one update and its files.", "INVALID_UPLOAD");
+    throw new CastleError("Send one command and its files.", "INVALID_UPLOAD");
   }
+  if (Buffer.byteLength(raw) > commandLimit) throw new CastleError("The command is too large.", "TOO_LARGE", 413);
   let value: unknown;
   try { value = JSON.parse(raw); }
-  catch { throw new CastleError("The update contains invalid JSON.", "INVALID_JSON"); }
+  catch { throw new CastleError("The command contains invalid JSON.", "INVALID_JSON"); }
   const command = commandSchema.parse(value);
-  if (command.type !== "postUpdate") throw new CastleError("Choose an update to attach files to.", "INVALID_UPLOAD");
+  const allowed = target === "update" ? command.type === "postUpdate" : [
+    "setBoardCell", "createTask", "updateTask", "createProject", "updateProject", "createMistake", "updateMistake", "submitTask",
+  ].includes(command.type) || (command.type === "changeBoard" && command.action.kind === "saveItem");
+  if (!allowed) throw new CastleError("Choose an item to attach files to.", "INVALID_UPLOAD");
   return command;
-}
-
-function postedUpdate(next: Workspace, command: Update) {
-  if (command.board === "standalone") {
-    const board = next.boards.standalone?.find(item => item.id === command.boardId);
-    return board?.rows.find(row => row.id === command.rowId)?.updates?.at(-1);
-  }
-  if (command.board === "tasks") return next.tasks.find(task => task.id === command.rowId)?.comments.at(-1);
-  return command.parentId
-    ? next.threads.find(thread => thread.id === command.parentId)?.comments.at(-1)
-    : next.threads[0];
-}
-
-function attachToUpdate(state: Workspace, viewer: string, command: Update, uploads: Upload[]) {
-  validateFileCommand(state, command);
-  const next = applyWorkspaceCommand(state, viewer, command);
-  const post = postedUpdate(next, command);
-  if (!post?.createdAt || post.authorId !== viewer) throw new CastleError("The update could not be saved.", "INVALID_UPDATE", 409);
-  const { createdAt } = post;
-  post.attachments = uploads.map(({ key, name, file }) => ({
-    id: key, name, size: file.size.toLocaleString("en-US") + (file.size === 1 ? " byte" : " bytes"),
-    createdAt, downloadable: true,
-  }));
-  return next;
 }
 
 function attachToCell(state: Workspace, viewer: string, data: FormData, uploads: Upload[]) {
@@ -101,11 +88,11 @@ function attachToCell(state: Workspace, viewer: string, data: FormData, uploads:
 export async function uploadFiles(request: NextRequest, cookie: string, target: "board" | "update") {
   requireMutation(request, "multipart/form-data");
   if (!cookie) throw new CastleError("Sign in to upload files.", "SIGN_IN_REQUIRED", 401);
-  const body = await boundedBody(request, uploadLimit + 65536);
+  const body = await boundedBody(request, uploadLimit + commandLimit + 65536);
   const data = await new Response(body, {
     headers: { "Content-Type": request.headers.get("content-type")! },
   }).formData().catch(() => { throw new CastleError("Invalid upload.", "INVALID_UPLOAD"); });
-  const update = target === "update" ? readUpdate(data) : undefined;
+  const command = readUploadCommand(data, target);
   const files = z.array(z.file()).min(1).max(20).parse(data.getAll("files"));
   if (files.reduce((sum, file) => sum + file.size, 0) > uploadLimit) {
     throw new CastleError("Choose up to 10 MiB per upload.", "TOO_LARGE", 413);
@@ -116,14 +103,19 @@ export async function uploadFiles(request: NextRequest, cookie: string, target: 
     await lockWorkspace(db);
     const viewer = await sessionViewer(db, cookie);
     const state = await loadWorkspace(db);
-    const next = update
-      ? attachToUpdate(state, viewer, update, uploads)
+    const next = command
+      ? applyWorkspaceCommand(state, viewer, command, uploads.map(({ key, name, file }) => ({
+        id: key, name, size: file.size.toLocaleString("en-US") + (file.size === 1 ? " byte" : " bytes"),
+      })))
       : attachToCell(state, viewer, data, uploads);
+    if (command) validateFileCommand(state, command);
     for (const { key, name, file } of uploads) {
       await db.query("INSERT INTO board_files(id, filename, contents, uploaded_by) VALUES ($1, $2, $3, $4)",
         [key, name, Buffer.from(await file.arrayBuffer()), viewer]);
     }
-    return scopedWorkspace(await saveWorkspace(db, state, next), viewer);
+    const saved = await saveWorkspace(db, state, next, command);
+    if (command && mayUnlinkFiles(command)) await removeUnlinkedFiles(db, state, saved);
+    return scopedWorkspace(saved, viewer);
   });
 }
 

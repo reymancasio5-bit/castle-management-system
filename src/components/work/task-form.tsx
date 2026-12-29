@@ -2,10 +2,11 @@
 
 import { pageRole } from "@/lib/page-access";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, type FormEvent } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCastle } from "@/components/castle-context";
+import { AttachmentField, useAttachments } from "../attachment-field";
 import { defaultProjectId, projectChoices } from "@/components/boards/task-project";
 import { taskInputSchema, type Task, type TaskInput } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
@@ -14,14 +15,14 @@ import { MemberOptions } from "./member-options";
 import { accessibleProjects, localDay, noProjectLabel, taskPriorities, taskStatuses } from "./work-logic";
 
 export function TaskForm({ task, projectId, assigneeId, onClose, defaults, groupId }: { defaults?: Partial<TaskInput>; groupId?:string; task?: Task; projectId?: string | null; assigneeId?: string; onClose: () => void }) {
-  const { workspace, employee, mutate } = useCastle();
+  const { workspace, employee } = useCastle();
   const role = pageRole(employee, "work");
   const projects = accessibleProjects(workspace.projects, role, employee.id);
   const { locked, canDetach } = projectChoices(task, role, employee.id);
   const requestedProject = defaults?.projectId === undefined ? projectId : defaults.projectId;
   const people = role === "Employee" ? [employee] : workspace.employees;
   const requestedAssignee = defaults?.assigneeId ?? assigneeId;
-  const [error, setError] = useState("");
+  const draft = useAttachments();
   const formId = useId();
   const { control, register, handleSubmit, setError: markInvalid, formState: { errors, isSubmitting } } = useForm<TaskInput>({
     resolver: zodResolver(taskInputSchema),
@@ -33,15 +34,12 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
   });
   const statuses = role !== "Employee" ? taskStatuses : task?.status === "In Review" ? [task.status] : taskStatuses.filter(status => status === task?.status || !["In Review", "Done"].includes(status));
   const submit = handleSubmit(async input => {
-    setError("");
     if (input.assigneeId !== task?.assigneeId && !people.some(person => person.id === input.assigneeId && isActiveMember(person))) {
       markInvalid("assigneeId", { message: "Choose an active workspace member." });
       return;
     }
-    try {
-      await mutate(task ? { type: "updateTask", taskId: task.id, input } : { type: "createTask", input, groupId }, task ? "Task updated" : "Task created");
-      onClose();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save the task."); }
+    if (await draft.save(task ? { type: "updateTask", taskId: task.id, input } : { type: "createTask", input, groupId },
+      task ? "Task updated" : "Task created")) onClose();
   });
   const field = (name: keyof TaskInput, label: string) => ({
     "aria-label": label,
@@ -68,8 +66,9 @@ export function TaskForm({ task, projectId, assigneeId, onClose, defaults, group
       <label className="cw-field"><span>Status</span><select {...field("status","Status")} {...register("status")}>{statuses.map(s => <option key={s}>{s}</option>)}</select>{message("status")}</label>
       <label className="cw-field"><span>Due Date</span><input type="date" {...field("dueDate","Due date")} {...register("dueDate")}/>{message("dueDate")}</label>
       <label className="cw-field"><span>Estimated Hours</span><input type="number" step="0.5" min="0.5" {...field("effort","Estimated hours")} {...register("effort", { valueAsNumber: true })}/>{message("effort")}</label></div>
-      {error && <p className="cw-error" role="alert">{error}</p>}
-      <div className="cw-actions"><button className="cw-btn" type="button" onClick={onClose}>Cancel</button><button className="cw-btn cw-primary" disabled={isSubmitting} type="submit">{isSubmitting ? "Saving…" : task ? "Save Changes" : "Create Task"}</button></div>
+      <AttachmentField draft={draft} saved={task?.itemAttachments}/>
+      {draft.error && <p className="cw-error" role="alert">{draft.error}</p>}
+      <div className="cw-actions"><button className="cw-btn" type="button" disabled={isSubmitting} onClick={onClose}>Cancel</button><button className="cw-btn cw-primary" disabled={isSubmitting} type="submit">{isSubmitting ? "Saving…" : task ? "Save Changes" : "Create Task"}</button></div>
     </form>
   </Drawer>;
 }

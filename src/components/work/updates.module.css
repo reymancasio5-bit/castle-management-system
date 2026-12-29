@@ -69,7 +69,7 @@
   color: var(--body);
 }
 .feed .icon svg { width: 18px; height: 18px; }
-.header, .tabs, .tab, .quick, .tools, .submit, .actions, .byline, .who, .shortcuts, .views, .fileList, .notice { display: flex; align-items: center; }
+.header, .tabs, .tab, .quick, .tools, .submit, .actions, .byline, .who, .shortcuts, .views, .notice { display: flex; align-items: center; }
 .header { gap: 8px; padding: 28px var(--pad) 13px; min-height: 75px; }
 .header h2 {
   flex: 1;
@@ -108,7 +108,7 @@
 }
 .header .menu { max-height: calc(100dvh - 76px); overflow-y: auto; }
 .menu[data-left=true] { right: auto; left: -70px; }
-.menu button, .quick button, .actions button, .suggestions button, .feed .chip {
+.menu button, .quick button, .actions button, .suggestions button {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -207,16 +207,8 @@
 .reply .composer { flex: 1; border-color: var(--edge); }
 .reply .composer[data-expanded=false] { padding: 0; }
 .reply .composer[data-expanded=false] textarea { min-height: 53px; padding: 16px; }
-.fileList { flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.composer .fileList { padding-inline: 5px; }
-.feed .chip { max-width: 100%; background: var(--hover); padding: 5px 8px; }
-.feed .chip:enabled:hover { color: var(--highlight); }
-.feed .chip:disabled { opacity: 1; }
-.chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.attachments { padding-top: 12px; }
-.attachments .chip { width: 100%; background: transparent; border-bottom: 1px solid var(--line); padding: 14px; gap: 14px; }
-.attachments .chip small { display: block; color: var(--muted); }
-.attachments .chip svg:last-child { margin-left: auto; }
+.shareFiles { margin-top: 14px; }
+.shareFiles .submit { margin-top: 8px; justify-content: flex-end; }
 .activity li { display: flex; align-items: flex-start; padding: 18px 6px; gap: 10px; border-bottom: 1px solid var(--line); }
 .activity p { color: var(--body); margin-top: 5px; }
 .empty { display: grid; justify-items: center; gap: 4px; text-align: center; color: var(--muted); padding: 64px 16px; }

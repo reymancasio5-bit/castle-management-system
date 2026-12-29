@@ -7,6 +7,7 @@ import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 import { faTrash } from "@fortawesome/free-solid-svg-icons";
 import { priorities,statuses,type BoardColumn,type BoardRule,type Project,type ProjectInput,type TaskInput } from "@/lib/domain";
 import { isActiveMember } from "@/lib/teams";
+import { AttachmentField, SavedAttachments, useAttachments } from "../attachment-field";
 import { useCastle } from "../castle-context";
 import { MemberOptions } from "../work/member-options";
 import { localDay } from "../work/work-logic";
@@ -20,7 +21,7 @@ type Close = {onClose:()=>void};
 export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind;defaults:Record<string,string>;project?:Project}) {
   const {workspace,employee}=useCastle();
   const role=pageRole(employee,kind==="tasks"?"work":"projects");
-  const {run,pending,error}=useWorkMutation();
+  const draft=useAttachments();
   const ownerId=workspace.employees.find(p=>p.id===defaults.person && isActiveMember(p))?.id ?? employee.id;
   const [members,setMembers]=useState(project?.memberIds??[ownerId]);
   const [owner,setOwner]=useState(project?.ownerId??ownerId);
@@ -36,16 +37,17 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
       <p>{project.description || "No description added."}</p>
       <p>Project owner · {workspace.employees.find(p=>p.id===project.ownerId)?.name ?? "Deleted user"}</p>
       <p>Target date · {project.targetDate}</p>
+      <SavedAttachments files={project.itemAttachments}/>
     </div>
   </Modal>;
-  return <Modal title={project?"Edit Project":"New Project"} onClose={onClose}>
+  return <Modal title={project?"Edit Project":"New Project"} onClose={onClose} busy={draft.pending}>
     <form className="bd-form" onSubmit={async e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
       const input:ProjectInput={name:String(form.get("name")),description:String(form.get("description")),ownerId:owner,
         memberIds:[...new Set([...members,owner])],targetDate:String(form.get("targetDate")),color:String(form.get("color")),
         status:form.get("status") as TaskInput["status"],priority:form.get("priority") as TaskInput["priority"]};
-      if(await run(project?{type:"updateProject",projectId:project.id,input}:{type:"createProject",input,groupId},project?"Project saved":"Project created"))onClose();
+      if(await draft.save(project?{type:"updateProject",projectId:project.id,input}:{type:"createProject",input,groupId},project?"Project saved":"Project created"))onClose();
     }}>
       <label>Project Name<input autoFocus name="name" required maxLength={180} defaultValue={project?.name}/></label>
       <label>Description<textarea rows={2} name="description" defaultValue={project?.description}/></label>
@@ -62,8 +64,9 @@ export function ItemForm({kind,defaults,project,onClose}:Close & {kind:BoardKind
         <input type="checkbox" checked={members.includes(p.id)||p.id===owner} disabled={p.id===owner}
           onChange={e=>setMembers(e.target.checked?[...members,p.id]:members.filter(id=>id!==p.id))}/>{p.name}{!isActiveMember(p) && " (inactive)"}
       </label>)}</div></fieldset>
-      {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={onClose}>Cancel</button><button disabled={pending} className="bd-primary">{project?"Save Changes":"Create Project"}</button></footer>
+      <AttachmentField draft={draft} saved={project?.itemAttachments}/>
+      {draft.error && <p role="alert">{draft.error}</p>}
+      <footer><button type="button" disabled={draft.pending} onClick={onClose}>Cancel</button><button disabled={draft.pending} className="bd-primary">{draft.pending?"Saving…":project?"Save Changes":"Create Project"}</button></footer>
     </form>
   </Modal>;
 }

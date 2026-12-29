@@ -32,7 +32,6 @@ const definitions: [string, number, string][] = [
   ["supplyList", 0, "Send the property supply checklist to the owner"],
   ["schedule", 0, "Schedule the owner onboarding meeting"],
   ["licenceCheck", 0, "Determine STR licence requirements and send the document checklist if needed"],
-  ["notifyAM", 0, "Notify the assigned Account Manager of the new property"],
   ["licence", 1, "Submit the STR licence application if required"],
   ["meeting", 1, "Conduct the onboarding meeting"],
   ["staging", 1, "Help the owner stage the property"],

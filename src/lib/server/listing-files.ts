@@ -17,7 +17,8 @@ function missingFile() {
 export async function parseListingUpload(request: NextRequest, cookie: string) {
   requireMutation(request, "multipart/form-data");
   if (!cookie) throw new CastleError("Sign in to upload files.", "SIGN_IN_REQUIRED", 401);
-  const bytes = await boundedBody(request, listingUploadBytes + 128 * 1024);
+  // Reserve space for the listing and its URLs in the same atomic upload.
+  const bytes = await boundedBody(request, listingUploadBytes + 640 * 1024);
   const data = await new Response(bytes, {
     headers: { "Content-Type": request.headers.get("content-type")! },
   }).formData().catch(() => { throw new CastleError("Invalid upload.", "INVALID_UPLOAD"); });

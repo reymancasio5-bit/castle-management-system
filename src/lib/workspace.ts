@@ -1,5 +1,5 @@
 import {
-  CastleError, commandSchema, defaultBoards, type BoardData, type BoardName,
+  CastleError, commandSchema, defaultBoards, type Attachment, type BoardData, type BoardName,
   type Command, type Employee, type Workspace,
 } from "./domain";
 import { applyChange, setViewer } from "./workspace-commands";
@@ -86,9 +86,19 @@ function scopedBoard(kind: BoardName, board: BoardData, scope: Scope): BoardData
       if (visible) (cells[rowId] ??= {})[id] = visible;
     }
   }
+  // A cell with only attachments has no text entry. Filter its metadata by
+  // the same row and active column rules, independently of board.cells.
+  const cellAttachments: NonNullable<BoardData["cellAttachments"]> = {};
+  for (const [rowId, values] of Object.entries(board.cellAttachments ?? {})) {
+    if (!rows.has(rowId)) continue;
+    for (const [id, files] of Object.entries(values)) {
+      if (columns.has(id)) (cellAttachments[rowId] ??= {})[id] = files;
+    }
+  }
   return {
     columns: board.columns, variants: board.variants, groups: board.groups, rules: scope.management[kind] ? board.rules : [],
     cells, order: board.order.filter(id => rows.has(id)),
+    ...(Object.keys(cellAttachments).length ? { cellAttachments } : {}),
     membership: Object.fromEntries(Object.entries(board.membership).filter(([id]) => rows.has(id))),
   };
 }
@@ -178,13 +188,15 @@ function checkCellInput(
 }
 
 /** Return the full state for persistence. Always project it with scopedWorkspace before responding. */
-export function applyWorkspaceCommand(state: Workspace, viewerId: string, value: Command): Workspace {
+export function applyWorkspaceCommand(
+  state: Workspace, viewerId: string, value: Command, uploads?: Pick<Attachment, "id" | "name" | "size">[],
+): Workspace {
   const viewer = member(state, viewerId);
   const parsed = commandSchema.safeParse(value);
   if (!parsed.success) throw new CastleError(parsed.error.issues[0].message, "VALIDATION_ERROR");
   const command = parsed.data;
   if ("demoActorId" in command) throw new CastleError("An API command cannot select its acting user.", "INVALID_ACTOR");
-  if ("demoFiles" in command) throw new CastleError("Upload files with your update.", "DEMO_ONLY");
+  if ("demoFiles" in command) throw new CastleError("Upload files using the attachment picker.", "DEMO_ONLY");
   // Reject disabled pages before looking up column IDs, values or linked rows.
   commandActor(viewer, command);
   if (command.type === "acceptInvitation") {
@@ -206,5 +218,5 @@ export function applyWorkspaceCommand(state: Workspace, viewerId: string, value:
       throw new CastleError("Use Change column type from the column menu.", "INVALID_COLUMN_TYPE");
     }
   }
-  return applyChange(state, viewerId, command, "api");
+  return applyChange(state, viewerId, command, "api", uploads);
 }

@@ -8,7 +8,7 @@ import {
   type FileMutation, type ListingFile,
 } from "./listing-files";
 import {
-  changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema,
+  changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema, listingSummary,
   filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, planListingBatch, stages, teamMemberSchema,
   type Listing, type ListingBatch, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
@@ -94,9 +94,10 @@ export function demoResults(listings: Listing[], people: TeamMember[], query: Li
     : query.sort === "name" ? a.name.localeCompare(b.name)
     : sortDate(a).localeCompare(sortDate(b))) || a.id.localeCompare(b.id));
   const offset = (query.page - 1) * pageSize;
-  return { counts, byStage, people, listings: query.view === "pipeline"
+  const page = query.view === "pipeline"
     ? stages.flatMap(stage => visible.filter(item => item.stage === stage).slice(0, laneSize))
-    : visible.slice(offset, offset + pageSize) };
+    : visible.slice(offset, offset + pageSize);
+  return { counts, byStage, people, listings: page.map(listingSummary) };
 }
 
 function addressKey(address: string) { return address.trim().toLowerCase().replace(/\s+/g, " "); }
@@ -270,7 +271,7 @@ export async function demoRequest(value: ListingRequest | FileMutation, files: F
       if (!previous) throw missingListing();
       const events = state.history[previous.id];
       const offset = command.before ? events.findIndex(event => event.id === command.before) + 1 || events.length : 0;
-      return { listing: previous, files: command.before ? [] : state.files[previous.id] ?? [],
+      return { listing: command.before ? listingSummary(previous) : previous, files: command.before ? [] : state.files[previous.id] ?? [],
         events: events.slice(offset, offset + eventPageSize), more: events.length > offset + eventPageSize };
     }
     let listing: Listing;

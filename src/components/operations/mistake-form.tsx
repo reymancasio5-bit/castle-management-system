@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { mistakeInputSchema, type Mistake } from "@/lib/domain";
 import { isActiveMember, teamLabel } from "@/lib/teams";
 import { canManageMistake } from "@/lib/work-access";
+import { AttachmentField, useAttachments } from "../attachment-field";
 import { useCastle } from "../castle-context";
 import { Drawer } from "../work/elements";
 import { MemberOptions } from "../work/member-options";
@@ -13,7 +14,9 @@ import styles from "./register.module.css";
 export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: () => void }) {
   const { workspace, employee, mutate } = useCastle();
   const [memberId, setMemberId] = useState(mistake?.memberId ?? employee.id);
-  const [busy, setBusy] = useState(false);
+  const draft = useAttachments();
+  const [deleting, setDeleting] = useState(false);
+  const busy = deleting || draft.pending;
   const [error, setError] = useState("");
   const members = workspace.employees.filter(person =>
     person.id === mistake?.memberId || (isActiveMember(person) && canManageMistake(employee, person.id, person.team)));
@@ -22,6 +25,7 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const fields = new FormData(event.currentTarget);
     const parsed = mistakeInputSchema.safeParse({
       memberId,
@@ -36,30 +40,22 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
       return;
     }
     setError("");
-    setBusy(true);
-    try {
-      if (mistake) {
-        await mutate({ type: "updateMistake", mistakeId: mistake.id, input: parsed.data }, "Mistake updated");
-      } else {
-        await mutate({ type: "createMistake", input: parsed.data }, "Mistake logged");
-      }
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the mistake.");
-      setBusy(false);
-    }
+    if (await draft.save(mistake
+      ? { type: "updateMistake", mistakeId: mistake.id, input: parsed.data }
+      : { type: "createMistake", input: parsed.data },
+      mistake ? "Mistake updated" : "Mistake logged")) onClose();
   }
 
   async function remove() {
     if (!mistake || !window.confirm("Delete this mistake record? This cannot be undone.")) return;
     setError("");
-    setBusy(true);
+    setDeleting(true);
     try {
       await mutate({ type: "deleteMistake", mistakeId: mistake.id }, "Mistake deleted");
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the mistake.");
-      setBusy(false);
+      setDeleting(false);
     }
   }
 
@@ -110,12 +106,13 @@ export function MistakeForm({ mistake, onClose }: { mistake?: Mistake; onClose: 
           </label>
         </div>
       </details>
-      {error && <p className="cw-error" role="alert">{error}</p>}
+      <AttachmentField draft={draft} saved={mistake?.itemAttachments}/>
+      {(error || draft.error) && <p className="cw-error" role="alert">{error || draft.error}</p>}
       <div className="cw-actions">
         {mistake && <button className="cw-btn cw-overdue" style={{ marginRight: "auto" }} type="button" disabled={busy} onClick={remove}>Delete</button>}
         <button className="cw-btn" type="button" disabled={busy} onClick={onClose}>Cancel</button>
         <button className="cw-btn cw-primary" type="submit" disabled={busy}>
-          {mistake ? "Save Changes" : "Log Mistake"}
+          {draft.pending ? "Saving…" : mistake ? "Save Changes" : "Log Mistake"}
         </button>
       </div>
     </form>

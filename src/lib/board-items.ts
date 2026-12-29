@@ -97,7 +97,7 @@ export function editItems(board: StandaloneBoard, action: ItemAction, actorId: s
     const row = saveItem(board, action);
     log(row,action.rowId ? "Edited this item." : "Created this item.");
     if (row.parentId && !action.rowId) log(findItem(board,row.parentId),"Added a subitem.");
-    return;
+    return row;
   }
 
   const selected = new Set(action.rowIds);
@@ -147,7 +147,8 @@ export function editItems(board: StandaloneBoard, action: ItemAction, actorId: s
       return;
     }
     case "duplicateItems":
-      return duplicateItems(board, board.rows.filter(linked));
+      duplicateItems(board, board.rows.filter(linked));
+      return;
     case "moveItems": {
       const {beforeId, groupId} = action;
       checkGroup(board, groupId);

@@ -360,14 +360,73 @@ async function verify() {
   assert.equal((await download(admin, evidence.key)).status, 404);
   console.log("File upload, byte download, task visibility, forged references and removal passed.");
 
+  function sendAttachment(cookie: string, command: unknown) {
+    const body = new FormData();
+    body.set("command", JSON.stringify(command));
+    body.append("files", new File([bytes], "Budget.xlsx"));
+    return fetch(fileEndpoint, {
+      method: "POST", body, redirect: "error", headers: { origin: url.origin, cookie, "X-Castle-Request": "workspace" },
+    });
+  }
+  async function attach(cookie: string, command: Command) {
+    const response = await sendAttachment(cookie, command);
+    assert.equal(response.status, 200, "Failed to attach a file on " + command.type);
+    return workspaceEnvelope.parse(await response.json()).workspace;
+  }
+  {
+    const doc = { id: "documents", name: "Doc", type: "doc", width: 150 };
+    const columns = (await workspace(admin)).boards.tasks.columns;
+    await workspace(admin, { type: "setBoardColumns", board: "tasks", columns: [...columns, doc] });
+    const cell = { ...editFiles, columnId: doc.id, value: "Keep the original text" };
+    const link = { name: "Budget", url: "https://docs.google.com/spreadsheets/d/example/edit#gid=2" };
+    const saved = await attach(member, { ...cell, attachmentLinks: [link] });
+    const [binary, sheet] = saved.boards.tasks.cellAttachments![rowId][doc.id];
+    assert.equal(binary.name, "Budget.xlsx");
+    assert.equal(sheet.url, link.url);
+    assert.equal((await workspace(admin)).boards.tasks.cells[rowId][doc.id], cell.value);
+    assert.deepEqual(new Uint8Array(await (await download(admin, binary.id)).arrayBuffer()), bytes);
+    await rejected(await download(admin, sheet.id), 404);
+    await rejected(await sendAttachment(member, { ...editFiles, value: JSON.stringify([privateFile]) }), 403);
+    await rejected(await sendAttachment(member, { ...cell, demoFiles: [binary] }), 400);
+    await rejected(await sendAttachment(member, { ...cell, attachmentLinks: [{ ...link, id: privateFile.key }] }), 400);
+    await rejected(await sendAttachment(member, { ...cell, columnId: column.id }), 400);
+    await rejected(await sendAttachment(member, { type: "deleteTasks", ids: [rowId] }), 400);
+    await whileBlocked(visible.viewerId, "work", async () => {
+      assert.equal((await workspace(member)).boards.tasks.cellAttachments, undefined);
+      await rejected(await download(member, binary.id), 404);
+      await rejected(await sendAttachment(member, cell), 403);
+    });
+    const replaced = await attach(admin, { ...cell, value: "", removeAttachmentIds: [binary.id] });
+    const remaining = replaced.boards.tasks.cellAttachments![rowId][doc.id];
+    assert.equal(remaining[0].url, sheet.url);
+    assert.equal(remaining.length, 2);
+    await rejected(await download(member, binary.id), 404);
+    assert.equal((await download(member, remaining[1].id)).status, 200);
+    await workspace(admin, { type: "setBoardColumns", board: "tasks", columns });
+    await rejected(await download(admin, remaining[1].id), 404);
+
+    const created = await attach(member, { type: "createTask", input: { ...task, title: "Attached work" } });
+    const item = created.tasks.find(t => t.title === "Attached work")!;
+    const submitted = await attach(member, { type: "submitTask", taskId: item.id, note: "Attached for review" });
+    const submission = submitted.tasks.find(t => t.id === item.id)!.submissions[0];
+    const ids = [item.itemAttachments![0].id, submission.attachments![0].id];
+    assert.notEqual(ids[0], ids[1]);
+    for (const id of ids) assert.equal((await download(admin, id)).status, 200);
+    await workspace(admin, { type: "deleteTasks", ids: [item.id] });
+    for (const id of ids) await rejected(await download(admin, id), 404);
+  }
+  console.log("Atomic file commands, link validation, permission checks, replacements and cleanup passed.");
+
   const issue = { ...firstIssue, memberId: visible.viewerId, detail: "Missing input" };
-  await workspace(member, { type: "createMistake", input: issue });
+  await attach(member, { type: "createMistake", input: issue });
   const recorded = (await workspace(admin)).mistakes.find(item => item.detail === issue.detail);
   assert(recorded);
   const mistakeId = recorded.id;
+  const mistakeFileId = recorded.itemAttachments![0].id;
   const reassignment = { type: "updateMistake", mistakeId, input: { ...issue, memberId: ownerId } } as const;
   await whileBlocked(visible.viewerId, "dashboard", async () => {
     assert.deepEqual((await workspace(member)).mistakes, []);
+    await rejected(await download(member, mistakeFileId), 404);
     await rejected(await post("commands", reassignment, member), 403);
   });
   const changed = await workspace(member, reassignment);
@@ -377,7 +436,9 @@ async function verify() {
   assert.equal(resolved?.status, "Resolved");
   assert.equal(resolved.detail, "Input received");
   assert.equal(resolved.createdAt, recorded.createdAt);
+  assert.equal((await download(member, mistakeFileId)).status, 200);
   await workspace(member, { type: "deleteMistake", mistakeId });
+  await rejected(await download(admin, mistakeFileId), 404);
   assert(!(await workspace(admin)).mistakes.some(item => item.id === mistakeId));
   console.log("Mistake creation, Overview permissions, reassignment, resolution and deletion passed.");
 
@@ -735,6 +796,17 @@ async function verify() {
     await rejected(await post("commands",change({kind:"restoreItems",rowIds:[child.id]}),member),409,"ARCHIVED");
     await workspace(member,change({kind:"restoreItems",rowIds:[row.id]}));
     assert((await readShared()).rows.every(item => !item.archived));
+
+    const saveItem = { type: "changeBoard", boardId, action: {
+      kind: "saveItem", name: parent.cells.name, rowId: parent.id, groupId: grouped, cells: {},
+    } } as const;
+    await rejected(await sendAttachment(member, change({ kind: "deleteItems", rowIds: [parent.id] })), 400);
+    await attach(member, saveItem);
+    const savedFile = (await readShared(managerSession)).rows.find(item => item.id === parent.id)?.itemAttachments?.[0];
+    assert(savedFile?.downloadable);
+    assert.deepEqual(new Uint8Array(await (await download(managerSession, savedFile.id)).arrayBuffer()), bytes);
+    await workspace(member, { ...saveItem, removeAttachmentIds: [savedFile.id] });
+    await rejected(await download(managerSession, savedFile.id), 404);
 
     const feed = { board: "standalone", boardId, rowId: row.id } as const;
     const recipient = (await workspace(managerSession)).employees.find(p=>p.id===managerId)!;

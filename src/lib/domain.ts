@@ -60,14 +60,25 @@ export const transferCounts = z.strictObject({
 export type TransferCounts = z.infer<typeof transferCounts>;
 const accessTarget = { employeeId: id, revision: z.number().int().nonnegative() };
 const handoff = { toId: id.optional(), expected: transferCounts.optional() };
+const webLink = z.url({ protocol: /^https?$/, error: "Enter an HTTP or HTTPS link." });
+const attachmentUrl = z.string().trim().max(8192).refine(value => {
+  if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password;
+}, "Enter an HTTP or HTTPS link without credentials.");
+export const attachmentLinkSchema = z.strictObject({ name: filename, url: attachmentUrl });
+const attachmentSchema = z.object({
+  id, name: filename, size: z.string(), createdAt: timestamp, downloadable: z.boolean().optional(),
+  url: attachmentUrl.optional(),
+});
+const itemAttachments = z.array(attachmentSchema).optional();
 export const projectInputSchema = z.object({
   name: title, description: z.string(), ownerId: id, memberIds: z.array(id),
   targetDate: date, color: z.string(), status: z.enum(statuses).optional(), priority: z.enum(priorities).optional(),
 });
 export const projectSchema = projectInputSchema.extend({
-  id, archived: z.boolean().optional(), createdAt: timestamp.optional(), updatedAt: timestamp.optional(),
+  id, itemAttachments, archived: z.boolean().optional(), createdAt: timestamp.optional(), updatedAt: timestamp.optional(),
 });
-const attachmentSchema = z.object({ id, name: filename, size: z.string(), createdAt: timestamp, downloadable: z.boolean().optional() });
 const updateFeedback = { likedBy: z.array(id).optional(), seenBy: z.array(id).optional() };
 const commentSchema = z.object({
   id, authorId: id, body, createdAt: timestamp, attachments: z.array(attachmentSchema).optional(),
@@ -79,6 +90,7 @@ const activitySchema = z.object({
 });
 const submissionSchema = z.object({
   id, authorId: id, note: body, createdAt: timestamp, attachment: filename.optional(),
+  attachments: z.array(attachmentSchema).optional(),
 });
 const subtaskSchema = z.object({ id, title, done: z.boolean() });
 export const taskInputSchema = z.object({
@@ -91,18 +103,17 @@ export const TaskInputSchema = taskInputSchema;
 export const taskSchema = taskInputSchema.extend({
   standaloneOwnerId: id.optional(),
   id, subtasks: z.array(subtaskSchema), comments: z.array(commentSchema),
-  attachments: z.array(attachmentSchema), activity: z.array(activitySchema),
+  attachments: z.array(attachmentSchema), itemAttachments, activity: z.array(activitySchema),
   submissions: z.array(submissionSchema), createdAt: timestamp, updatedAt: timestamp,
   completedAt: timestamp.optional(), archived: z.boolean().optional(),
 });
-const webLink = z.url({ protocol: /^https?$/, error: "Enter an HTTP or HTTPS link." });
 export const mistakeInputSchema = z.object({
   memberId: id, dateFound: date,
   detail: z.string().trim().min(1, "Describe what happened.").max(8000),
   severity: z.enum(priorities), status: z.enum(["Open", "Resolved"]), repeat: z.boolean(),
   link: webLink.optional(), evidenceLink: webLink.optional(),
 });
-const mistakeSchema = mistakeInputSchema.extend({ id, team: memberTeam.optional(), createdAt: timestamp, updatedAt: timestamp });
+const mistakeSchema = mistakeInputSchema.extend({ id, itemAttachments, team: memberTeam.optional(), createdAt: timestamp, updatedAt: timestamp });
 export const notificationSchema = z.object({
   id, recipientId: id, kind: z.enum(["Assignment", "Mention", "Reminder", "Review request"]),
   title, body, read: z.boolean(), createdAt: timestamp, taskId: id.optional(), projectId: id.optional(),
@@ -143,6 +154,7 @@ const boardSchema = z.object({
   // Each active column can retain one independent set of values per prior type.
   variants: z.record(boardKey, z.array(boardColumnSchema)).optional(),
   cells: z.record(boardKey, rowCells),
+  cellAttachments: z.record(boardKey, z.record(boardKey, z.array(attachmentSchema))).optional(),
   membership: z.record(boardKey, boardKey),
 });
 export type BoardName = z.infer<typeof boardName>;
@@ -167,11 +179,12 @@ const importedRow = z.strictObject({
 // Only a server-side edit can attribute an update or archive a row. Imported
 // comments keep their original text and have no Castle author or timestamp.
 const standaloneRow = importedRow.extend({
+  itemAttachments,
   archived: z.boolean().optional(), archivedWithParent: z.boolean().optional(),
   activity: z.array(activitySchema).optional(),
   updates: z.array(importedUpdate.extend({
     id: id.optional(), authorId: id.optional(), authorName: title.optional(), createdAt: timestamp.optional(),
-    attachments: z.array(attachmentSchema).max(20).optional(), ...updateFeedback,
+    attachments: z.array(attachmentSchema).max(40).optional(), ...updateFeedback,
   })).max(1000).refine(validReplies, replyError).optional(),
 });
 // Older clients and snapshots still supply a visibility flag. Board page
@@ -268,6 +281,11 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 
 const demoIdentity = { demoActorId: id.optional() };
+const newAttachments = {
+  attachmentLinks: z.array(attachmentLinkSchema).max(20).optional(),
+  demoFiles: z.array(attachmentSchema).max(20).optional(),
+};
+const attachmentChanges = { ...newAttachments, removeAttachmentIds: rowIds.optional() };
 const updateTarget = { board: boardName.or(z.literal("standalone")), boardId: z.uuid().optional(), rowId: boardKey, ...demoIdentity };
 function validateUpdateTarget(input:{board:string;boardId?:string},ctx:z.RefinementCtx) {
   if ((input.board==="standalone") !== (input.boardId!==undefined)) {
@@ -331,8 +349,14 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("createBoard"), id: z.uuid(), name: title, shared: boardSharing }).superRefine(checkBoardText),
   z.strictObject({
     type: z.literal("changeBoard"), boardId: z.uuid(), action: boardAction,
-    revision: z.number().int().nonnegative().optional(),
-  }).superRefine(checkBoardText),
+    revision: z.number().int().nonnegative().optional(), ...attachmentChanges,
+  }).superRefine((command, ctx) => {
+    checkBoardText(command, ctx);
+    if (command.action.kind !== "saveItem" &&
+        ("attachmentLinks" in command || "demoFiles" in command || "removeAttachmentIds" in command)) {
+      ctx.addIssue({ code: "custom", message: "Only an item edit can change its attachments." });
+    }
+  }),
   z.strictObject({
     type: z.literal("editBoardItem"), boardId: z.uuid(), rowId: boardKey, columnId: boardKey, value: cellValue,
     expectedValue: cellValue.optional(),
@@ -354,9 +378,9 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("inviteUser"), input: invitationInput.strict() }).strict(),
   z.object({ type: z.literal("revokeInvitation"), invitationId: id }).strict(),
   z.object({ type: z.literal("acceptInvitation"), invitationId: id }).strict(),
-  z.object({ type: z.literal("createProject"), input: projectInputSchema.strict(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
-  z.object({ type: z.literal("updateProject"), projectId: id, input: projectInputSchema.partial().strict(), ...demoIdentity }).strict(),
-  z.object({ type: z.literal("setBoardCell"), board: boardName, rowId: boardKey, columnId: boardKey, value: cellValue, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createProject"), input: projectInputSchema.strict(), groupId: boardKey.optional(), cells: rowCells.optional(), ...attachmentChanges, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("updateProject"), projectId: id, input: projectInputSchema.partial().strict(), ...attachmentChanges, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("setBoardCell"), board: boardName, rowId: boardKey, columnId: boardKey, value: cellValue, ...attachmentChanges, ...demoIdentity }).strict(),
   z.object({ type: z.literal("setBoardColumns"), board: boardName, columns, ...demoIdentity }).strict(),
   z.object({ type: z.literal("changeColumnType"), board: boardName, columnId: boardKey, to: z.enum(columnTypes), ...demoIdentity }).strict(),
   z.object({ type: z.literal("duplicateBoardColumn"), board: boardName, columnId: boardKey, name: title, copyValues: z.boolean(), ...demoIdentity }).strict(),
@@ -367,19 +391,19 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("duplicateRows"), board: boardName, ids: rowIds.min(1), ...demoIdentity }).strict(),
   z.object({ type: z.literal("deleteTasks"), ids: rowIds.min(1), ...demoIdentity }).strict(),
   z.object({ type: z.literal("deleteProjects"), ids: rowIds.min(1), taskIds: rowIds, ...demoIdentity }).strict(),
-  z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), groupId: boardKey.optional(), cells: rowCells.optional(), ...demoIdentity }).strict(),
-  z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createTask"), input: taskInputSchema.strict(), subtasks: z.array(title).max(100).optional(), groupId: boardKey.optional(), cells: rowCells.optional(), ...attachmentChanges, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("updateTask"), taskId: id, input: taskInputSchema.partial().strict(), ...attachmentChanges, ...demoIdentity }).strict(),
   z.object({ type: z.literal("toggleSubtask"), taskId: id, subtaskId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("editSubtask"), taskId: id, subtaskId: id.optional(), title: title.optional(), ...demoIdentity }).strict()
     .refine(input => input.subtaskId || input.title, "Choose a subtask or provide a title."),
   z.object({ type: z.literal("commentTask"), taskId: id, body, ...demoIdentity }).strict(),
-  z.strictObject({ type: z.literal("postUpdate"), ...updateTarget, body, parentId: id.optional(), demoFiles: z.array(attachmentSchema).max(20).optional() }).superRefine(validateUpdateTarget),
+  z.strictObject({ type: z.literal("postUpdate"), ...updateTarget, body, parentId: id.optional(), ...newAttachments }).superRefine(validateUpdateTarget),
   z.strictObject({ type: z.literal("toggleUpdateLike"), ...updateTarget, updateId: id }).superRefine(validateUpdateTarget),
   z.strictObject({ type: z.literal("seeUpdates"), ...updateTarget, updateIds: z.array(id).min(1) }).superRefine(validateUpdateTarget),
-  z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("submitTask"), taskId: id, note: body, attachment: filename.optional(), ...newAttachments, ...demoIdentity }).strict(),
   z.object({ type: z.literal("reviewTask"), taskId: id, decision: z.enum(["approve", "changes"]), feedback: z.string().trim().max(8000), ...demoIdentity }).strict(),
-  z.object({ type: z.literal("createMistake"), input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
-  z.object({ type: z.literal("updateMistake"), mistakeId: id, input: mistakeInputSchema.strict(), ...demoIdentity }).strict(),
+  z.object({ type: z.literal("createMistake"), input: mistakeInputSchema.strict(), ...attachmentChanges, ...demoIdentity }).strict(),
+  z.object({ type: z.literal("updateMistake"), mistakeId: id, input: mistakeInputSchema.strict(), ...attachmentChanges, ...demoIdentity }).strict(),
   z.object({ type: z.literal("deleteMistake"), mistakeId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("readNotification"), notificationId: id, ...demoIdentity }).strict(),
   z.object({ type: z.literal("unreadNotification"), notificationId: id, ...demoIdentity }).strict(),

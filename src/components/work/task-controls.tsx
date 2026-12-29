@@ -5,6 +5,7 @@ import { pageRole } from "@/lib/page-access";
 import { useState } from "react";
 import { Ban, Check, CheckCheck, Edit3, FileText, ListChecks, Play, RotateCcw, Send, X } from "lucide-react";
 import { useCastle } from "../castle-context";
+import { AttachmentField, SavedAttachments, useAttachments } from "../attachment-field";
 import type { Task } from "@/lib/domain";
 import { standaloneTaskAccess } from "@/lib/task-access";
 import { Avatar } from "./elements";
@@ -59,10 +60,11 @@ export function TaskActions({task, onSection, onEdit, onMove, pending}: {
 export function TaskInfo({task, section, onClose}: {
   task: Task; section?: TaskSection; onClose: () => void;
 }) {
-  const { workspace, employee, mode } = useCastle();
+  const { workspace, employee } = useCastle();
   const role = pageRole(employee, "work");
   const { project, editable, reviewing } = useTaskAccess(task);
   const { run, pending, error } = useWorkMutation();
+  const draft = useAttachments();
   const [note, setNote] = useState("");
   const [attachment, setAttachment] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -89,6 +91,10 @@ export function TaskInfo({task, section, onClose}: {
         <div><dt>Estimated Effort</dt><dd>{task.effort} hours</dd></div>
       </dl>
       <section className="cw-section"><h3>Description</h3><p className="cw-copy">{task.description || "No description added."}</p></section>
+      {!!task.itemAttachments?.length && <section className="cw-section">
+        <h3>Attachments</h3>
+        <SavedAttachments files={task.itemAttachments}/>
+      </section>}
       <section className="cw-section">
         <h3>Subtasks <span className="cw-counter">{task.subtasks.filter(item=>item.done).length}/{task.subtasks.length}</span></h3>
         {task.subtasks.length ? <div className="cw-checklist">{task.subtasks.map(item=>
@@ -101,11 +107,12 @@ export function TaskInfo({task, section, onClose}: {
         <header><strong>{workspace.employees.find(p=>p.id===item.authorId)?.name}</strong><small>{formatDay(item.createdAt)}</small></header>
         <p>{item.note}</p>
         {item.attachment && <span className="cw-inline"><FileText size={14}/>{item.attachment}</span>}
+        {!!item.attachments?.length && <SavedAttachments files={item.attachments}/>}
       </article>)}
       {!task.submissions.length && <p className="cw-muted">No submissions yet.</p>}
       {editable && canSubmit(role,employee.id,task) && <form className="cw-section cw-form" onSubmit={async e=>{
         e.preventDefault();
-        if (await run({type:"submitTask",taskId,note:note.trim(),attachment:attachment.trim() || undefined},"Work submitted for review")) {
+        if (await draft.save({type:"submitTask",taskId,note:note.trim(),attachment:attachment.trim() || undefined},"Work submitted for review")) {
           setNote(""); setAttachment("");
         }
       }}>
@@ -113,10 +120,11 @@ export function TaskInfo({task, section, onClose}: {
         <label className="cw-field"><span>Submission Note</span>
           <textarea required rows={3} maxLength={8000} value={note} onChange={e=>setNote(e.target.value)} placeholder="What is ready for review?"/>
         </label>
-        <label className="cw-field"><span>{mode==="demo" ? "Demo Attachment Name" : "Attachment Reference"} <small>(optional)</small></span>
+        {draft.available ? <AttachmentField draft={draft}/> : <label className="cw-field"><span>Attachment Reference <small>(optional)</small></span>
           <input maxLength={255} value={attachment} onChange={e=>setAttachment(e.target.value)} placeholder="review-notes.pdf"/>
-        </label>
-        <button className="cw-btn cw-primary" disabled={pending || !note.trim()}><CheckCheck size={16}/>Submit Work</button>
+        </label>}
+        {draft.error && <p role="alert" className="cw-error">{draft.error}</p>}
+        <button className="cw-btn cw-primary" disabled={pending || draft.pending || !note.trim()}><CheckCheck size={16}/>{draft.pending ? "Submitting…" : "Submit Work"}</button>
       </form>}
       {reviewing && <form className="cw-section cw-form" onSubmit={e=>e.preventDefault()}>
         <h3>Review Submission</h3>

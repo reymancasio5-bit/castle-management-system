@@ -37,8 +37,8 @@ test("automatic analysis uses only listing facts, built-in steps and derived ris
   assert.equal(context.risk.level, "Escalation");
   assert.equal(context.outstandingIssues.critical, 1);
   assert.equal(context.nextFollowUp, "2030-04-02");
-  assert.deepEqual(context.checklist, { completed: 1, total: 34 });
-  assert.equal(context.currentStageRemaining.length, 5);
+  assert.deepEqual(context.checklist, { completed: 1, total: 33 });
+  assert.equal(context.currentStageRemaining.length, 4);
   assert.match(context.currentStageRemaining[0].step, /^Meet Sales/);
   assert.equal(context.currentStageRemaining[0].status, "Waiting for Owner");
 });

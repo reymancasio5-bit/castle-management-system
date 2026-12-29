@@ -9,6 +9,7 @@ import {
   faListCheck, faMagnifyingGlass, faPen, faPlus, faRotateLeft, faShieldHalved,
 } from "@fortawesome/free-solid-svg-icons";
 import { useCastle } from "../castle-context";
+import { SavedAttachments } from "../attachment-field";
 import { LiquidSwitch } from "../ui/liquid-switch";
 import { Avatar } from "../work/elements";
 import { TaskForm } from "../work/task-form";
@@ -136,6 +137,7 @@ function MistakeRow({ item, onEdit }: { item: Mistake; onEdit: () => void }) {
         <span className={styles.badge} data-tone={item.status}>{item.status}</span>
       </div>
       <p>{item.detail}</p>
+      {!!item.itemAttachments?.length && <SavedAttachments files={item.itemAttachments}/>}
       <small><span title={item.id}>#{shortId(item.id)}</span> · Found {prettyDate(item.dateFound)} · {teamLabel(item.team)}</small>
     </div>
     <div className={styles.actions}>

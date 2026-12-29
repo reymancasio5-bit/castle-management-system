@@ -72,6 +72,7 @@ export function applyChange(
   actorId: string,
   command: Exclude<Command, { type: "acceptInvitation" }>,
   mode: "demo" | "api",
+  uploads?: Pick<Attachment, "id" | "name" | "size">[],
 ): Workspace {
   const state = structuredClone(previous);
   const viewer = required(state.employees.find(e => e.id === actorId), "Workspace member");
@@ -87,6 +88,22 @@ export function applyChange(
   const now = new Date().toISOString();
   const uid = () => crypto.randomUUID();
   const file = (name: string): Attachment => ({ id: uid(), name, size: mode === "demo" ? "Demo attachment" : "Filename only", createdAt: now });
+  // Binary references are minted by the upload handler. Raw command data can
+  // add external links or remove existing IDs on the authorized record only.
+  const added: Attachment[] = mode === "demo" && "demoFiles" in command
+    ? [...(command.demoFiles ?? [])]
+    : (uploads ?? []).map(upload => ({ ...upload, createdAt: now, downloadable: true }));
+  if ("attachmentLinks" in command) {
+    for (const link of command.attachmentLinks ?? []) added.push({ ...link, id: uid(), size: "Link", createdAt: now });
+  }
+  const remove = "removeAttachmentIds" in command ? command.removeAttachmentIds ?? [] : [];
+  const editsFiles = added.length > 0 || remove.length > 0;
+  const editedFiles = (files: Attachment[] = []) => {
+    const removals = new Set(remove);
+    const kept = files.filter(item => !removals.delete(item.id));
+    if (removals.size) throw new CastleError("Attachments changed. Reload the item and try again.", "STALE_ATTACHMENTS", 409);
+    return kept.concat(added);
+  };
   const projectFor = (id: string, includeArchived = false) => {
     const project = required(state.projects.find((p) => p.id === id), "Project");
     if (project.archived && !includeArchived) throw new CastleError("Restore this project before editing it.", "ARCHIVED", 409);
@@ -196,7 +213,11 @@ export function applyChange(
 
   if (command.type === "importBoard" || command.type === "createBoard" || command.type === "changeBoard" ||
       command.type === "editBoardItem" || command.type === "addBoardItem" || command.type === "renameBoard") {
-    changeStandaloneBoard(state, actor, command, now);
+    const row = changeStandaloneBoard(state, actor, command, now);
+    if (editsFiles) {
+      if (!row) throw new CastleError("Choose an item to attach files to.", "INVALID_UPLOAD");
+      row.itemAttachments = editedFiles(row.itemAttachments);
+    }
   } else if ("employeeId" in command) {
     updateMember(state, actor, command, now);
   } else if (command.type === "inviteUser") {
@@ -237,6 +258,7 @@ export function applyChange(
       Object.assign(project, command.input);
       statusChanged = before !== (project.status ?? "To Do");
     }
+    if (editsFiles) project.itemAttachments = editedFiles(project.itemAttachments);
     if (project.ownerId === deletedMemberId && (previousOwner !== deletedMemberId || project.status !== "Done")) {
       throw new CastleError("Choose an active project owner.", "INVALID_ASSIGNEE");
     }
@@ -249,18 +271,19 @@ export function applyChange(
     if (statusChanged) runRules(project);
     if (project.ownerId !== previousOwner) notify(project.ownerId, "Assignment", "You own a project", project.name, project.id);
   } else if (command.type === "postUpdate" || command.type === "toggleUpdateLike" || command.type === "seeUpdates") {
+    const attachments = added.length ? added : undefined;
     if (command.board === "standalone") {
-      changeBoardDiscussion(state,actor,command,now);
+      changeBoardDiscussion(state,actor,command,now,attachments);
     } else {
       const { task, project } = authorizeRow(command.board, command.rowId);
       if (command.type === "postUpdate") {
         if (task) {
-          postTaskComment(task, project, command.body, command.parentId, command.demoFiles);
+          postTaskComment(task, project, command.body, command.parentId, attachments);
         } else {
           const thread = command.parentId
             ? required(state.threads.find(t => t.projectId === project.id && t.id === command.parentId), "Update")
             : undefined;
-          postProjectComment(project, command.body, command.demoFiles, thread);
+          postProjectComment(project, command.body, attachments, thread);
         }
       } else {
         const roots: (Comment | DiscussionThread)[] = task
@@ -310,6 +333,16 @@ export function applyChange(
         const { rowId, columnId, value } = command;
         const { task, project, name } = rowFor(rowId);
         const column = setCell(board, rowId, columnId, value);
+        if (editsFiles) {
+          if (!["doc", "long-text", "files"].includes(column.type)) {
+            throw new CastleError("Choose a Doc, Long Text or Files column.", "INVALID_COLUMN");
+          }
+          const row = (board.cellAttachments ??= {})[rowId] ??= {};
+          const files = editedFiles(row[columnId]);
+          if (files.length) row[columnId] = files;
+          else delete row[columnId];
+          if (!Object.keys(row).length) delete board.cellAttachments[rowId];
+        }
         log(`Updated ${column.name} on “${name}”.`, project?.id, task);
       } else if (command.type === "moveBoardRows") {
         command.ids.forEach(rowFor);
@@ -424,6 +457,7 @@ export function applyChange(
       comments: [], activity: [], submissions: [], completedAt: command.input.status === "Done" ? now : undefined,
       subtasks: (command.subtasks ?? []).map((title) => ({ id: uid(), title, done: false })),
     };
+    if (editsFiles) task.itemAttachments = editedFiles();
     state.tasks.unshift(task);
     initializeRow(state.boards.tasks, task.id, command);
     log(`Created “${task.title}”.`, task.projectId, task);
@@ -449,6 +483,7 @@ export function applyChange(
           permit(task.status !== "In Review" && !["In Review", "Done"].includes(next.status));
         }
         Object.assign(task, command.input);
+        if (editsFiles) task.itemAttachments = editedFiles(task.itemAttachments);
         if (task.standaloneOwnerId === deletedMemberId && task.status !== "Done") task.standaloneOwnerId = actor.id;
         task.completedAt = task.status === "Done" ? task.completedAt ?? now : undefined;
         log(previousStatus !== task.status ? `Moved "${task.title}" from ${previousStatus} to ${task.status}.` : `Updated “${task.title}”.`, task.projectId, task);
@@ -478,7 +513,8 @@ export function applyChange(
         break;
       case "submitTask": {
         if (task.status === "In Review" || task.status === "Done") throw new CastleError("This task has already been submitted.", "INVALID_STATUS", 409);
-        task.submissions.unshift({ id: uid(), authorId: actor.id, note: command.note, attachment: command.attachment, createdAt: now });
+        task.submissions.unshift({ id: uid(), authorId: actor.id, note: command.note, attachment: command.attachment,
+          ...(added.length ? { attachments: added } : {}), createdAt: now });
         if (command.attachment) task.attachments.push(file(command.attachment));
         task.status = "In Review";
         log(`Submitted “${task.title}” for review.`, task.projectId, task);
@@ -514,11 +550,11 @@ export function applyChange(
       const team = existing?.memberId === memberId ? existing.team :
         canonicalTeam(required(state.employees.find(person => person.id === memberId), "Responsible member").team);
       permit(canManageMistake(viewer, memberId, team));
-      if (existing) {
-        state.mistakes[index] = { ...command.input, team, id: existing.id, createdAt: existing.createdAt, updatedAt: now };
-      } else {
-        state.mistakes.unshift({ ...command.input, team, id: uid(), createdAt: now, updatedAt: now });
-      }
+      const itemAttachments = editsFiles ? editedFiles(existing?.itemAttachments) : existing?.itemAttachments;
+      const item = { ...command.input, team, id: existing?.id ?? uid(), createdAt: existing?.createdAt ?? now,
+        updatedAt: now, ...(itemAttachments ? { itemAttachments } : {}) };
+      if (existing) state.mistakes[index] = item;
+      else state.mistakes.unshift(item);
     }
   } else if (command.type === "readNotification" || command.type === "unreadNotification") {
     const item = required(state.notifications.find((n) => n.id === command.notificationId), "Notification");

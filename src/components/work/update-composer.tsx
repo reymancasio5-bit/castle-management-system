@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
-import { AtSign, Paperclip, PencilLine, Smile, X } from "lucide-react";
+import { AtSign, Paperclip, PencilLine, Smile } from "lucide-react";
 import { useCastle } from "../castle-context";
-import { useUpdateFiles } from "@/lib/update-files";
+import { PendingAttachments, useAttachments } from "../attachment-field";
+import { AttachmentLinkInput } from "../attachment-link-input";
 import { isActiveMember } from "@/lib/teams";
 import { updateTarget, type Feed, type FeedMember } from "./update-data";
 import s from "./updates.module.css";
@@ -17,6 +18,12 @@ const snippets = [
 type Picker = "people" | "emoji" | "templates";
 export type ComposerHandle = { focus: (prefix?: string) => void };
 
+export function sharedMessage(files: number, links: number) {
+  if (!links) return files === 1 ? "Shared a file." : "Shared " + files + " files.";
+  if (!files) return links === 1 ? "Shared a link." : "Shared " + links + " links.";
+  return "Shared " + (files + links) + " attachments.";
+}
+
 export function Initials({ person, fallback }: { person?: FeedMember; fallback?: string }) {
   const hue = (person?.name ?? fallback ?? "").split("").reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
   const initials = person?.initials ?? (fallback ? Array.from(fallback)[0].toUpperCase() : "?");
@@ -26,12 +33,11 @@ export function Initials({ person, fallback }: { person?: FeedMember; fallback?:
 export function UpdateComposer({feed, parentId, ref, onPosted}: {
   feed: Feed; parentId?: string; ref?: Ref<ComposerHandle>; onPosted?: () => void;
 }) {
-  const { employee, mode, localAuth } = useCastle();
-  const { post } = useUpdateFiles();
+  const { employee } = useCastle();
+  const draft = useAttachments();
+  const busy = draft.pending;
   const [text, setText] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [picker, setPicker] = useState<Picker>();
   const [query, setQuery] = useState("");
@@ -79,7 +85,6 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
   }
   function clear() {
     setText("");
-    setFiles([]);
     setExpanded(false);
     setPicker(undefined);
     setError("");
@@ -87,23 +92,19 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || (!text.trim() && !files.length)) return;
-    setBusy(true);
+    if (busy || (!text.trim() && !draft.count)) return;
     setError("");
-    try {
-      await post({ type:"postUpdate", ...updateTarget(feed), parentId,
-        body:text.trim() || (files.length === 1 ? "Shared a file." : "Shared " + files.length + " files.") }, files);
+    if (await draft.save({ type:"postUpdate", ...updateTarget(feed), parentId,
+      body:text.trim() || sharedMessage(draft.files.length, draft.links.length) })) {
       clear();
       onPosted?.();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not post your message.");
-    } finally { setBusy(false); }
+    }
   }
   return <form className={s.composer} data-reply={!!parentId} data-expanded={expanded}
     onSubmit={submit} onBlur={e=>{
       if (e.currentTarget.contains(e.relatedTarget)) return;
       setPicker(undefined);
-      if (!text && !files.length && !error) setExpanded(false);
+      if (!text && !draft.count && !error && !draft.error && !draft.editingLink) setExpanded(false);
     }}
     onKeyDown={e=>{
       if (e.key === "Escape" && picker) {
@@ -136,10 +137,7 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
           }
         }
       }}/>
-    {!!files.length && <div className={s.fileList}>{files.map((file,i)=>
-      <button type="button" className={s.chip} disabled={busy} aria-label={"Remove "+file.name} key={i}
-        onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><Paperclip size={14}/><span>{file.name}</span><X size={14}/></button>
-    )}</div>}
+    <PendingAttachments draft={draft}/>
     {picker === "people" && <div className={s.suggestions} role="listbox" aria-label="Mention a teammate" id={listId}>
       {people.map((p,i)=><button type="button" role="option" aria-selected={choice===i} key={p.id} id={listId+i}
         onMouseDown={e=>e.preventDefault()} onClick={()=>mention(p)}><Initials person={p}/>{p.name}{p.id===employee.id && <small>You</small>}</button>)}
@@ -150,24 +148,24 @@ export function UpdateComposer({feed, parentId, ref, onPosted}: {
       <button type="button" key={caption} onClick={()=>insert(value)}>{caption}</button>)}</div>}
     {(!parentId || expanded) && <div className={s.tools}>
       <button type="button" className={s.icon} title="Mention A Teammate" aria-label="Mention a teammate" aria-expanded={picker==="people"} disabled={busy} onClick={()=>toggle("people")}><AtSign/></button>
-      {(mode === "demo" || localAuth) && <><button type="button" className={s.icon} title="Attach Files" aria-label="Attach files" disabled={busy}
+      {draft.available && <><button type="button" className={s.icon} title="Attach Files" aria-label="Attach files" disabled={busy}
         onClick={()=>{setExpanded(true);setPicker(undefined);fileInput.current?.click();}}><Paperclip className={s.clip}/></button>
       <input type="file" multiple hidden ref={fileInput} aria-label="Choose attachments" onChange={e=>{
-        const next = [...files,...Array.from(e.target.files ?? [])];
+        draft.choose(e.target.files);
         e.target.value="";
-        if (next.length>20 || next.reduce((n,f)=>n+f.size,0)>10485760) return setError("Attach up to 20 files totaling 10 MiB.");
-        if (next.some(f=>f.name.length>255)) return setError("File names can contain up to 255 characters.");
-        setError(""); setFiles(next);setExpanded(true);
-      }}/></>}
+        setError(""); setExpanded(true);
+      }}/>
+      <AttachmentLinkInput key={draft.resetKey} compact disabled={busy} onEditingChange={draft.setEditingLink}
+        onAdd={link=>{ draft.addLink(link); setExpanded(true); }}/></>}
       <button type="button" className={s.icon} title="Add Emoji" aria-label="Add emoji" aria-expanded={picker==="emoji"} disabled={busy} onClick={()=>toggle("emoji")}><Smile/></button>
       <button type="button" className={s.icon} title="Insert A Template" aria-label="Insert a template" aria-expanded={picker==="templates"} disabled={busy} onClick={()=>toggle("templates")}><PencilLine/></button>
       {expanded && <div className={s.submit}>
-        <button type="button" disabled={busy} onClick={clear}>Cancel</button>
-        <button className={s.primary} disabled={busy || (!text.trim() && !files.length)} title="Ctrl / ⌘ + Enter">
+        <button type="button" disabled={busy} onClick={()=>{ draft.clear(); clear(); }}>Cancel</button>
+        <button className={s.primary} disabled={busy || (!text.trim() && !draft.count)} title="Ctrl / ⌘ + Enter">
           {busy ? "Posting…" : parentId ? "Reply" : "Update"}
         </button>
       </div>}
     </div>}
-    {error && <p role="alert" className={s.error}>{error}</p>}
+    {(error || draft.error) && <p role="alert" className={s.error}>{error || draft.error}</p>}
   </form>;
 }

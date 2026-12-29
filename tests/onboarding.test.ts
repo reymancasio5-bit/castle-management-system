@@ -5,6 +5,7 @@ import {
   planListingBatch, type Listing, type ListingBatch, type ListingInput, type ListingQuery, type TeamMember,
 } from "../src/lib/onboarding";
 import { listingAlerts } from "../src/lib/onboarding-alerts";
+import { listingContext } from "../src/lib/ai-context";
 import { demoResults } from "../src/lib/onboarding-demo";
 import {
   activeChecks, blankTask, businessDate, deadline, defaultPlan, elapsedBusinessDays, onboardingToday, phaseOwner, phases,
@@ -61,6 +62,48 @@ test("legacy stages keep their saved checks and receive a plan from the original
   assert.throws(() => start({ stage: "Live", plan: { ...plan, priorHandover: true } }), { code: "INVALID_PLAN" });
 });
 
+test("Intake advances with five checks and drops retired notification data from saved listings", () => {
+  const intake = ["agreement", "sales", "supplyList", "schedule", "licenceCheck"];
+  assert.deepEqual(through(0), intake);
+  const saved = start({ plan, checklist: intake, followUp: "2030-04-08" });
+  const completed = { ...blankTask, status: "Completed", note: "Reviewed" };
+  const previous = {
+    ...saved, checklist: [...intake, "notifyAM"],
+    plan: { ...plan, tasks: { agreement: completed, notifyAM: completed } },
+    taskUpdates: { agreement: "2030-04-01", notifyAM: "2030-04-02" },
+  };
+  const migrated = listingSchema.parse(previous);
+  assert.deepEqual(migrated.checklist, intake);
+  assert.deepEqual(migrated.plan.tasks, { agreement: completed });
+  assert.deepEqual(migrated.taskUpdates, { agreement: "2030-04-01" });
+  assert.equal(stageProgress(migrated), "Completed");
+  assert.equal(edit(migrated, { stage: "Listing Preparation" }).listing.stage, "Listing Preparation");
+  assert.equal(listingInputSchema.safeParse({ ...input, checklist: ["notifyAM"] }).success, false);
+  assert.equal(listingInputSchema.safeParse({ ...input, plan: previous.plan }).success, false);
+
+  const waiting = { ...blankTask, status: "Waiting for Internal Team", followUp: "2030-04-02" };
+  const pending = listingSchema.parse({ ...saved, nextFollowUp: waiting.followUp, plan: { ...plan, tasks: { notifyAM: waiting } } });
+  assert.equal(pending.nextFollowUp, saved.followUp);
+  assert.equal(followUpDue(pending, waiting.followUp), false);
+  assert.equal(edit(pending, { stage: "Listing Preparation" }).listing.stage, "Listing Preparation");
+});
+
+test("sales representative is optional, validated and independent of the specialist", () => {
+  assert.equal(start().salesRepresentative, undefined);
+  for (const salesRepresentative of ["Yilin", "Evan", "Charles", "Ami", "Other"] as const) {
+    const saved = start({ salesRepresentative });
+    assert.equal(listingInput(listingSchema.parse(saved)).salesRepresentative, salesRepresentative);
+  }
+  assert.equal(listingInputSchema.safeParse({ ...input, salesRepresentative: "Unknown" }).success, false);
+  const changed = edit(start({ salesRepresentative: "Charles" }), { salesRepresentative: "Ami" });
+  assert.equal(changed.listing.assigneeId, actor.id);
+  assert.equal(changed.listing.salesRepresentative, "Ami");
+  assert.match(changed.event.text, /sales representative to Ami/);
+  const olderClient = edit(changed.listing, { salesRepresentative: undefined, assigneeId: writer.id });
+  assert.equal(olderClient.listing.salesRepresentative, "Ami");
+  assert.equal(olderClient.event.text, "Assigned to " + writer.name);
+});
+
 test("intake accepts partial property information and rejects unsafe URLs or forged identities", () => {
   assert.equal(listingRequest.parse(create).type, "create");
   assert.equal(input.propertyType, "Unspecified");
@@ -75,6 +118,26 @@ test("intake accepts partial property information and rejects unsafe URLs or for
     assert.equal(listingInputSchema.safeParse({ ...input, listingUrl }).success, false);
   }
   assert.ok(listingInputSchema.safeParse({ ...input, listingUrl: "https://example.org/listing" }).success);
+});
+
+test("listing links stay private to detail, survive edits from summaries and require safe URLs", () => {
+  const link = { name: "Private budget", url: "https://docs.google.com/spreadsheets/d/private-budget/edit#gid=4" };
+  const original = start({ attachmentLinks: [link] });
+  const query: ListingQuery = { type: "list", view: "pipeline", page: 1, sort: "recent", filter: "all", search: "",
+    stage: "", assigneeId: "", today: "2030-04-02" };
+  const summary = demoResults([original], people, query).listings[0];
+  assert.equal(summary.attachmentLinks, undefined);
+  assert.doesNotMatch(JSON.stringify(listingContext(original, query.today)), /private|google\.com/i);
+  const editFromBoard = changeListing({ type: "update", id: summary.id, version: summary.version,
+    input: listingInput(summary) }, original, actor, people);
+  assert.deepEqual(editFromBoard.listing.attachmentLinks, [link]);
+  const removed = edit(editFromBoard.listing, { attachmentLinks: [] });
+  assert.deepEqual(removed.listing.attachmentLinks, []);
+  assert.match(removed.event.text, /Updated attachment links/);
+  assert.doesNotMatch(removed.event.text, /private|google\.com/i);
+  for (const url of ["javascript:alert(1)", "file:///secret", "https://user:pass@example.com"]) {
+    assert.equal(listingInputSchema.safeParse({ ...input, attachmentLinks: [{ ...link, url }] }).success, false);
+  }
 });
 
 test("property notes work on older listings without changing saved assignments or copying notes to activity", () => {

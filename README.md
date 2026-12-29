@@ -178,7 +178,7 @@ Administrators can always see the entire pipeline. To grant access without movin
 
 Administrators can [connect Airtable through n8n](deploy/airtable/README.md) in **Workspace Settings → Integrations**. Listings imported from table 06 start at Intake with a blank specialist. In **Onboarding Team**, filter by **Unassigned**, open the listing and select an **Onboarding Specialist** before advancing the stage. Check the pipeline before creating a listing manually.
 
-1. For manual intake, open **Onboarding Team → New Listing** when Sales completes its Zoho or Airtable form. Enter the property name and full address, including the unit number. Enter the form completion date manually and confirm the specialist. The specialist coordinates the handover, owner communications and follow-ups. Add optional **Notes** under **Property Details**, directly below **Listing URL**. You can update them in **Edit Listing**.
+1. For manual intake, open **Onboarding Team → New Listing** when Sales completes its Zoho or Airtable form. Enter the property name and full address, including the unit number. Enter the form completion date manually and confirm the specialist. You can select a **Sales Representative** when creating a listing or later from the **Onboarding** tab or **Edit Listing**. The specialist coordinates the handover, owner communications and follow-ups. Add optional **Notes** under **Property Details**, directly below **Listing URL**. You can update them in **Edit Listing**.
 2. Follow **Intake → Listing Preparation → Readiness Review → Listing Creation → Listing Verification → Go-Live & Handover**. **Live** indicates a finished handover. The standard schedule counts 14 weekdays in Toronto time, including the first business day. It does not skip public holidays. Expand any stage to prepare tasks early. Finish applicable checks before moving forward by button, stage selector or drag and drop.
 3. Record whether an STR licence is needed. The application deadline and government approval are tracked separately. The specialist receives preparation reminders on days 1, 2, 3, 5 and 7. Report outstanding work or request an extension in **Edit Listing**. Arfey, or the first administrator when no administrator named Arfey is available, manages the preparation deadline and post-launch approvals.
 4. Select a task’s status to record progress. Each waiting status keeps the original owner and requires a reason, expected date and follow-up date. Document approval for holds. Log calls, notes, emails and meetings in **Activity**. The notification bell shows upcoming deadlines and inactivity in yellow. Overdue tasks and missed follow-ups notify the responsible person and the lead. Significant issues and tasks more than two business days overdue escalate to the lead.
@@ -187,7 +187,7 @@ Administrators can [connect Airtable through n8n](deploy/airtable/README.md) in 
 7. Open a listing or use its **…** menu to **Archive** or **Delete** it. For bulk actions, check individual rows or use the header checkbox to select the current page of filtered results, up to 20 listings. Review the names and addresses before confirming.
 8. **Archive** keeps contacts, files and activity history. In **Archived**, restore or delete one or more listings. **Delete** permanently removes the selected records, their files and their activity history for everyone in the workspace.
 
-Migration `013_onboarding_stages.sql` preserves previous stage progress, checks and finished handovers.
+Migration `013_onboarding_stages.sql` preserves previous stage progress, checks and finished handovers. Migration `019_intake_follow_up.sql` refreshes follow-up dates that came from the retired Intake task to notify the Account Manager.
 
 To remove access, assign the person to another team or choose **Unassigned** and save. The server checks membership on each request. Use the **Unassigned** filter to find listings that need a new assignee. Administrator access remains available regardless of team.
 
@@ -195,7 +195,7 @@ To remove access, assign the person to another team or choose **Unassigned** and
 
 In **New listing** or **Edit listing**, choose files or drop them into **Attachments**. Review the selection and save the listing to upload everything together. Removing a pending file leaves the original file on your device.
 
-On a saved listing, open **Files** to upload immediately, download individual files or confirm permanent removal. You can add up to 20 files totaling 4 MiB per upload. Use another upload for the next batch. The team can see who uploaded each file and when. The **Activity** tab records additions and removals. Archived listings keep their downloads available.
+On a saved listing, open **Files** to upload immediately, download individual files or confirm permanent removal. You can add up to 20 files totaling 4 MiB per upload. Use another upload for the next batch. Use **Attach link** in the listing editor or **Files** to share up to 20 web documents per listing. The team can see who uploaded each file and when. The **Activity** tab records additions and removals. Archived listings keep their downloads available.
 
 All administrators and onboarding team members can access these attachments. Use the shared CRM only for files intended for that group. The demo keeps sample listings under `castle.demo-listings.v1` and files in this browser's IndexedDB. PostgreSQL stores real files separately from board documents.
 
@@ -209,7 +209,7 @@ Existing project conversations are available in **Projects**. Older Discussions 
 
 Type `@` to mention a teammate and press Ctrl+Enter or ⌘+Enter to post. Replies stay with their update. The eye count shows distinct readers, and the thumbs-up button toggles your like. A board mention appears in the recipient’s bell only if they can access that board and item. The link opens the relevant conversation. Imported updates and replies stay with their item and do not send new mentions during import.
 
-In PostgreSQL or demo mode, use the paperclip to attach up to 20 files totaling 10 MiB per post or reply. The **Files** tab collects the attachments for that item. Archiving a board item keeps its files for restoration. Deleting the item removes files that have no remaining references.
+In PostgreSQL or demo mode, use the paperclip to attach up to 20 files totaling 10 MiB per post or reply. Use the link button to share a Google Doc, Sheet or other web document. The **Files** tab collects attachments for the item. From there you can add files or links and choose **Share in updates** to publish them together. Archiving a board item keeps its files for restoration. Deleting the item removes files that have no remaining references.
 
 Use the **…** menu beside the task title for **Task details**, **Submissions**, **Edit task** and available workflow actions. The task board shows status and progress.
 
@@ -245,7 +245,15 @@ To change a column on Tasks or Projects, open its **…** menu, choose **Change 
 - Formula cells support arithmetic, references such as {Hours} * {Rate}, SUM, AVERAGE, MIN, MAX and ROUND. Connect boards and Mirror can show linked data from the other board. Mirror reflects changes at the source.
 - In PostgreSQL mode, **Files** columns store the bytes in the database and check row access on each download. Upload up to 20 files totaling 10 MiB at once. Removing the last reference deletes the file. In demo and upstream API modes, board files use browser-local IndexedDB.
 
-Task submission references and older discussion file names remain text only. New updates and replies support real file uploads in PostgreSQL and demo mode. Notifications appear in the app. Task emails, desktop alerts and Plaky are unavailable. The n8n integration supports Airtable listing intake in PostgreSQL mode.
+### Attach files and links
+
+In Tasks and Projects, open a **Doc** or **Long Text** cell and choose **Attach files** or drop files into the attachment area. You can save attachments with or without notes. **Save** applies your edits and **Cancel** discards them. A paperclip count in the cell shows how many attachments it contains.
+
+The same options are available when creating and editing tasks, projects, board items, subitems and mistake records, and when submitting work for review. In PostgreSQL and demo mode, each save accepts any file type, including PDF, Word and Excel, with up to 20 files totaling 10 MiB. Demo files stay in the current browser. Older submissions and discussions that stored only a filename still display that name.
+
+Choose **Attach link**, paste the sharing URL and optionally name the document. Choose **Add link** and save the form. Links open the original document and retain its sharing permissions. **Files** columns save uploads and links immediately.
+
+Notifications appear in the app. Task emails, desktop alerts and Plaky are unavailable. The n8n integration supports Airtable listing intake in PostgreSQL mode.
 
 ## Board
 

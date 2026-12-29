@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { CastleError } from "./domain";
-import { listingFileSchema } from "./listing-files";
+import { attachmentLinkSchema, CastleError } from "./domain";
+import { listingFileSchema, listingUploadCount } from "./listing-files";
 import { checkRestoredListing } from "./member-transfer";
 import { activeChecks, businessDate, checklist, deadline, defaultPlan, isWaiting, issueBlocker, lead, onboardingToday,
   outstanding, phaseOwner, phases, planSchema, reviewerId, stages } from "./onboarding-plan";
 
 export { checklist, stages };
+export const salesRepresentatives = ["Yilin", "Evan", "Charles", "Ami", "Other"] as const;
 export const propertyTypes = ["Unspecified", "Apartment", "House", "Condo", "Townhouse", "Villa", "Cabin", "Room", "Other"] as const;
 export const channels = ["Airbnb", "Vrbo", "Booking.com", "Direct", "Other"] as const;
 export const contactKinds = ["Note", "Call", "Email", "Meeting"] as const;
@@ -29,6 +30,7 @@ const fields = z.strictObject({
   contactPhone: text(50), channels: z.array(z.enum(channels)).max(channels.length)
     .refine(items => new Set(items).size === items.length, "Choose each channel once."),
   assigneeId: text(120), targetDate: date, stage: z.enum(stages),
+  salesRepresentative: z.enum(salesRepresentatives).optional(),
   plan: planSchema,
   nextStep: text(1000), followUp: date, blocker: text(1000),
   listingUrl: text(2048).refine(value => {
@@ -39,6 +41,7 @@ const fields = z.strictObject({
     } catch { return false; }
   }, "Enter an HTTP or HTTPS link without login details."),
   notes: text(4000).default(""),
+  attachmentLinks: z.array(attachmentLinkSchema).max(listingUploadCount).optional(),
   checklist: z.array(z.string().max(64)).max(checklist.length).refine(items =>
     new Set(items).size === items.length && items.every(item => checklist.some(step => step.id === item)),
   "Select valid checklist items."),
@@ -87,12 +90,33 @@ const savedListing = fields.extend({
   nextFollowUp: date.optional(),
 });
 export type Listing = z.infer<typeof savedListing>;
+// Document links belong to the first detail page alongside the uploaded files.
+export function listingSummary(listing: Listing) {
+  const summary = { ...listing };
+  delete summary.attachmentLinks;
+  return summary;
+}
 const oldStages: Record<string, Stage> = {
   "Collecting details": "Listing Preparation", "Listing setup": "Listing Creation", Review: "Listing Verification",
 };
 export const listingSchema = z.preprocess(value => {
-  if (!value || typeof value !== "object" || "plan" in value) return value;
-  const previous = value as Partial<Listing>;
+  if (!value || typeof value !== "object") return value;
+  // Retire the old Intake step only when reading saved listings. New writes
+  // still require valid checklist and task IDs.
+  const previous = { ...value } as Partial<Listing>;
+  if (Array.isArray(previous.checklist)) previous.checklist = previous.checklist.filter(id => id !== "notifyAM");
+  if (previous.taskUpdates && Object.hasOwn(previous.taskUpdates, "notifyAM")) {
+    previous.taskUpdates = { ...previous.taskUpdates };
+    delete previous.taskUpdates.notifyAM;
+  }
+  if (previous.plan?.tasks && Object.hasOwn(previous.plan.tasks, "notifyAM")) {
+    previous.plan = { ...previous.plan, tasks: { ...previous.plan.tasks } };
+    delete previous.plan.tasks.notifyAM;
+    // Recompute the cached date from validated data for older listings only.
+    const parsed = savedListing.safeParse(previous);
+    if (parsed.success) previous.nextFollowUp = nextFollowUp(parsed.data);
+  }
+  if ("plan" in previous) return previous;
   const created = new Date(previous.createdAt ?? "");
   const plan = defaultPlan(Number.isNaN(created.getTime()) ? onboardingToday() : onboardingToday(created));
   if (previous.stage === "Live") plan.priorHandover = true;
@@ -298,6 +322,10 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
   }
   if (!("input" in command)) throw missingListing();
   const input = structuredClone(command.input);
+  // Keep values omitted by older clients. An explicit empty list removes all links.
+  if (input.salesRepresentative === undefined && previous?.salesRepresentative)
+    input.salesRepresentative = previous.salesRepresentative;
+  if (!input.attachmentLinks && previous?.attachmentLinks) input.attachmentLinks = structuredClone(previous.attachmentLinks);
   const assignee = people.find(person => person.id === input.assigneeId);
   const unassignedIntake = !input.assigneeId && input.stage === "Intake" &&
     (previous ? !previous.assigneeId : actor.id === airtableActor.id);
@@ -331,6 +359,10 @@ export function changeListing(command: ListingWrite, previous: Listing | undefin
         changes.push(step.label + " · " + (input.plan.tasks[step.id]?.status ?? "Not Started"));
     }
   }
+  if (JSON.stringify(previous?.attachmentLinks ?? []) !== JSON.stringify(input.attachmentLinks ?? []))
+    changes.push("Updated attachment links");
+  if (input.salesRepresentative && input.salesRepresentative !== previous?.salesRepresentative)
+    changes.push("Set sales representative to " + input.salesRepresentative);
   if ((previous?.assigneeId ?? "") !== input.assigneeId) changes.push(assignee ? "Assigned to " + assignee.name : "Removed assignment");
   return { listing, event: event(changes.join(" · ").slice(0, 4000) || "Updated listing details") };
 }

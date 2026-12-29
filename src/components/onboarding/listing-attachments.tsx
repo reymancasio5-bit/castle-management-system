@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, FileText, ImageIcon, Paperclip, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Download, ExternalLink, FileText, ImageIcon, Link2, Paperclip, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { AttachmentLinkInput } from "@/components/attachment-link-input";
 import { useCastle } from "@/components/castle-context";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatDay } from "@/components/work/work-logic";
@@ -7,6 +8,7 @@ import { attachmentAnalysisIssue } from "@/lib/ai";
 import { analyzeAttachment } from "@/lib/ai-client";
 import { CastleError } from "@/lib/domain";
 import { listingUploadBytes, listingUploadCount, validateListingFiles, type ListingFile } from "@/lib/listing-files";
+import type { ListingInput } from "@/lib/onboarding";
 import { hasPage } from "@/lib/page-access";
 import { analysisKey, readAnalysis, saveAnalysis, type AnalysisResult } from "./analysis-cache";
 import s from "./listing-panel.module.css";
@@ -20,6 +22,32 @@ function fileSize(bytes: number) {
 function FileIcon({ name }: { name: string }) {
   const Icon = /\.(png|webp|jpe?g|gif|avif|heic)$/i.test(name) ? ImageIcon : FileText;
   return <span className={s.fileIcon} aria-hidden="true"><Icon size={17}/></span>;
+}
+
+type Links = NonNullable<ListingInput["attachmentLinks"]>;
+
+export function ListingLinks({ links = [], change, disabled, onEditingChange }: {
+  links?: Links; change?: (links: Links) => void; disabled: boolean;
+  onEditingChange?: (editing: boolean) => void;
+}) {
+  return <>
+    {change && (links.length < listingUploadCount
+      ? <AttachmentLinkInput disabled={disabled} onEditingChange={onEditingChange} onAdd={link => change([...links, link])}/>
+      : <p className={s.hint}>Remove a link before adding another.</p>)}
+    {!!links.length && <ul className={s.files} aria-label="Attached links">
+      {links.map(({name, url}, index) => <li key={index}>
+        <span className={s.fileIcon}><Link2 size={17} aria-hidden/></span>
+        <div>
+          <a href={url} target="_blank" rel="noopener noreferrer" title={url}>
+            <bdi>{name}</bdi><ExternalLink size={13} aria-hidden/>
+          </a>
+          <small>{new URL(url).hostname}</small>
+        </div>
+        {change && <button type="button" disabled={disabled} aria-label={"Remove " + name}
+          onClick={() => change(links.filter((_, i) => i !== index))}><X size={16}/></button>}
+      </li>)}
+    </ul>}
+  </>;
 }
 
 // In the editor, selections accumulate until the listing is saved. In the
@@ -145,8 +173,9 @@ function AttachmentAnalysis({ listingId, fileId, cacheKey, description }: {
   </div>;
 }
 
-export function ListingAttachments({ listingId, files, archived, busy, attach, remove, download }: {
+export function ListingAttachments({ listingId, files, links, changeLinks, archived, busy, attach, remove, download }: {
   listingId: string; files: ListingFile[]; archived: boolean; busy: boolean;
+  links?: Links; changeLinks: (links: Links) => void;
   attach: (files: File[]) => Promise<void>; remove: (id: string) => Promise<void>;
   download: (file: ListingFile) => Promise<void>;
 }) {
@@ -169,11 +198,12 @@ export function ListingAttachments({ listingId, files, archived, busy, attach, r
     </div>
     {archived ? <p className={s.hint}>Restore this listing to add or remove files.</p>
       : <AttachmentPicker disabled={busy} choose={selection => void perform("Uploading…", () => attach(selection))}/>}
+    <ListingLinks links={links} change={archived ? undefined : changeLinks} disabled={busy}/>
     {canAnalyze && files.some(file => !attachmentAnalysisIssue(file)) && <p id={notice} className={s.hint}>
       Analysis sends the selected file to OpenAI along with a listing status summary. This browser saves the result. Avoid sensitive files.
     </p>}
-    {!files.length ? <p className={s.noFiles}><Paperclip size={17}/> No files attached.</p>
-      : <ul className={s.files} aria-label="Listing files">
+    {!files.length && !links?.length && <p className={s.noFiles}><Paperclip size={17}/> No files attached.</p>}
+    {!!files.length && <ul className={s.files} aria-label="Listing files">
         {files.map(file => {
           const date = new Date(file.createdAt);
           const issue = canAnalyze && attachmentAnalysisIssue(file);

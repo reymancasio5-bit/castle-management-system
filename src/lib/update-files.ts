@@ -7,8 +7,20 @@ import { CastleError, commandSchema, workspaceEnvelope, type Attachment, type Bo
 import { downloadBlob, requestFile } from "./file-transfer";
 
 type Update = Extract<Command, { type: "postUpdate" }>;
-type Target = Update | { type: "board"; board: BoardName; rowId: string; columnId: string };
+export type AttachmentCommand = Extract<Command, { type: "setBoardCell" | "changeBoard" | "createTask" | "updateTask" |
+  "createProject" | "updateProject" | "createMistake" | "updateMistake" | "submitTask" | "postUpdate" }>;
+type Target = AttachmentCommand | { type: "board"; board: BoardName; rowId: string; columnId: string };
 type SaveLocal = (files: Attachment[]) => void | Promise<void>;
+
+export function fileSelectionError(files: File[]) {
+  if (files.length > 20 || files.reduce((bytes, file) => bytes + file.size, 0) > 10 * 1024 * 1024) {
+    return "Choose up to 20 files totaling 10 MiB or less.";
+  }
+  if (files.some(file => !file.name.trim() || file.name.length > 255 || /[/\\\p{Cc}]/u.test(file.name))) {
+    return "Choose valid file names of up to 255 characters without slashes.";
+  }
+  return "";
+}
 
 async function saveBrowserFiles(files: File[], saveLocal: SaveLocal) {
   const createdAt = new Date().toISOString();
@@ -40,7 +52,7 @@ async function saveServerFiles({ target, files }: { target: Target; files: File[
     data.set("command", JSON.stringify(target));
   }
   for (const file of files) data.append("files", file);
-  const response = await requestFile(target.type === "board" ? "/api/board-files" : "/api/update-files", data);
+  const response = await requestFile(target.type === "postUpdate" ? "/api/update-files" : "/api/board-files", data);
   const result = workspaceEnvelope.safeParse(await response.json());
   if (!result.success || result.data.mode !== "api" || !result.data.localAuth) {
     throw new CastleError("Reload the board to check whether the files were saved.");
@@ -49,7 +61,7 @@ async function saveServerFiles({ target, files }: { target: Target; files: File[
 }
 
 export function useFileTransfer() {
-  const { localAuth } = useCastle();
+  const { localAuth, mode, mutate } = useCastle();
   const client = useQueryClient();
   const save = useMutation({
     scope: { id: "castle-writes" }, retry: false, gcTime: 0,
@@ -62,20 +74,26 @@ export function useFileTransfer() {
 
   async function upload(target: Target, files: File[], saveLocal: SaveLocal) {
     if (!files.length) return;
-    if (localAuth || target.type === "postUpdate") {
-      if (files.length > 20 || files.reduce((bytes, file) => bytes + file.size, 0) > 10 * 1024 * 1024) {
-        throw new CastleError("Choose up to 20 files totaling 10 MiB or less.");
-      }
-      if (files.some(file => !file.name.trim() || file.name.length > 255)) {
-        throw new CastleError("Use file names between 1 and 255 characters long.");
-      }
-    }
+    const error = fileSelectionError(files);
+    if (error) throw new CastleError(error);
     if (!localAuth) return saveBrowserFiles(files, saveLocal);
     try { await save.mutateAsync({ target, files }); }
     catch (err) {
       if (err instanceof CastleError) throw err;
       throw new CastleError("Reload the board to check whether the files were saved.");
     } finally { save.reset(); }
+  }
+
+  async function commit(command: AttachmentCommand, files: File[] = []) {
+    const parsed = commandSchema.safeParse(command);
+    if (!parsed.success) throw new CastleError(parsed.error.issues[0].message);
+    if ("demoFiles" in command) throw new CastleError("Select files from your device.");
+    if (mode === "api" && !localAuth) {
+      if (files.length || command.attachmentLinks?.length) throw new CastleError("This workspace does not support these attachments.");
+      return mutate(command.type === "postUpdate" && command.board !== "standalone" ? legacyCommand(command) : command);
+    }
+    if (!files.length) return mutate(command);
+    await upload(command, files, demoFiles => mutate({ ...command, demoFiles }));
   }
 
   async function download({ id, name }: Pick<Attachment, "id" | "name">) {
@@ -90,7 +108,7 @@ export function useFileTransfer() {
       throw new CastleError("Could not open this file.");
     }
   }
-  return { upload, download };
+  return { upload, download, commit };
 }
 
 function legacyCommand({ board, rowId, parentId, body }: Update): Command {
@@ -98,33 +116,4 @@ function legacyCommand({ board, rowId, parentId, body }: Update): Command {
   if (parentId) return { type: "replyThread", threadId: parentId, body };
   const title = Array.from(body.trim().split("\n")[0]).slice(0, 80).join("");
   return { type: "createThread", projectId: rowId, title, body };
-}
-
-export function useUpdateFiles() {
-  const { mode, localAuth, mutate } = useCastle();
-  const transfer = useFileTransfer();
-  async function post(update: Update, files: File[]) {
-    const parsed = commandSchema.safeParse(update);
-    if (!parsed.success) throw new CastleError(parsed.error.issues[0].message);
-    const command = parsed.data;
-    if (command.type !== "postUpdate" || "demoFiles" in command) throw new CastleError("Choose an update to post.");
-    try {
-      if (mode === "api" && !localAuth) {
-        if (files.length) throw new CastleError("This workspace does not support file uploads on updates.");
-        await mutate(command.board === "standalone" ? command : legacyCommand(command));
-      } else if (!files.length) {
-        await mutate(command);
-      } else {
-        await transfer.upload(command, files, demoFiles => mutate({ ...command, demoFiles }));
-      }
-    } catch (err) {
-      if (err instanceof CastleError) throw err;
-      throw new CastleError("Castle could not save this update. Reload the board before trying again.");
-    }
-  }
-  async function download(file: Attachment) {
-    if (!file.downloadable) throw new CastleError("This attachment only includes a file name.");
-    return transfer.download(file);
-  }
-  return { post, download };
 }

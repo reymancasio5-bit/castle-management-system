@@ -160,6 +160,84 @@ test("intake validates required fields and duplicate addresses without losing a 
   await expect(edit.getByLabel(/Data & Listing Team|Designated reviewer/)).toHaveCount(0);
 });
 
+test("sales representative saves on creation, quick changes and edits", async ({ page }) => {
+  const sales = (panel: Locator) => panel.getByRole("combobox", { name: "Sales Representative" });
+  await page.goto(route);
+  await button(page, "New Listing").click();
+  const form = dialog(page, "New Listing");
+  await form.getByLabel("Listing Name", { exact: true }).fill("Maple House");
+  await form.getByLabel("Property Address").fill("31 Maple Lane, Toronto");
+  await expect(sales(form)).toHaveValue("");
+  await expect(sales(form).locator("option:enabled")).toHaveText(["Yilin", "Evan", "Charles", "Ami", "Other"]);
+  await sales(form).selectOption("Yilin");
+  await button(form, "Create Listing").click();
+  const detail = dialog(page, "Maple House");
+  await expect(sales(detail)).toHaveValue("Yilin");
+  const specialist = detail.getByRole("combobox", { name: "Assigned to" });
+  const original = await specialist.inputValue();
+  await sales(detail).selectOption("Evan");
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await expect(sales(detail)).toHaveValue("Evan");
+  await button(detail, "Edit listing").click();
+  const edit = dialog(page, "Edit Listing");
+  await expect(sales(edit)).toHaveValue("Evan");
+  await sales(edit).selectOption("Other");
+  await button(edit, "Save Changes").click();
+  await expect(sales(detail)).toHaveValue("Other");
+  await page.reload();
+  await expect(sales(detail)).toHaveValue("Other");
+  await expect(specialist).toHaveValue(original);
+});
+
+test("sales representative stays centered between stage and specialist across screen sizes", async ({ page }, info) => {
+  await page.goto(route);
+  await button(page, "Open Lakeside Loft").click();
+  const detail = dialog(page, "Lakeside Loft");
+  await expect(detail.getByRole("combobox", { name: "Sales Representative" })).toHaveValue("");
+  await expect(detail.getByRole("checkbox", { name: firstStep })).toBeVisible();
+  await expect(detail.getByText("Notify the assigned Account Manager of the new property")).toHaveCount(0);
+  async function checkAlignment(panel: Locator, width: number) {
+    const controls = panel.locator('select[name="stage"], select[name="salesRepresentative"], select[name="assigneeId"]');
+    const boxes = await controls.evaluateAll(items => items.map(item => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return { name: item.getAttribute("name"), x, y, width, height };
+    }));
+    expect(boxes.map(box => box.name)).toEqual(["stage", "salesRepresentative", "assigneeId"]);
+    const [stage, sales, specialist] = boxes;
+    for (const box of boxes) {
+      expect(Math.abs(box.width - stage.width)).toBeLessThan(1);
+      expect(box.height).toBe(stage.height);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    if (width > 520) {
+      expect(sales.y).toBe(stage.y);
+      expect(specialist.y).toBe(stage.y);
+      expect(sales.x).toBeGreaterThan(stage.x + stage.width);
+      expect(Math.abs(sales.x - (stage.x + specialist.x) / 2)).toBeLessThan(1);
+    } else {
+      expect(sales.x).toBe(stage.x);
+      expect(specialist.x).toBe(stage.x);
+      expect(sales.y).toBeGreaterThan(stage.y + stage.height);
+      expect(specialist.y).toBeGreaterThan(sales.y + sales.height);
+    }
+  }
+  for (const width of [1440, 768, 521, 520, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await checkAlignment(detail, width);
+    if ([1440, 521, 390].includes(width))
+      await detail.screenshot({ path: info.outputPath("routing-" + width + ".png"), animations: "disabled" });
+  }
+  await page.setViewportSize({ width: 768, height: 900 });
+  await button(detail, "Edit listing").click();
+  const edit = dialog(page, "Edit Listing");
+  await edit.getByLabel("Stage", { exact: true }).selectOption("Go-Live & Handover");
+  await edit.getByLabel("Sales Representative", { exact: true }).selectOption("Charles");
+  await edit.screenshot({ path: info.outputPath("routing-wrapped.png"), animations: "disabled" });
+  await checkAlignment(edit, 768);
+});
+
 test("property notes support multiple lines and persist when created, edited and cleared", async ({ page }, info) => {
   await page.goto(route);
   await button(page, "New Listing").click();

@@ -225,10 +225,12 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
 
     // An invalid part must leave neither a new listing nor a partial edit.
     const other = { ...input, assigneeId: ownerId, address: "41 Maple Lane, Unit 3", name: "Upper suite" };
-    const withFiles = { type: "create", input: other } as const;
+    const link = { name: "Property budget", url: "https://docs.google.com/spreadsheets/d/property-budget/edit" };
+    const withFiles = { type: "create", input: { ...other, attachmentLinks: [link] } } satisfies ListingRequest;
     await invalidUpload(await upload(admin, withFiles, [note, empty]));
     assert.equal((await list(admin, { search: other.name })).listings.length, 0);
     const second = await fileResult(await upload(admin, withFiles, [note]));
+    assert.deepEqual(second.listing.attachmentLinks, [link]);
     otherId = second.listing.id;
     assert.equal(second.files.length, 1);
     await checkBytes(await download(member, otherId, second.files[0].id), note);
@@ -248,9 +250,10 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.deepEqual(await readOther(), edited);
     const plain = await detail(admin, { ...edit, version: edited.listing.version, input: { ...other, bedrooms: 3 } });
     assert.deepEqual(plain.files, edited.files);
+    assert.deepEqual(plain.listing.attachmentLinks, [link]);
     await checkBytes(await download(member, otherId, second.files[0].id), note);
     const summary = JSON.stringify(await ok(member, query));
-    assert(![fileId, photo.name, note.name, await note.text()].some(value => summary.includes(value)),
+    assert(![fileId, photo.name, note.name, await note.text(), link.name, link.url].some(value => summary.includes(value)),
       "File details leaked into the listings page");
 
     // A new note changes the timestamp without changing the editable version.
