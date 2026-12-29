@@ -86,7 +86,7 @@ export function ListingTable({ data, open, today, page, changePage, total, pendi
               ref={box => { if (box) box.indeterminate = !all && chosen.length > 0; }}
               onChange={e => setSelected(e.target.checked ? data.listings.map(item => item.id) : [])}/>
             <span>Listing</span><span className={s.mobileLabel}>Select all on page</span>
-          </label></th><th>Stage</th><th>Specialist</th><th>Progress</th>
+          </label></th><th>Stage</th><th>Sales Representative</th><th>Specialist</th><th>Progress</th>
           <th>Follow-up</th><th>Target Launch</th><th className={s.contact}>Primary Contact</th><th aria-label="Actions"/>
         </tr></thead>
         <tbody>{data.listings.map(item => <tr key={item.id} data-selected={selected.includes(item.id)} onClick={() => open(item.id)}>
@@ -105,8 +105,15 @@ export function ListingTable({ data, open, today, page, changePage, total, pendi
             {!item.archived && <RiskIndicator listing={item} today={today}/>}
             {item.blocker && <span className={s.blocker} title={item.blocker}><CircleAlert size={12}/>Blocked</span>}
           </div></td>
+          <td>
+            <span className={s.mobileLabel} aria-hidden>Sales Representative</span>
+            {item.salesRepresentative ?? <span className={s.muted}>—</span>}
+          </td>
           <td aria-label={item.assigneeId ? undefined : "Unassigned specialist"}>
-            {item.assigneeId && <Assignee person={people.get(item.assigneeId)}/>}
+            {item.assigneeId && <>
+              <span className={s.mobileLabel} aria-hidden>Specialist</span>
+              <Assignee person={people.get(item.assigneeId)}/>
+            </>}
           </td>
           <td><Progress item={item}/></td>
           <td><span className={s.mobileLabel}>Follow-up</span><FollowUp item={item} today={today}/></td>

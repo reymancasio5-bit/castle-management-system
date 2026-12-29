@@ -109,17 +109,29 @@ export async function verifyIntake({ origin, admin, member, ownerId, assigneeId,
   const retry = await deliver(key, { name: "Changed title", address: "18 Another Street" });
   assert.equal(retry.status, 200);
   assert.deepEqual(await retry.json(), { status: "duplicate" });
-  await rejected(await deliver(key, { recordId: recordId(), address: "280 TEST   Avenue, Unit 9" }), 409);
+
+  // A different Airtable record at the exact same address is a separate listing.
+  const second = await deliver(key, { recordId: recordId() });
+  assert.equal(second.status, 201);
+  assert.deepEqual(await second.json(), { status: "created" });
+  const shared = await list();
+  assert.equal(shared.counts.all, 2);
+  const other = shared.listings.find(row => row.id !== saved.listing.id);
+  assert(other);
+  assert.equal(other.address, property.address);
+  assert.equal(other.assigneeId, "");
   assert.deepEqual(await detail(saved.listing.id), assigned);
   await remove(assigned.listing);
   const replay = await deliver(key);
   assert.equal(replay.status, 200);
   assert.deepEqual(await replay.json(), { status: "duplicate" });
+  assert.deepEqual((await list()).listings.map(row => row.id), [other.id]);
+  await remove(other);
 
   await setEligible(false);
   assert.equal((await configure({ type: "disconnect" })).configured, false);
   await rejected(await deliver(key, { recordId: recordId() }), 401);
   const remaining = await list();
   assert.equal(remaining.counts.all + remaining.counts.archived, 0);
-  console.log("Airtable intake permissions, key rotation, unassigned edits, manual assignment and deduplication passed.");
+  console.log("Airtable intake permissions, key rotation, unassigned edits, manual assignment, shared addresses and record ID deduplication passed.");
 }

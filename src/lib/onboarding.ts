@@ -21,7 +21,7 @@ const date = z.union([z.literal(""), z.iso.date()]);
 const version = z.number().int().positive();
 const fields = z.strictObject({
   name: text().min(1, "Enter a listing name."),
-  address: text(320).min(1, "Enter the full property address, including unit number."),
+  address: text(320).min(1, "Enter the property address."),
   propertyType: z.enum(propertyTypes),
   bedrooms: z.number().int().min(0).max(100).nullable(),
   bathrooms: z.number().min(0).max(100).multipleOf(0.5).nullable(),
@@ -182,9 +182,6 @@ export function nextFollowUp(item: ListingInput) {
 export function followUpDue(item: Listing, today: string) {
   const next = nextFollowUp(item);
   return item.stage !== "Live" && !!next && next <= today;
-}
-export function duplicateAddress() {
-  return new CastleError("An active listing already uses this address. Open it or include the unit number.", "DUPLICATE_ADDRESS", 409);
 }
 export function missingListing() {
   return new CastleError("This listing could not be found.", "NOT_FOUND", 404);

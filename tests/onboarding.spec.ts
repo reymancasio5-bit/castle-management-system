@@ -122,7 +122,7 @@ test("listing stage shows a risk dot and explains its color on hover and keyboar
   await expect(dialog(page, "Lakeside Loft")).toHaveCount(0);
 });
 
-test("intake validates required fields and duplicate addresses without losing a draft", async ({ page }) => {
+test("intake requires an address and allows two active listings at the same address", async ({ page }) => {
   await page.goto(route);
   await button(page, "New Listing").click();
   const form = dialog(page, "New Listing");
@@ -136,23 +136,24 @@ test("intake validates required fields and duplicate addresses without losing a 
   await create.click();
   await expect(address).toBeFocused();
   await address.fill("18 Willow Lane, Toronto");
-  await create.click();
-  await expect(form.getByRole("alert")).toContainText("An active listing already uses this address");
   await button(form, "Cancel").click();
   await button(dialog(page, "Discard changes?"), "Keep Editing").click();
   await expect(name).toHaveValue("Linden House");
-  await address.fill("39 Linden Lane, Toronto");
+  await expect(address).toHaveValue("18 Willow Lane, Toronto");
   await form.getByLabel("Sales form completed").fill("2030-04-01");
   await expect(form.getByLabel("Preparation deadline")).toHaveValue("2030-04-10");
   await expect(form.getByLabel("Target Launch")).toHaveValue("2030-04-18");
   await expect(form.getByLabel(/Data & Listing Team|Designated reviewer/)).toHaveCount(0);
   await create.click();
   const detail = dialog(page, "Linden House");
-  await expect(detail).toContainText("39 Linden Lane, Toronto");
+  await expect(detail).toContainText("18 Willow Lane, Toronto");
   await expect(detail.getByLabel("Stage", { exact: true })).toHaveValue("Intake");
   await button(detail, "Close dialog").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
+  await page.getByLabel("Search listings", { exact: true }).fill("18 Willow Lane, Toronto");
+  await expect(button(page, "Open Willow House")).toBeVisible();
+  await expect(page.getByRole("table").getByText("18 Willow Lane, Toronto", { exact: true })).toHaveCount(2);
   await button(page, "Open Linden House").click();
   await button(detail, "Edit listing").click();
   const edit = dialog(page, "Edit Listing");
@@ -160,9 +161,16 @@ test("intake validates required fields and duplicate addresses without losing a 
   await expect(edit.getByLabel(/Data & Listing Team|Designated reviewer/)).toHaveCount(0);
 });
 
-test("sales representative saves on creation, quick changes and edits", async ({ page }) => {
+test("the listings table reflects the sales representative on creation, quick changes and edits", async ({ page }, info) => {
   const sales = (panel: Locator) => panel.getByRole("combobox", { name: "Sales Representative" });
   await page.goto(route);
+  const table = page.getByRole("table", { name: "Onboarding listings" });
+  const headers = table.getByRole("columnheader");
+  await expect(headers.nth(1)).toHaveText("Stage");
+  await expect(headers.nth(2)).toHaveText("Sales Representative");
+  await expect(headers.nth(3)).toHaveText("Specialist");
+  const row = table.getByRole("row").filter({ has: button(page, "Open Maple House") });
+  const representative = row.getByRole("cell").nth(2);
   await button(page, "New Listing").click();
   const form = dialog(page, "New Listing");
   await form.getByLabel("Listing Name", { exact: true }).fill("Maple House");
@@ -175,8 +183,14 @@ test("sales representative saves on creation, quick changes and edits", async ({
   await expect(sales(detail)).toHaveValue("Yilin");
   const specialist = detail.getByRole("combobox", { name: "Assigned to" });
   const original = await specialist.inputValue();
+  await button(detail, "Close dialog").click();
+  await expect(representative).toHaveAccessibleName("Yilin");
+  await button(row, "Open Maple House").click();
   await sales(detail).selectOption("Evan");
   await expect(detail).toHaveAttribute("aria-busy", "false");
+  await button(detail, "Close dialog").click();
+  await expect(representative).toHaveAccessibleName("Evan");
+  await button(row, "Open Maple House").click();
   await page.reload();
   await expect(sales(detail)).toHaveValue("Evan");
   await button(detail, "Edit listing").click();
@@ -188,6 +202,15 @@ test("sales representative saves on creation, quick changes and edits", async ({
   await page.reload();
   await expect(sales(detail)).toHaveValue("Other");
   await expect(specialist).toHaveValue(original);
+  await button(detail, "Close dialog").click();
+  await expect(representative).toHaveAccessibleName("Other");
+  for (const width of [1902, 1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(representative).toBeVisible();
+    expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (width === 390) await expect(representative.getByText("Sales Representative")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("representative-" + width + ".png"), animations: "disabled" });
+  }
 });
 
 test("sales representative stays centered between stage and specialist across screen sizes", async ({ page }, info) => {

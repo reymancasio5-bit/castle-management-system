@@ -2,7 +2,9 @@
 
 The [Airtable automation](https://airtable.com/appfDJnjWhO3wYr2I/wflaUFxcpKN9FTAEc) targets **06- Listing Detail Information & Rules**. A row becomes eligible when **Street Address 街道地址（门牌号+街道名）** is nonempty. This lets staff fill in an initially blank row. Enter the unit, listing name and contact first if entering fields one by one. The automation applies across the table regardless of Airtable property status.
 
-Rows with addresses at activation are left alone. A previously blank address filled after activation can trigger an import. Clearing and reentering the address can trigger another delivery. Castle keeps one receipt per source record, even after the listing is deleted. See [Airtable trigger behavior](https://support.airtable.com/docs/when-a-record-matches-conditions-trigger).
+Rows with addresses at activation are left alone. A previously blank address filled after activation can trigger an import. Clearing and reentering the address can trigger another delivery. See [Airtable trigger behavior](https://support.airtable.com/docs/when-a-record-matches-conditions-trigger).
+
+Different Airtable record IDs create separate listings even when the addresses are identical. Castle keeps one receipt per record ID, so retrying the same record never creates another listing, even after the original listing is deleted.
 
 ## Activate once
 
@@ -17,7 +19,7 @@ Rows with addresses at activation are left alone. A previously blank address fil
 
 4. Check **Create Intake listing** points to `https://castle.srv2303194.hstgr.cloud/api/webhooks/airtable`. Publish the workflow. Check the [production URL](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) of **Receive listing** matches `https://n8n-with-ai-assistant-v2no.srv2303194.hstgr.cloud/webhook/castle-airtable-intake`. The Airtable draft already targets that address. Avoid the temporary test URL.
 5. Open the [Airtable draft](https://airtable.com/appfDJnjWhO3wYr2I/wflaUFxcpKN9FTAEc). In **Run a script**, add an [input secret](https://support.airtable.com/docs/run-a-script-action) named `CASTLE_N8N_KEY` with the **Receive listing** value. Leave `recordId` mapped to the triggering Airtable record ID. The [script](submit-listing.mjs) is already in the draft. Do not paste either credential into the script, a URL, a listing field, GitHub or chat.
-6. Turn on the Airtable automation. A script test with a real row can create a real listing. Use a fictional property with a unique address when testing, or watch the next genuine listing. Check **Onboarding Team → Listings → Intake** and the listing activity. In Castle Integrations, **Refresh status** should show **Connected** and the latest successful delivery time.
+6. Turn on the Airtable automation. A script test with a real row can create a real listing. Use a new row for a fictional property when testing, or watch the next genuine listing. Check **Onboarding Team → Listings → Intake** and the listing activity. In Castle Integrations, **Refresh status** should show **Connected** and the latest successful delivery time.
 
 ## What moves
 
@@ -30,5 +32,4 @@ Every imported listing starts at **Intake** with a blank specialist and Castle's
 The workflow waits for Castle's confirmation and attempts delivery up to three times. It disables saved workflow executions. Check Airtable run history for the result. After a failure, fix the cause and retry the original Airtable action. Replaying a successful delivery is safe.
 
 * **Unauthorized** means a webhook header or secret needs checking. A lost Castle key can be rotated in Integrations. Update **Create Intake listing** immediately. For the other credential, change the n8n **Receive listing** credential and Airtable secret together.
-* **Conflicting address** means another active listing already has this address. Check the unit before retrying. The webhook never merges listings.
 * To stop imports, switch off the Airtable automation, unpublish the workflow and choose **Disconnect** in Castle. The listings already created are preserved.

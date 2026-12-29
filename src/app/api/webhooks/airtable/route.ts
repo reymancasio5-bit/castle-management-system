@@ -1,7 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { CastleError } from "@/lib/domain";
 import { boundedBody, headers } from "@/lib/gateway";
-import { duplicateAddress } from "@/lib/onboarding";
 import { receiveListing, unauthorized } from "@/lib/server/n8n";
 import { databaseFailure, requireSecureTransport } from "@/lib/server/routes";
 
@@ -22,10 +21,5 @@ export async function POST(request: NextRequest) {
     catch { throw new CastleError("Invalid JSON.", "INVALID_JSON"); }
     const result = await receiveListing(key, payload);
     return NextResponse.json(result, { headers, status: result.status === "created" ? 201 : 200 });
-  } catch (error) {
-    if (error instanceof Error && "constraint" in error && error.constraint === "onboarding_address") {
-      return databaseFailure(duplicateAddress());
-    }
-    return databaseFailure(error);
-  }
+  } catch (error) { return databaseFailure(error); }
 }

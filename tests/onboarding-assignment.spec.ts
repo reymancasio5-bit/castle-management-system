@@ -28,7 +28,9 @@ test("an imported listing stays unassigned through edits until a specialist is s
 
   await page.goto("/#castle/onboarding");
   const open = page.getByRole("button", { name: "Open " + listing.name, exact: true });
-  const cell = page.getByRole("row").filter({ has: open }).getByRole("cell").nth(2);
+  const cells = page.getByRole("row").filter({ has: open }).getByRole("cell");
+  await expect(cells.nth(2)).toHaveAccessibleName("—");
+  const cell = cells.nth(3);
   await expect(cell).toBeEmpty();
   await expect(cell).toHaveAccessibleName("Unassigned specialist");
   await page.screenshot({ path: info.outputPath("unassigned-listing.png"), animations: "disabled" });

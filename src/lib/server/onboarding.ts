@@ -5,7 +5,7 @@ import { CastleError, type Employee } from "../domain";
 import { headers, mutationBody } from "../gateway";
 import { fileReference, type FileMutation } from "../listing-files";
 import {
-  changeListing, duplicateAddress, eventPageSize, laneSize, listingRequest, listingSchema, listingSummary, missingListing,
+  changeListing, eventPageSize, laneSize, listingRequest, listingSchema, listingSummary, missingListing,
   pageSize, planListingBatch, teamMemberSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest, type TeamMember,
 } from "../onboarding";
 import { canAccessOnboarding } from "../teams";
@@ -142,13 +142,6 @@ async function execute(db: PoolClient, cookie: string, command: RequestCommand, 
   return detail(db, listing);
 }
 
-function listingFailure(error: unknown) {
-  if (error instanceof Error && "constraint" in error && error.constraint === "onboarding_address") {
-    return databaseFailure(duplicateAddress());
-  }
-  return databaseFailure(error);
-}
-
 // Reads also use POST to keep searches for an owner's phone or address out
 // of URLs, browser history and request logs.
 export async function onboarding(request: NextRequest) {
@@ -158,7 +151,7 @@ export async function onboarding(request: NextRequest) {
     const command = listingRequest.parse(await mutationBody(request));
     const result = await transaction(db => execute(db, cookie.value, command));
     return NextResponse.json(result, { headers });
-  } catch (error) { return listingFailure(error); }
+  } catch (error) { return databaseFailure(error); }
 }
 
 export async function onboardingFiles(request: NextRequest) {
@@ -176,5 +169,5 @@ export async function onboardingFiles(request: NextRequest) {
     }
     const result = await transaction(db => execute(db, cookie.value, command, files));
     return result instanceof Response ? result : NextResponse.json(result, { headers });
-  } catch (error) { return listingFailure(error); }
+  } catch (error) { return databaseFailure(error); }
 }

@@ -113,6 +113,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
 
   const input = {
     ...emptyListing(employee.id), name: "Garden suite", address: "41 Maple Lane, Unit 2",
+    salesRepresentative: "Charles" as const,
     contactEmail: "property-owner@example.org", followUp: query.today, notes: "Use the garden gate.",
   };
   const create = { type: "create", input } as const;
@@ -143,8 +144,23 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.equal(analysis.status, 200);
     assert.deepEqual(await analysis.json(), { text: "Intake, review the first open item." });
     await rejected(await analyze(2), 409, "STALE_LISTING");
-    await rejected(await post(admin, { type: "create", input: { ...input, address: "41  MAPLE Lane, Unit 2" } }),
-      409, "DUPLICATE_ADDRESS");
+    // Listing IDs keep properties at the same address and their sales contacts independent.
+    const shared = await detail(admin, { type: "create", input: { ...input, name: "Garden annex", salesRepresentative: "Other" } });
+    const sharedId = shared.listing.id;
+    assert.notEqual(sharedId, id);
+    const sameAddress = (await list(member, { search: input.address })).listings;
+    assert.deepEqual(new Map(sameAddress.map(row => [row.id, row.salesRepresentative])),
+      new Map([[id, "Charles"], [sharedId, "Other"]]));
+    const changed = await detail(admin, {
+      type: "update", id: sharedId, version: shared.listing.version,
+      input: { ...input, name: shared.listing.name, address: "41  MAPLE Lane, Unit 2", salesRepresentative: "Ami" },
+    });
+    const inactive = await detail(member, { type: "archive", id: sharedId, archived: true, version: changed.listing.version });
+    assert.deepEqual((await list(member)).listings.map(row => row.id), [id]);
+    const active = await detail(member, { type: "archive", id: sharedId, archived: false, version: inactive.listing.version });
+    assert.equal((await list(admin)).listings.find(row => row.id === sharedId)?.salesRepresentative, "Ami");
+    assert.deepEqual(await detail(member, { type: "detail", id }), created);
+    assert.deepEqual(await ok(admin, batch("delete", [active.listing])), { count: 1 });
     const intakeChecks = checklist.filter(step => step.phase === 0).map(step => step.id);
     const update = { type: "update", id, version: 1, input: {
       ...input, stage: "Listing Preparation", blocker: "Owner approval", checklist: intakeChecks,
@@ -224,7 +240,7 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.deepEqual(restored.files, [evidence]);
 
     // An invalid part must leave neither a new listing nor a partial edit.
-    const other = { ...input, assigneeId: ownerId, address: "41 Maple Lane, Unit 3", name: "Upper suite" };
+    const other = { ...input, assigneeId: ownerId, name: "Upper suite" };
     const link = { name: "Property budget", url: "https://docs.google.com/spreadsheets/d/property-budget/edit" };
     const withFiles = { type: "create", input: { ...other, attachmentLinks: [link] } } satisfies ListingRequest;
     await invalidUpload(await upload(admin, withFiles, [note, empty]));
@@ -271,13 +287,14 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.equal((await readOther()).events[0].actorId, employee.id);
     assert.deepEqual((await alerts(member)).alerts, []);
 
-    // A replacement at one address must prevent the entire restore.
+    // A batch can restore two listings alongside an active one at the same address.
     const replacement = await detail(admin, create);
     const restore = batch("restore", archivedRows);
-    await rejected(await post(admin, restore), 409, "DUPLICATE_ADDRESS");
-    assert.deepEqual((await list(admin, { filter: "archived" })).listings, archivedRows);
-    assert.deepEqual(await ok(member, batch("delete", [replacement.listing])), { count: 1 });
     assert.deepEqual(await ok(admin, restore), { count: 2 });
+    const atAddress = (await list(admin, { search: input.address })).listings;
+    assert.deepEqual(new Set(atAddress.map(row => row.id)), new Set([id, otherId, replacement.listing.id]));
+    assert.deepEqual((await list(admin, { filter: "archived" })).listings, []);
+    assert.deepEqual(await ok(member, batch("delete", [replacement.listing])), { count: 1 });
     const recovered = await readOther();
     assert.deepEqual(recovered.files, plain.files);
     assert.deepEqual(recovered.events.slice(0, 2).map(event => event.text), ["Restored the listing", "Archived the listing"]);

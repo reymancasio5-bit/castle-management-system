@@ -22,7 +22,7 @@ In PostgreSQL mode, `GET /api/integrations/n8n` requires an active administrator
 
 `POST /api/webhooks/airtable` accepts HTTPS requests (HTTP only on loopback) with `X-Castle-Webhook-Key` and `application/json`, at most 16 KiB. Only the configured base and table 06 are accepted. Each request requires `baseId`, `tableId`, `recordId`, `name` and `address`. Optional fields are `contactName`, `contactEmail`, `contactPhone`, `propertyType`, `bedrooms`, `bathrooms` and `guests`. Unknown fields are rejected. An authenticated sender can create listings only. Castle sets Intake, an empty `assigneeId`, the usual dates and checklist, and credits the creation event to Airtable. The Onboarding Team can edit an unassigned Intake listing and must manually select a specialist before advancing it.
 
-The record receipt, listing and activity are atomic. A first delivery returns 201 `{"status":"created"}`. A repeat returns 200 `{"status":"duplicate"}` without modifying or recreating the listing. Missing or invalid credentials return 401. Invalid listing data returns 400, another active listing at the address returns 409, and the integration limit of 300 accepted deliveries per five minutes returns 429. No listing data or secret is returned to the sender. See [setup and recovery](deploy/airtable/README.md).
+The record receipt, listing and activity are atomic. A first delivery returns 201 `{"status":"created"}`. A repeat returns 200 `{"status":"duplicate"}` without modifying or recreating the listing. Distinct records can share the same address. Missing or invalid credentials return 401. Invalid listing data returns 400 and the integration limit of 300 accepted deliveries per five minutes returns 429. No listing data or secret is returned to the sender. See [setup and recovery](deploy/airtable/README.md).
 
 ## Built-in PostgreSQL backend
 
@@ -349,7 +349,7 @@ Dates use YYYY-MM-DD and an empty string represents an unset date. The server ca
 
 Batch actions apply to the full selection or none of it. Send the exact version and timestamp from each listing to detect both edits and new activity. Archive and restore retain files and record an event for each listing. Delete permanently removes active or archived listings and their files and activity history.
 
-Other writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Duplicate non-archived addresses return HTTP 409 with `DUPLICATE_ADDRESS`, including on restore.
+Other writes return the latest detail response. The server supplies identity, timestamps and activity entries and commits each change and event together. Stale edits return HTTP 409 with `STALE_LISTING`. Reload before reapplying a change. Each listing has its own ID. Multiple active listings may share a property address, including after a restore.
 
 ### Listing attachments
 

@@ -8,7 +8,7 @@ import {
   type FileMutation, type ListingFile,
 } from "./listing-files";
 import {
-  changeListing, checklist, duplicateAddress, emptyListing, eventPageSize, eventSchema, listingSummary,
+  changeListing, checklist, emptyListing, eventPageSize, eventSchema, listingSummary,
   filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, planListingBatch, stages, teamMemberSchema,
   type Listing, type ListingBatch, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
@@ -98,13 +98,6 @@ export function demoResults(listings: Listing[], people: TeamMember[], query: Li
     ? stages.flatMap(stage => visible.filter(item => item.stage === stage).slice(0, laneSize))
     : visible.slice(offset, offset + pageSize);
   return { counts, byStage, people, listings: page.map(listingSummary) };
-}
-
-function addressKey(address: string) { return address.trim().toLowerCase().replace(/\s+/g, " "); }
-
-function checkAddress(listings: Listing[], listing: Listing) {
-  if (!listing.archived && listings.some(item => item.id !== listing.id && !item.archived &&
-      addressKey(item.address) === addressKey(listing.address))) throw duplicateAddress();
 }
 
 function eligiblePeople(workspace: Workspace) {
@@ -243,9 +236,7 @@ async function applyBatch(state: Storage, command: ListingBatch, actor: TeamMemb
       throw new CastleError("Could not delete listing files. Check browser storage and try again.", "DEMO_STORAGE_ERROR");
     }
   } else {
-    // Changes stay private until every restore passes the active address check.
     for (const { listing, event } of plan.changes) {
-      checkAddress(state.listings, listing);
       state.listings[state.listings.findIndex(item => item.id === listing.id)] = listing;
       (state.history[listing.id] ??= []).unshift(event);
     }
@@ -285,8 +276,6 @@ export async function demoRequest(value: ListingRequest | FileMutation, files: F
       listing = change.listing;
       changes.push(change.event);
     }
-    checkAddress(state.listings, listing);
-
     const current = state.files[listing.id] ?? [];
     const added = files.map(file => listingFile(file, actor));
     let removed: ListingFile | undefined;
