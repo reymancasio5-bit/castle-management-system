@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowDownWideNarrow, ArrowUpWideNarrow, Check, ChevronDown, Clock3, Files, Link2, Mail,
+  ArrowDownWideNarrow, ArrowUpWideNarrow, ArrowUpRight, Check, ChevronDown, Clock3, Files, Link2, Mail,
   Maximize2, MessageCircleHeart, MessagesSquare, Minimize2, Plus, X,
 } from "lucide-react";
 import { hasMention } from "@/lib/domain";
@@ -13,7 +13,7 @@ import { Drawer, Empty } from "./elements";
 import { useWorkMutation } from "./mutations";
 import { TaskActions, TaskInfo, type TaskSection } from "./task-controls";
 import { TaskForm } from "./task-form";
-import { updateFeed, updateTarget, type Feed } from "./update-data";
+import { updateFeed, updateTarget, updatesHash, type Feed } from "./update-data";
 import { Initials, sharedMessage, UpdateComposer, type ComposerHandle } from "./update-composer";
 import { emailLink, Options, Timestamp, UpdateCard, updateLink } from "./update-card";
 import s from "./updates.module.css";
@@ -77,7 +77,10 @@ const filterOptions = {
 // Each page mounts its own drawer and calls this hook inside its keyed conversation.
 // Changing the viewer or item discards the old drafts, observer, filters and tab.
 export function useUpdateControls(feed:Feed,updateId?:string) {
-  const {employee, mutate, mode, localAuth} = useCastle();
+  const {employee, mutate, mode, localAuth, workspace} = useCastle();
+  const source = feed.task?.boardSource;
+  const board = source && workspace.boards.standalone?.find(b => b.id === source.boardId);
+  const item = source && board?.rows.find(row => row.id === source.rowId && !row.archived);
   const [tab, setTab] = useState<Tab>("Updates");
   const [taskSection, setTaskSection] = useState<TaskSection>();
   const [editingTask, setEditingTask] = useState(false);
@@ -190,6 +193,9 @@ export function useUpdateControls(feed:Feed,updateId?:string) {
     {editingTask && feed.task && <TaskForm task={feed.task} onClose={()=>setEditingTask(false)}/>}
     <div className={s.stream} ref={stream}>
       <div hidden={tab!=="Updates"}>
+        {board && item && <a className={s.boardSource} href={updatesHash("standalone", item.id, undefined, board.id)}>
+          <span>{board.name} · {item.cells.name}</span><ArrowUpRight size={16}/>
+        </a>}
         {feed.task && <TaskInfo task={feed.task} section={taskSection} onClose={()=>setTaskSection(undefined)}/>}
         <div className={s.quick}>
           <button onClick={()=>emailLink(feed)} title="Share a link to these updates by email"><Mail/>Share Via Email</button>

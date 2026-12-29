@@ -130,6 +130,10 @@
 .filter svg { flex: none; }
 .feed .tabs .filter select { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
 .quick { gap: 3px; height: 40px; color: var(--body); }
+.boardSource { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; margin-top: 12px; color: var(--highlight); font-size: 13px; }
+.boardSource span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boardSource svg { flex: none; }
+.boardSource:hover { text-decoration: underline; }
 .quick button { padding: 5px 8px; gap: 6px; }
 .quick .divider { height: 16px; background: var(--edge); }
 .feed .composer { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; padding: 11px 6px 5px; min-width: 0; }

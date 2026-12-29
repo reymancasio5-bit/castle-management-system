@@ -206,7 +206,7 @@ In API mode the server validates each NestJS response, even after a mutation. Re
 | MistakeInput | memberId, dateFound (ISO calendar date), detail (1–8,000 characters), severity (Low, Medium or High), status (Open or Resolved), repeat (boolean), optional HTTP or HTTPS link and evidenceLink |
 | Mistake | All MistakeInput fields plus id, team, createdAt and updatedAt. Older snapshots may omit team. |
 | BoardData | columns, groups, cells by row then column ID, membership by row ID, order of row IDs, rules, optional variants |
-| StandaloneBoard | id (UUID), name, ownerId, shared (always true), columns, groups, ordered rows and optional revision (defaults to 0) |
+| StandaloneBoard | id (UUID), name, ownerId, shared (always true), columns, groups, ordered rows, optional revision (defaults to 0), automations and queuedTasks |
 | StandaloneRow | id, cells keyed by column ID, optional groupId, parentId, updates, activity, archived and archivedWithParent |
 | Standalone update | body, optional parentIndex, id, authorId, authorName, createdAt, attachments, likedBy and seenBy |
 | BoardColumn | id, name, type, width in pixels, optional options, colors, formula and builtin |
@@ -294,6 +294,24 @@ The optional `workspace.boards.standalone` array contains independent boards. Po
 - Supply 1–512 `columns`, up to 5,000 `groups` and 1–5,000 `rows`. Preserve their order. The first column has ID `name`, type `text` and the selected heading. Exclude built-in and formula columns. Use `#RRGGBB` colors for groups and labels. Each label column supports up to 100 distinct options. Validate each row’s optional `groupId` and every cell key against the same board. Require a nonempty `cells.name` for every item.
 - Each cell is a string of up to 32,000 characters. Supported column types include `text`, `long-text`, `person-name` (display names without workspace account links), `label` (one of the column’s options), `numbers` (finite decimal), `tags` (JSON string array), `link` (HTTP or HTTPS URL, optionally encoded as `[url, label]`), `checkbox` (`true` or `false`), `email` and `date` (ISO calendar date).
 - Each row may contain up to 1,000 historical `updates`, oldest first. Each update includes `body` (1–8,000 characters) and optionally `parentIndex`, the zero-based index of an earlier top-level update on the same row. Historical messages remain on that item.
+
+## Standalone board automations
+
+Use **Automate** on the source board to configure rules. Send `changeBoard` with the current `revision` and an action of `{ kind: "setAutomations", automations: [...] }`. The list replaces that board's rules. An empty list clears them. The server requires Board management and Tasks access. A missing or stale revision returns HTTP 409. Imports cannot submit rules or queued tasks.
+
+Each board supports up to 30 uniquely identified rules. Each rule has `id`, `name`, `enabled`, `trigger`, optional `condition` and one `action`. See `StandaloneAutomation` in `src/lib/domain.ts`.
+
+| Field | Behavior |
+| --- | --- |
+| Trigger | `{kind:"created"}` matches new top-level items, including item and group copies. `{kind:"changed", columnId, value?}` matches actual edits to that column on an existing top-level item. Omit the value for any change. A target value matches only on entry. |
+| Condition | `{columnId, value}` filters the item after the edit. Labels use the stored option, tags match one tag, links match the URL and text ignores case and extra whitespace. |
+| Task action | `{kind:"task", recipientId, title, priority, dueDays, effort, groupId?}` creates a To Do task with no project, a source link and an assignment notification. The optional group belongs to Tasks. Due dates offset the Toronto calendar day by 0–365 days. |
+| Notification action | `{kind:"notify", recipientId, message}` creates a Reminder linked to the source item. |
+| Move action | `{kind:"move", groupId}` moves the item and its subitems to a group on this board. The last matching move wins. |
+
+Titles and messages support `{item}`, `{board}` and the new column `{value}`. Multiple rules can share a trigger. Apply them once inside the board write transaction, including inline, form, file and bulk edits. Imports, restoring items, copying a whole board and renaming labels do not run rules. Label renames update stored targets. The server checks current recipient access for each run. Managers with both pages receive eligible IDs in `workspace.taskAssigneeIds` and `workspace.boardMentionIds`. A task's optional server-managed `boardSource` contains `boardId` and `rowId` only while the viewer can open that item.
+
+The New Listings Creation Tracker starts with a creation task for Ahl regardless of Type and a verification task for Reyman when Listing Status changes to Pending Verification. Existing records are never backfilled. Names resolve to unique accounts when installing these defaults. The saved IDs survive renames. When a preset refers to a pending invitation, preserve the returned recipient ID. Only already-bound presets can use invitation recipients. `workspace.pendingTaskAssignees` supplies their IDs and display names without exposing emails or tokens. `queuedTasks` holds pending events until that exact invitation is accepted. Acceptance creates tasks for active items using current rule settings, starting deadlines that day. Pausing stops new events. Revoking the invitation, deleting the item or rule, or changing the action or assignee cancels affected queued work.
 
 ## Standalone tasks
 

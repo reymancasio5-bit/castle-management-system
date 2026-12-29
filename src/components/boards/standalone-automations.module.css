@@ -1,0 +1,107 @@
+.dialog:global(.bd-modal) {
+  width: min(650px, calc(100vw - 24px));
+  --inset: clamp(15px, 4vw, 24px);
+  padding: 0;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.dialog[open], .dialog form { display: flex; flex-direction: column; min-height: 0; gap: 0 }
+.dialog[open] > header { margin: 0; padding: 18px var(--inset) 0; color: var(--bd-strong); flex: none }
+.scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dialog fieldset.body {
+  min-width: 0;
+  margin: 0;
+  padding: 10px var(--inset) 18px;
+  border: 0;
+  border-radius: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.context, .queue, .summary p, .warning, .bottom p { font-size: 13px }
+.context strong { color: var(--bd-text); font-weight: 550 }
+.dialog .queue { padding: 9px 12px; border-radius: 8px; background: var(--bd-selected); color: var(--bd-selected-text) }
+.rule {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 12px;
+  border: 1px solid var(--bd-edge);
+  border-radius: 11px;
+  padding: 14px;
+}
+.symbol {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bd-selected);
+  color: var(--bd-accent);
+}
+.summary { display: grid; gap: 4px; min-width: 0; grid-template-columns: minmax(0, 1fr) }
+.summary strong { color: var(--bd-strong); font-size: 15px; font-weight: 600 }
+.summary p + p { color: var(--bd-text); display: flex; align-items: center; gap: 5px; font-weight: 500 }
+.summary p svg { color: var(--bd-accent) }
+.warning { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center }
+.dialog .warning { color: var(--bd-danger) }
+.controls, .controls button, .link { display: flex; gap: 6px; align-items: center; justify-content: center }
+.controls { gap: 2px }
+.controls button, .link { min-width: 32px; min-height: 32px; border-radius: 7px; color: var(--bd-soft) }
+.controls button:hover, .link:enabled:hover { color: var(--bd-accent); background: var(--bd-hover) }
+.controls button:last-child:hover { color: var(--bd-danger); background: var(--bd-danger-bg) }
+.controls [role=switch] { font-size: 12px; font-weight: 550; padding: 0 6px }
+.controls [role=switch]::before {
+  content: "";
+  width: 30px;
+  height: 18px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 9px center, white 6px, transparent 7px) var(--bd-icon);
+}
+.controls [aria-checked=true] { color: var(--bd-accent) }
+.controls [aria-checked=true]::before {
+  background: radial-gradient(circle at 21px center, white 6px, transparent 7px) var(--bd-blue);
+}
+.link {
+  grid-column: 1 / -1;
+  justify-self: start;
+  font-size: 13px;
+  padding: 5px 9px;
+  color: var(--bd-accent);
+  font-weight: 550;
+  margin-left: -6px;
+}
+.editor, .grid { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 10px }
+.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; border-top: 1px solid var(--bd-edge); padding-top: 10px }
+.grid h3, .full { grid-column: 1 / -1 }
+.grid h3 { font-weight: 600; color: var(--bd-strong); font-size: 15px }
+.editor label { font-weight: 500; color: var(--bd-text) }
+.editor :is(input, select, textarea) { font-weight: 400 }
+.editor textarea { resize: vertical }
+.grid small { font-size: 12px }
+.grid code { color: var(--bd-accent) }
+.bottom { flex: none; padding: 14px var(--inset); border-top: 1px solid var(--bd-edge) }
+.bottom p { margin-bottom: 10px }
+.bottom footer { gap: 8px; flex-wrap: wrap }
+.bottom footer button { min-height: 36px; border-radius: 7px; font-weight: 500 }
+.bottom footer button:first-child { margin-right: auto }
+.waiting { margin-top: 18px; overflow-wrap: anywhere }
+.waiting h3 { font-weight: 600; margin-bottom: 8px }
+.waiting > div { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--bd-edge) }
+.waiting a { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--bd-accent) }
+.waiting a:hover { text-decoration: underline }
+@media (max-width: 530px) {
+  .dialog[open] > header { padding-top: 12px }
+  .dialog > header h2 { font-size: 18px }
+  .rule { grid-template-columns: auto minmax(0, 1fr); padding: 12px; gap: 8px }
+  .controls { grid-column: 1 / -1; justify-content: end; gap: 6px }
+  .controls button { min-height: 36px; min-width: 36px }
+  .controls [role=switch] { margin-right: auto }
+  .grid { grid-template-columns: minmax(0, 1fr) }
+  .bottom footer { gap: 4px; font-size: 13px }
+  .bottom footer button { padding-inline: 7px }
+}

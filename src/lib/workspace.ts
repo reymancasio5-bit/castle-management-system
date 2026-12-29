@@ -4,6 +4,7 @@ import {
 } from "./domain";
 import { applyChange, setViewer } from "./workspace-commands";
 import { visibleStandaloneBoards } from "./board-import";
+import { boardAutomations, pendingAssigneeName } from "./board-automations";
 import { packList, readList } from "./workspace-lists";
 import { canManageMistake, canUseProject, commandActor, workScope } from "./work-access";
 import { hasPage, pageRole } from "./page-access";
@@ -138,15 +139,38 @@ export function scopedWorkspace(state: Workspace, viewerId: string): Workspace {
   };
   const visibleFeedback = feedbackFor(scope.active.teammates);
   const boardFeedback = feedbackFor(boardIds);
-  const standalone = boards?.map(board=>({...board, rows: board.rows.map(row=>
-    row.updates?.length ? {...row, updates:row.updates.map(boardFeedback)} : row)}));
+  const pending = new Map<string, string>();
+  const standalone = boards?.map(board => {
+    const visible = { ...board, rows: board.rows.map(row =>
+      row.updates?.length ? { ...row, updates: row.updates.map(boardFeedback) } : row) };
+    if (scope.management.tasks) {
+      const rules = boardAutomations(board, state);
+      if (rules) visible.automations = rules;
+      for (const { action } of rules ?? []) {
+        if (action.kind !== "task") continue;
+        const name = pendingAssigneeName(action.recipientId, state);
+        if (name) pending.set(action.recipientId, name);
+      }
+    } else {
+      delete visible.automations;
+      delete visible.queuedTasks;
+    }
+    return visible;
+  });
   const result: Workspace = {
     viewerId, employees, settings: { ...state.settings },
     ...(standalone?.length ? { boardMentionIds: [...boardIds] } : {}),
+    ...(standalone?.length && scope.management.tasks
+      ? { taskAssigneeIds: state.employees.filter(p => hasPage(p, "work")).map(p => p.id) } : {}),
+    ...(pending.size ? { pendingTaskAssignees: Array.from(pending, ([id, name]) => ({ id, name })) } : {}),
     ...(boardParticipants.length ? { boardParticipants } : {}),
     invitations: viewer.role === "Administrator" ? state.invitations : [],
     projects: scope.projectList,
-    tasks: scope.tasks.map(task => ({ ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) })),
+    tasks: scope.tasks.map(task => {
+      const visible = { ...task, comments: task.comments.map(visibleFeedback), activity: task.activity.filter(scope.canRead) };
+      if (task.boardSource && !scope.canRead(task.boardSource)) delete visible.boardSource;
+      return visible;
+    }),
     mistakes,
     threads: state.threads.filter(t => scope.projectRows.has(t.projectId)).map(visibleFeedback),
     notifications: state.notifications.filter(n => n.recipientId === viewerId && scope.canRead(n)),

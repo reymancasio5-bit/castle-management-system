@@ -21,6 +21,7 @@ import { ColumnSettings,ItemForm,Rules } from "./forms";
 import { selectRows } from "./query";
 import { RowConfirmation, type RowAction } from "./row-confirmation";
 import { BoardTable } from "./table";
+import { QueuedTasks } from "./queued-tasks";
 import { noProjectFilter, projectChoices } from "./task-project";
 import { accents,boardRows,emptySettings,modes,type BoardKind,type BoardRow,type SavedView,type ViewMode,type ViewSettings } from "./types";
 import { GroupActions,Menu,Modal,NamePrompt } from "./ui";
@@ -236,6 +237,7 @@ export function Board({kind}:{kind:BoardKind}) {
         </>}
       </>}</Menu>
       <div className="bd-right">
+        {tasks && hasPage(employee, "board") && <QueuedTasks/>}
         {role!=="Employee" && <button className="bd-tool" onClick={()=>setPanel("rules")}><Icon icon={faRobot}/>Automate{board.rules.length?" / "+board.rules.length:""}</button>}
         {employee.role==="Administrator" && <button className="bd-tool bd-invite" onClick={()=>navigate("access")}><Icon icon={faUserPlus}/>Invite</button>}
         <button className="bd-tool" title="Copy Board Link" aria-label="Copy board link" onClick={async()=>{

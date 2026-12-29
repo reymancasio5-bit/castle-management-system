@@ -1,6 +1,7 @@
 import { CastleError, commandSchema, workspaceSchema, type CastleApi, type Command, type Workspace } from "./domain";
 import { acceptVerifiedInvitation, applyChange, setViewer } from "./workspace-commands";
 import { visibleStandaloneBoards } from "./board-import";
+import { installBoardAutomations } from "./board-automations";
 import { browserFiles } from "./browser-files";
 import { mayUnlinkFiles, unlinkedFiles } from "./file-links";
 import { checkListingCount, hasWorkAction } from "./member-access";
@@ -40,6 +41,7 @@ export class MockCastleApi implements CastleApi {
     if (!viewer) throw new CastleError("Demo viewer could not be found.", "NOT_FOUND", 404);
     if (!isActiveMember(viewer)) throw new CastleError("This account is inactive. Contact your administrator.", "FORBIDDEN", 403);
     setViewer(next, viewer);
+    installBoardAutomations(next);
     if (viewer.role !== "Administrator" && viewer.pageAccess) {
       const visible = scopedWorkspace(next, viewer.id);
       // The synthetic demo uses its roster for role switching and its CRM directory.

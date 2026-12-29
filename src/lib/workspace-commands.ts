@@ -5,6 +5,9 @@ import {
 } from "./domain";
 import { applyStatusRules, copyRow, duplicateColumn, initializeRow, moveRows, setCell, setColumns, setGroups } from "./board-operations";
 import { changeStandaloneBoard } from "./board-import";
+import { installBoardAutomations, reconcileTaskGroups } from "./board-automations";
+import { runBoardAutomations, settleAutomationInvite } from "./run-board-automations";
+import { createTasks } from "./create-tasks";
 import { changeBoardDiscussion } from "./board-updates";
 import { changeColumnType } from "./change-column-type";
 import { projectTaskIds, removeRows, sameTaskSelection } from "./delete-rows";
@@ -46,6 +49,7 @@ function pendingInvitation(state: Workspace, invitationId: string) {
 /** Call after verifying the single-use token and email inside the database transaction. */
 export function acceptVerifiedInvitation(previous: Workspace, invitationId: string): Workspace {
   const state = structuredClone(previous);
+  installBoardAutomations(state);
   const invite = pendingInvitation(state, invitationId);
   if (state.employees.some(e => e.email.toLowerCase() === invite.email)) {
     throw new CastleError("This email already has access.", "DUPLICATE_EMAIL", 409);
@@ -61,6 +65,7 @@ export function acceptVerifiedInvitation(previous: Workspace, invitationId: stri
   }
   state.employees.push(person);
   invite.status = "Accepted";
+  settleAutomationInvite(state, invite.id, person.id, new Date().toISOString(), person.id);
   recordAccess(state, person, person, "Accepted", person.role + " · " + person.team);
   setViewer(state, person);
   return state;
@@ -78,6 +83,7 @@ export function applyChange(
   const viewer = required(state.employees.find(e => e.id === actorId), "Workspace member");
   if (!isActiveMember(viewer)) throw new CastleError("This account is inactive.", "FORBIDDEN", 403);
   const actor = commandActor(viewer, command);
+  installBoardAutomations(state);
   const inactive = new Set(state.employees.filter(p => !isActiveMember(p)).map(p => p.id));
   function permit(condition: boolean) {
     if (!condition) throw new CastleError(
@@ -218,6 +224,11 @@ export function applyChange(
       if (!row) throw new CastleError("Choose an item to attach files to.", "INVALID_UPLOAD");
       row.itemAttachments = editedFiles(row.itemAttachments);
     }
+    if (command.type === "createBoard" || command.type === "importBoard" || command.type === "renameBoard") {
+      installBoardAutomations(state, actor);
+    } else {
+      runBoardAutomations(previous, state, command, actor.id, now);
+    }
   } else if ("employeeId" in command) {
     updateMember(state, actor, command, now);
   } else if (command.type === "inviteUser") {
@@ -239,6 +250,7 @@ export function applyChange(
     permit(actor.role === "Administrator");
     const invitation = pendingInvitation(state, command.invitationId);
     invitation.status = "Revoked";
+    settleAutomationInvite(state, invitation.id, actor.id, now);
     recordAccess(state, actor, { name: invitation.name, email: invitation.email }, "Revoked", "Invitation revoked", now);
   } else if (command.type === "createProject" || command.type === "updateProject") {
     permit(actor.role !== "Employee");
@@ -316,6 +328,7 @@ export function applyChange(
       duplicateColumn(board, command, writable);
     } else if (command.type === "setBoardGroups") {
       setGroups(board, command.groups);
+      if (command.board === "tasks") reconcileTaskGroups(state);
     } else if (command.type === "setBoardRules") {
       permit(actor.role !== "Employee");
       for (const rule of command.rules) {
@@ -452,16 +465,7 @@ export function applyChange(
   } else if (command.type === "createTask") {
     validateAssignment(command.input);
     if (actor.role === "Employee") permit(!["In Review", "Done"].includes(command.input.status));
-    const task: Task = { ...command.input, id: uid(), createdAt: now, updatedAt: now, attachments: [],
-      ...(command.input.projectId === null ? { standaloneOwnerId: actor.id } : {}),
-      comments: [], activity: [], submissions: [], completedAt: command.input.status === "Done" ? now : undefined,
-      subtasks: (command.subtasks ?? []).map((title) => ({ id: uid(), title, done: false })),
-    };
-    if (editsFiles) task.itemAttachments = editedFiles();
-    state.tasks.unshift(task);
-    initializeRow(state.boards.tasks, task.id, command);
-    log(`Created “${task.title}”.`, task.projectId, task);
-    notify(task.assigneeId, "Assignment", "You have a new assignment", task.title, task.projectId, task.id);
+    createTasks(state, [{ command, actorId: actor.id, itemAttachments: editsFiles ? editedFiles() : undefined }], now);
   } else if ("taskId" in command) {
     const task = taskFor(command.taskId);
     const project = authorizeTask(task);

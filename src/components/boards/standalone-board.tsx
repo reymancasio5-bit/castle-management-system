@@ -5,13 +5,16 @@ import {
   ChevronDown, ChevronsLeft, ChevronsRight, Columns3, FileUp, FolderOpen, Copy, Pencil, Trash2,
   PanelLeft, Plus, Search, Table2,
 } from "lucide-react";
-import { faEllipsis } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
+import { faEllipsis, faRobot } from "@fortawesome/free-solid-svg-icons";
 import { canManage, visibleStandaloneBoards } from "@/lib/board-import";
 import type { BoardAction, StandaloneBoard } from "@/lib/domain";
+import { hasPage } from "@/lib/page-access";
 import { useCastle } from "../castle-context";
 import { ImportCsv } from "./import-csv";
 import { Menu, Modal } from "./ui";
 import { StandaloneTable } from "./standalone-table";
+import { StandaloneAutomations } from "./standalone-automations";
 import { BoardUpdatesPanel } from "./board-updates";
 import "./board.css";
 import styles from "./standalone-board.module.css";
@@ -106,7 +109,7 @@ export default function StandaloneBoards({section,boardUpdates}: {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(collapsedKey) === "true"; } catch { return false; }
   });
-  const [dialog, setDialog] = useState<"import" | Operation | "boards">();
+  const [dialog, setDialog] = useState<"import" | Operation | "boards" | "automations">();
   const close = () => setDialog(undefined);
   const openImport = () => setDialog("import");
   function remember(id: string) {
@@ -119,6 +122,7 @@ export default function StandaloneBoards({section,boardUpdates}: {
   }
   const list = <BoardList boards={boards} selected={board?.id} onNew={() => setDialog("new")} onSelect={id => {remember(id); close();}}/>;
   const manage = !!board && canManage(board,employee);
+  const automate = manage && hasPage(employee, "work");
   function navigate(id:string) {
     remember(id);
     window.location.assign(id ? "#castle/board/"+id : "#castle/board");
@@ -145,7 +149,11 @@ export default function StandaloneBoards({section,boardUpdates}: {
             <button className="bd-delete" onClick={() => {dismiss(); setDialog("delete");}}><Trash2 size={15}/>Delete Board</button>
           </>}
         </Menu>}
-        {board && <button className={"bd-tool " + styles.import} onClick={openImport}><FileUp size={16}/>Import</button>}
+        {board && <div className={styles.actions}>
+          {automate && <button className="bd-tool" aria-label="Automate" title="Automate" aria-haspopup="dialog"
+            onClick={() => setDialog("automations")}><Icon icon={faRobot}/><span>Automate</span></button>}
+          <button className="bd-tool" aria-label="Import" title="Import" onClick={openImport}><FileUp size={16}/><span>Import</span></button>
+        </div>}
       </header>
       {board ? <StandaloneTable board={board} key={board.id}/> : <section className={styles.empty}>
         <Table2 size={42} strokeWidth={1.4}/>
@@ -164,7 +172,8 @@ export default function StandaloneBoards({section,boardUpdates}: {
         window.dispatchEvent(new Event("hashchange"));
       }}/>}
     {dialog === "import" && <ImportCsv onClose={close} onImported={({id}) => navigate(id)}/>}
-    {dialog && dialog !== "import" && dialog !== "boards" && (dialog==="new" || manage) &&
+    {dialog === "automations" && board && automate && <StandaloneAutomations key={board.id} board={board} onClose={close}/>}
+    {dialog && dialog !== "import" && dialog !== "boards" && dialog !== "automations" && (dialog==="new" || manage) &&
       <BoardDialog operation={dialog} board={board} close={close} select={navigate}/>}
   </div>;
 }

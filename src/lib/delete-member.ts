@@ -27,6 +27,7 @@ export function deleteMember(state: Workspace, person: Employee, admin: Employee
   state.invitations = state.invitations.filter(i => i.email !== person.email.toLowerCase());
   state.accessHistory?.forEach(event => redactMemberAccess(event, person));
   if (state.boardMentionIds) state.boardMentionIds = state.boardMentionIds.filter(keep);
+  if (state.taskAssigneeIds) state.taskAssigneeIds = state.taskAssigneeIds.filter(keep);
   if (state.boardParticipants) state.boardParticipants = state.boardParticipants.filter(p => keep(p.id));
 
   function activity(entry: Activity) {
@@ -61,6 +62,14 @@ export function deleteMember(state: Workspace, person: Employee, admin: Employee
   }
   for (const board of state.boards.standalone ?? []) {
     if (board.ownerId === person.id) board.ownerId = admin.id;
+    for (const job of board.queuedTasks ?? []) if (job.actorId === person.id) job.actorId = deletedMemberId;
+    for (const rule of board.automations ?? []) {
+      if (rule.action.kind !== "move" && !keep(rule.action.recipientId)) {
+        rule.action.recipientId = deletedMemberId;
+        rule.enabled = false;
+        board.revision = (board.revision ?? 0) + 1;
+      }
+    }
     for (const row of board.rows) {
       row.activity?.forEach(activity);
       row.updates?.forEach(post);

@@ -742,7 +742,11 @@ async function verify() {
     assert(board);
     assert.deepEqual({ type: batch.type, ...board }, { ...batch, shared: true, ownerId: initial.viewerId });
     assert(current.boardMentionIds?.includes(initial.viewerId));
-    assert.deepEqual(current, { ...initial, boardMentionIds: current.boardMentionIds, boards: { ...initial.boards, standalone: [board] } });
+    assert(current.taskAssigneeIds?.includes(managerId));
+    assert.deepEqual(current, {
+      ...initial, boardMentionIds: current.boardMentionIds, taskAssigneeIds: current.taskAssigneeIds,
+      boards: { ...initial.boards, standalone: [board] },
+    });
     assert.deepEqual((await workspace(admin)).boards.standalone, [board]);
     assert.deepEqual((await workspace(managerSession)).boards.standalone, [board]);
     const edit = { type: "editBoardItem", boardId: batch.id, rowId: row.id, columnId: "city", value: "广州" } as const;
@@ -830,6 +834,7 @@ async function verify() {
     await rejected(await post("commands", add, managerSession), 403);
     const denied = await workspace(managerSession);
     assert.equal(denied.boards.standalone, undefined);
+    assert.equal(denied.taskAssigneeIds, undefined);
     assert(!denied.notifications.some(item => item.id === notice.id));
     await checkNotificationStatus(managerSession, denied);
     assert.equal((await download(managerSession, file.id)).status, 404);
@@ -888,6 +893,47 @@ async function verify() {
     await workspace(member,{type:"changeBoard",boardId:emptyId,action:{kind:"deleteBoard"}});
     assert(!(await workspace(member)).boards.standalone!.some(item => item.id === emptyId));
     console.log("Live board columns, groups, subitems, bulk edits, revision conflicts and concurrent replies passed.");
+
+    const rule = {
+      id: randomUUID(), name: "Verify item", enabled: true,
+      trigger: { kind: "changed", columnId: column.id, value: column.options[1] },
+      action: { kind: "task", recipientId: managerId, title: "Verify {item}", priority: "High", dueDays: 2, effort: 3 },
+    } as const;
+    const revision = (await readShared()).revision ?? 0;
+    await workspace(member, change({ kind: "setAutomations", automations: [rule] }, revision));
+    await rejected(await post("commands", change({ kind: "setAutomations", automations: [] }, revision), admin), 409, "STALE_BOARD");
+    assert.deepEqual((await readShared(managerSession)).automations, [rule]);
+    await whileBlocked(initial.viewerId, "work", async () => {
+      assert.equal((await readShared()).automations, undefined);
+      assert(!(await workspace(admin)).taskAssigneeIds?.includes(initial.viewerId));
+      await rejected(await post("commands", change({ kind: "setAutomations", automations: [] }, revision + 1), member), 403);
+    });
+
+    // Both requests are valid writes. Only the first enters the target status.
+    const transition = { type: "editBoardItem", boardId, rowId: second.id, columnId: column.id, value: rule.trigger.value } as const;
+    const before = await workspace(managerSession);
+    await Promise.all([admin, member].map(cookie => workspace(cookie, transition)));
+    const after = await workspace(managerSession);
+    const savedBoard = after.boards.standalone!.find(item => item.id === boardId)!;
+    assert.equal(savedBoard.rows.find(item => item.id === second.id)?.cells.status, transition.value);
+    assert.equal(savedBoard.revision, revision + 3);
+    assert.equal(after.tasks.length, before.tasks.length + 1);
+    const assignment = after.tasks.find(task => task.boardSource?.boardId === boardId && task.boardSource.rowId === second.id);
+    assert(assignment);
+    assert.equal(assignment.assigneeId, managerId);
+    assert.equal(assignment.title, "Verify " + second.cells.name);
+    assert.equal(assignment.status, "To Do");
+    assert.equal(assignment.projectId, null);
+    assert.equal(after.notifications.length, before.notifications.length + 1);
+    const alerts = after.notifications.filter(item => item.taskId === assignment.id);
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].kind, "Assignment");
+    assert.equal(alerts[0].read, false);
+    await checkNotificationStatus(managerSession, after);
+    const writer = await workspace(admin);
+    assert.deepEqual(writer.tasks.find(task => task.id === assignment.id), assignment);
+    assert(!writer.notifications.some(item => item.taskId === assignment.id));
+    console.log("Board automation permissions, concurrent transitions and persisted task assignments passed.");
   };
   await checkBoardImport();
 

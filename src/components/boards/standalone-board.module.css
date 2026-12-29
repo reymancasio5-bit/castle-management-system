@@ -74,7 +74,11 @@
 }
 .heading { min-height: 36px; padding-right: 10px; gap: 4px }
 .heading h1 { color: var(--bd-strong); font-size: clamp(20px, 1.7vw, 26px); font-weight: 600; letter-spacing: -.6px }
-.heading .import { margin-left: auto }
+.actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none }
+@container board-main (max-width: 480px) {
+  .actions button span { display: none }
+  .actions button { min-width: 32px }
+}
 .heading .mobile { display: none }
 .view { border-bottom: 1px solid var(--bd-edge); margin-top: 4px; gap: 14px; color: var(--bd-soft); font-size: 13px }
 .view { overflow-x:auto; flex:none; scrollbar-width:thin; gap:4px }

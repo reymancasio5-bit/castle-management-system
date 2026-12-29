@@ -6,6 +6,7 @@ import {
 import { updateColumn, validateColumn, validStandaloneCell } from "./board-cells";
 import { duplicateItems, editCell, editItems } from "./board-items";
 import { postBoardUpdate } from "./board-updates";
+import { refreshAutomationColumns, setAutomations } from "./board-automations";
 
 export { validStandaloneCell } from "./board-cells";
 type BoardCommand = Extract<Command, {type:"importBoard" | "createBoard"} | {boardId:string}>;
@@ -106,14 +107,16 @@ function editableColumn(board: StandaloneBoard, id: string): BoardColumn {
 }
 
 function updateStructure(board: StandaloneBoard, action: Exclude<BoardAction, {rowIds:string[]} |
-  {kind:"saveItem" | "postUpdate" | "duplicateBoard" | "deleteBoard"}>) {
+  {kind:"saveItem" | "postUpdate" | "duplicateBoard" | "deleteBoard" | "setAutomations"}>) {
   const {columns, groups, rows} = board;
   switch (action.kind) {
     case "addColumn":
       validateColumn(action.column);
-      return insert(columns, action.column, 512);
+      insert(columns, action.column, 512);
+      return refreshAutomationColumns(board, action.column.id);
     case "updateColumn":
-      return updateColumn(board, existing(columns, action.column.id), action);
+      updateColumn(board, existing(columns, action.column.id), action);
+      return refreshAutomationColumns(board, action.column.id, action.labelMap);
     case "moveColumn":
       editableColumn(board, action.columnId);
       if (action.beforeId) editableColumn(board, action.beforeId);
@@ -197,6 +200,7 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
       saved = editItems(board, action, actor.id, now);
       if (action.kind === "deleteItems") {
         const kept = new Set(board.rows.map(row=>row.id));
+        if (board.queuedTasks) board.queuedTasks = board.queuedTasks.filter(job => kept.has(job.rowId));
         state.notifications = state.notifications.filter(n=>n.boardId!==board.id || (n.rowId && kept.has(n.rowId)));
       }
     } else {
@@ -208,11 +212,15 @@ export function changeStandaloneBoard(state: Workspace, actor: Employee, command
       }
       if (action.kind === "duplicateBoard") {
         requireNewBoard(state, action.id);
-        state.boards.standalone!.push({...structuredClone(board), id:action.id, name:action.name,
+        const copy = structuredClone(board);
+        copy.automations = [];
+        delete copy.queuedTasks;
+        state.boards.standalone!.push({...copy, id:action.id, name:action.name,
           ownerId:actor.id, shared:true, revision:0});
         return;
       }
-      updateStructure(board, action);
+      if (action.kind === "setAutomations") setAutomations(state, board, actor, action.automations, command.revision);
+      else updateStructure(board, action);
     }
   }
   board.revision = revision + 1;

@@ -102,6 +102,7 @@ export const taskInputSchema = z.object({
 export const TaskInputSchema = taskInputSchema;
 export const taskSchema = taskInputSchema.extend({
   standaloneOwnerId: id.optional(),
+  boardSource: z.strictObject({ boardId: z.uuid(), rowId: id }).optional(),
   id, subtasks: z.array(subtaskSchema), comments: z.array(commentSchema),
   attachments: z.array(attachmentSchema), itemAttachments, activity: z.array(activitySchema),
   submissions: z.array(submissionSchema), createdAt: timestamp, updatedAt: timestamp,
@@ -195,8 +196,33 @@ const standaloneData = z.strictObject({
   groups: groups.max(5000).refine(items => items.every(g => /^#[\da-f]{6}$/i.test(g.color)), "Use a hex group color."),
   rows: z.array(importedRow).min(1).max(5000).refine(uniqueIds, "Duplicate row ID"),
 });
+// A missing target on a preset is repairable in the editor. Enabled user rules
+// must resolve their references against the latest workspace before saving.
+const automationValue = z.string().trim().min(1).max(1000);
+const automation = z.strictObject({
+  id: boardKey, name: title, enabled: z.boolean(),
+  trigger: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("created") }),
+    z.strictObject({ kind: z.literal("changed"), columnId: boardKey.or(z.literal("")), value: automationValue.optional() }),
+  ]),
+  condition: z.strictObject({ columnId: boardKey, value: automationValue }).optional(),
+  action: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("task"), recipientId: id.or(z.literal("")), title, priority: z.enum(priorities),
+      dueDays: z.number().int().min(0).max(365), effort: taskInputSchema.shape.effort, groupId: boardKey.optional(),
+    }),
+    z.strictObject({ kind: z.literal("notify"), recipientId: id, message: automationValue }),
+    z.strictObject({ kind: z.literal("move"), groupId: boardKey }),
+  ]),
+});
+const automations = z.array(automation).max(30).refine(uniqueIds, "Duplicate automation ID");
+export type StandaloneAutomation = z.infer<typeof automation>;
 const standaloneBoard = standaloneData.extend({
   ownerId: id, revision: z.number().int().nonnegative().optional(),
+  automations: automations.optional(),
+  queuedTasks: z.array(z.strictObject({
+    ruleId: boardKey, rowId: boardKey, actorId: id, value: z.string().max(180).optional(),
+  })).optional(),
   rows: z.array(standaloneRow).max(5000).refine(uniqueIds, "Duplicate row ID"),
 });
 export type StandaloneBoard = z.infer<typeof standaloneBoard>;
@@ -233,6 +259,8 @@ export function defaultBoards() {
 export const workspaceSchema = z.object({
   accessHistory: z.array(accessEvent).optional(),
   boardMentionIds: z.array(id).optional(),
+  taskAssigneeIds: z.array(id).optional(),
+  pendingTaskAssignees: z.array(z.strictObject({ id, name: title })).optional(),
   boardParticipants: z.array(employeeSchema.pick({id:true, name:true, initials:true})).optional(),
   invitations: z.array(invitationSchema).default([]),
   mistakes: z.array(mistakeSchema).default([]),
@@ -313,6 +341,7 @@ export type BoardImportCommand = z.infer<typeof importBoard>;
 
 const changeRows = rowIds.min(1).max(5000);
 const boardAction = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("setAutomations"), automations }),
   z.strictObject({ kind: z.literal("addColumn"), column: boardColumnSchema }),
   z.strictObject({
     kind: z.literal("updateColumn"), column: boardColumnSchema,
