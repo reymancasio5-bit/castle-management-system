@@ -53,7 +53,7 @@ async function search(db: PoolClient, query: ListingQuery, eligible: string[]) {
         FROM matched m JOIN onboarding_listings l ON l.id = m.id
         WHERE m.position > $${args.length + 1} AND m.position <= $${args.length + 2}), '[]') AS listings
   `, [...args, offset, offset + limit]);
-  return result;
+  return { ...result, listings: result.listings.map((row: unknown) => listingSchema.parse(row)) };
 }
 
 async function detail(db: PoolClient, listing: Listing, before?: string) {

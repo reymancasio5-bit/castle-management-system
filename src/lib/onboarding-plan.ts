@@ -20,12 +20,13 @@ export const schedule = [
     done: "Ensure the listing and all system settings are ready for verification." },
   { days: "Day 13", owner: "Listing reviewer", due: 13,
     trigger: "Return failed items to the Listing Team for correction and resubmission.",
-    done: "Verify the listing, system settings and rental model before approval." },
+    done: "Verify the listing, system settings, pricing meeting and guidebook before approving launch for the rental model." },
   { days: "Day 14", owner: "Arfey and relevant departments", due: 14,
     trigger: "Complete handover on the day of approval.",
     done: "Transition to daily operations with an owner and due date for every outstanding item." },
 ] as const;
 
+export const guidebookVerification = "verifyGuidebook";
 const definitions: [string, number, string][] = [
   ["agreement", 0, "Review the management agreement and verify all details in Zoho or Airtable"],
   ["sales", 0, "Meet Sales to review client background, special requests, fees and commitments"],
@@ -44,8 +45,6 @@ const definitions: [string, number, string][] = [
   ["property", 2, "Verify all essential STR supplies, equipment and amenities"],
   ["operations", 2, "Confirm that cleaning and staging meet go-live standards"],
   ["photos", 2, "Confirm the photos are ready without further editing or reshoots"],
-  ["pricing", 2, "Confirm the Account Manager has held or scheduled the pricing meeting"],
-  ["readiness", 2, "Complete the Go-Live Readiness Checklist"],
   ["airbnb", 3, "Complete the Airbnb listing"],
   ["guidebook", 3, "Complete the guidebook"],
   ["messages", 3, "Set up automated messages"],
@@ -53,6 +52,8 @@ const definitions: [string, number, string][] = [
   ["rates", 3, "Coordinate pricing and reservation settings"],
   ["content", 4, "Verify all listing content"],
   ["configuration", 4, "Verify all system configurations"],
+  ["pricing", 4, "Confirm the Account Manager has held or scheduled the pricing meeting"],
+  [guidebookVerification, 4, "Verify guidebook by OB specialist"],
   ["approval", 4, "Confirm go-live requirements for the applicable rental model and approve launch"],
   ["published", 5, "Confirm the listing is published and available for reservations"],
   ["channels", 5, "Verify pricing, calendar availability and Hostaway synchronization"],
@@ -156,7 +157,10 @@ export function phaseOwner(input: ListingInput, phase: number, people: TeamMembe
   return people.some(p => p.id === assigned) ? assigned! : input.assigneeId;
 }
 export function activeChecks(plan: Plan) {
-  return checklist.filter(step => step.id !== "licence" || plan.licence !== "Not required");
+  return checklist.filter(({ id }) => {
+    if (plan.licence === "Not required" && (id === "licenceCheck" || id === "licence")) return false;
+    return !plan.priorHandover || id !== guidebookVerification;
+  });
 }
 export function taskProgress(input: ListingInput, id: string): TaskState {
   const task = input.plan.tasks[id] ?? blankTask;
@@ -201,7 +205,8 @@ export function risks(listing: Listing, today: string) {
   }
   if (plan.licence === "Submitted" && plan.licenceFollowUp && plan.licenceFollowUp <= today)
     results.push({ level: plan.licenceFollowUp < today ? "Red" : "Yellow", reason: "Licence follow-up due", key: "licenceDue", phase: 1, date: plan.licenceFollowUp });
-  if (plan.renewal && plan.renewal <= today) results.push({ level: "Yellow", reason: "Licence renewal due", key: "renewal", phase: 1, date: plan.renewal });
+  if (plan.licence !== "Not required" && plan.renewal && plan.renewal <= today)
+    results.push({ level: "Yellow", reason: "Licence renewal due", key: "renewal", phase: 1, date: plan.renewal });
   if (listing.stage === "Live") return results;
   const index = stages.indexOf(listing.stage);
   for (const step of activeChecks(plan)) {
@@ -216,7 +221,8 @@ export function risks(listing: Listing, today: string) {
     const followUp = task.followUp || listing.followUp;
     const missed = followUp && followUp < today && contact < followUp;
     const risk = riskForTask(due, missed ? contact : last, followUp, isWaiting(task.status), today);
-    results.push({ ...risk, key: step.id, ownerId: task.ownerId, phase: step.phase, date: task.followUp || due });
+    const ownerId = step.id === guidebookVerification ? listing.assigneeId : task.ownerId;
+    results.push({ ...risk, key: step.id, ownerId, phase: step.phase, date: task.followUp || due });
   }
   if (listing.blocker) results.push({ level: "Red", key: "blocker", phase: index, reason: "Launch blocked", date: plan.start });
   if (listing.followUp && listing.followUp < today && (!listing.lastContact || listing.lastContact < listing.followUp))

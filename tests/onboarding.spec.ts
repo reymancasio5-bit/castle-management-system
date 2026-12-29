@@ -321,7 +321,23 @@ test("the pipeline, checklist, owner contact and activity history reflect saved 
   }
   await advance.click();
   await expect(detail.getByRole("alert")).toContainText("Confirm whether an STR licence is required");
-  await detail.getByRole("combobox", { name: "STR licence", exact: true }).selectOption("Not required");
+  const licence = detail.getByRole("combobox", { name: "STR licence", exact: true });
+  const requirements = detail.getByRole("checkbox", { name: /Determine STR licence requirements/ });
+  const intakeHeader = detail.getByRole("button", { name: /Intake\s*Day 1/ });
+  const progress = detail.getByRole("progressbar");
+  await licence.selectOption("Not required");
+  await expect(requirements).toHaveCount(0);
+  await expect(intakeHeader).toContainText("4/4");
+  await expect(progress).toHaveAttribute("value", "4");
+  await expect(progress).toHaveAttribute("max", String(checklist.length - 2));
+  await licence.selectOption("Required");
+  await expect(requirements).toBeChecked();
+  await expect(intakeHeader).toContainText("5/5");
+  await expect(progress).toHaveAttribute("max", String(checklist.length));
+  await requirements.uncheck();
+  await expect(intakeHeader).toContainText("4/5");
+  await licence.selectOption("Not required");
+  await expect(intakeHeader).toContainText("4/4");
   await advance.click();
   await expect(stage).toHaveValue("Listing Preparation");
   await expect(detail.getByRole("checkbox", { name: /Submit the STR licence application/ })).toHaveCount(0);
@@ -369,8 +385,11 @@ test("the pipeline, checklist, owner contact and activity history reflect saved 
   await button(page, "Open Lakeside Loft").click();
   await expect(stage).toHaveValue("Listing Preparation");
   await expect(checkpoint).toBeChecked();
-  await detail.getByRole("button", { name: /Intake\s*Day 1/ }).click();
+  await intakeHeader.click();
   await expect(check).toBeChecked();
+  await expect(licence).toHaveValue("Not required");
+  await expect(requirements).toHaveCount(0);
+  await expect(intakeHeader).toContainText("4/4");
   await expect(detail).toContainText("Review the gallery with the owner");
   await button(detail, "Activity").click();
   await expect(entries.first()).toContainText("Owner confirmed access");
@@ -454,6 +473,35 @@ test("a critical issue escalates immediately and can be closed only after resolu
   await expect(detail).toContainText(/Critical issue.*Closed.*Missing safety inspection/);
 });
 
+test("readiness has four checks and pricing and guidebook verification belong to Listing Verification", async ({ page }, info) => {
+  await page.goto(route);
+  await button(page, "Open The Harbour Suite").click();
+  const detail = dialog(page, "The Harbour Suite");
+  const readiness = detail.getByRole("button", { name: /Readiness Review\s*Days/ });
+  const verification = detail.getByRole("button", { name: /Listing Verification\s*Day/ });
+  const pricing = detail.getByRole("checkbox", { name: /Confirm the Account Manager has held or scheduled the pricing meeting/ });
+  const guidebook = detail.getByRole("checkbox", { name: /Verify guidebook by OB specialist/ });
+  await readiness.click();
+  await expect(readiness).toContainText("4/4");
+  await expect(detail.getByRole("checkbox", { name: /Confirm the photos are ready/ })).toBeVisible();
+  await expect(detail.getByText("Complete the Go-Live Readiness Checklist")).toHaveCount(0);
+  await expect(pricing).toHaveCount(0);
+  await expect(guidebook).toHaveCount(0);
+  await verification.click();
+  await expect(verification).toContainText("0/5");
+  await expect(pricing).toBeEnabled();
+  await expect(guidebook).toBeDisabled();
+  await expect(button(detail, "Progress for Verify guidebook by OB specialist")).toBeDisabled();
+  await pricing.check();
+  await expect(verification).toContainText("1/5");
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await expect(pricing).toBeChecked();
+  await expect(guidebook).toBeDisabled();
+  await verification.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("listing-verification.png"), animations: "disabled" });
+});
+
 test("reviewer approval opens same-day handover and completing it closes the listing", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto(route);
@@ -462,7 +510,18 @@ test("reviewer approval opens same-day handover and completing it closes the lis
   const stage = detail.getByLabel("Stage", { exact: true });
   await expect(stage).toHaveValue("Listing Verification");
   await expect(detail.locator("strong").filter({ hasText: /reviewer · Arfey Li/i })).toBeVisible();
-  for (const step of checklist.filter(s => s.phase === 4 || s.phase === 5)) {
+  // Arfey is the reviewer and must also be assigned as specialist to verify the guidebook.
+  await detail.getByRole("combobox", { name: "Assigned to" }).selectOption({ label: "Arfey Li" });
+  await button(detail, "Progress for Verify guidebook by OB specialist").click();
+  const progress = dialog(page, "Task progress");
+  await expect(progress.getByLabel("Responsible person").locator("option:checked")).toHaveText("Arfey Li");
+  await progress.getByLabel("Progress status").selectOption("Completed");
+  await button(progress, "Apply progress").click();
+  await expect(progress).toHaveCount(0);
+  await expect(detail).toHaveAttribute("aria-busy", "false");
+  await page.reload();
+  await expect(detail.getByRole("checkbox", { name: /Verify guidebook by OB specialist/ })).toBeChecked();
+  for (const step of checklist.filter(s => (s.phase === 4 && s.id !== "verifyGuidebook") || s.phase === 5)) {
     await expect(stage).toHaveValue(phases[step.phase]);
     const task = detail.getByRole("checkbox", { name: step.label, exact: true });
     // Approval immediately replaces the verification checklist with handover.

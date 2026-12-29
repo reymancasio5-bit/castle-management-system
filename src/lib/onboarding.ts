@@ -2,7 +2,7 @@ import { z } from "zod";
 import { attachmentLinkSchema, CastleError } from "./domain";
 import { listingFileSchema, listingUploadCount } from "./listing-files";
 import { checkRestoredListing } from "./member-transfer";
-import { activeChecks, businessDate, checklist, deadline, defaultPlan, isWaiting, issueBlocker, lead, onboardingToday,
+import { activeChecks, businessDate, checklist, deadline, defaultPlan, guidebookVerification, isWaiting, issueBlocker, lead, onboardingToday,
   outstanding, phaseOwner, phases, planSchema, reviewerId, stages } from "./onboarding-plan";
 
 export { checklist, stages };
@@ -99,29 +99,38 @@ export function listingSummary(listing: Listing) {
 const oldStages: Record<string, Stage> = {
   "Collecting details": "Listing Preparation", "Listing setup": "Listing Creation", Review: "Listing Verification",
 };
+const retiredChecks = ["notifyAM", "readiness"];
 export const listingSchema = z.preprocess(value => {
   if (!value || typeof value !== "object") return value;
-  // Retire the old Intake step only when reading saved listings. New writes
-  // still require valid checklist and task IDs.
+  // Normalize stored records only. New writes still require current task IDs.
   const previous = { ...value } as Partial<Listing>;
-  if (Array.isArray(previous.checklist)) previous.checklist = previous.checklist.filter(id => id !== "notifyAM");
-  if (previous.taskUpdates && Object.hasOwn(previous.taskUpdates, "notifyAM")) {
-    previous.taskUpdates = { ...previous.taskUpdates };
-    delete previous.taskUpdates.notifyAM;
+  if (Array.isArray(previous.checklist)) {
+    previous.checklist = previous.checklist.filter(id => !retiredChecks.includes(id));
+    // Live checklists are locked. Never invent a specialist sign-off for a past handover.
+    if (previous.stage === "Live" && previous.plan && !previous.checklist.includes(guidebookVerification))
+      previous.plan = { ...previous.plan, priorHandover: true };
   }
-  if (previous.plan?.tasks && Object.hasOwn(previous.plan.tasks, "notifyAM")) {
-    previous.plan = { ...previous.plan, tasks: { ...previous.plan.tasks } };
-    delete previous.plan.tasks.notifyAM;
-    // Recompute the cached date from validated data for older listings only.
-    const parsed = savedListing.safeParse(previous);
-    if (parsed.success) previous.nextFollowUp = nextFollowUp(parsed.data);
+  const updates = previous.taskUpdates;
+  if (updates && retiredChecks.some(id => Object.hasOwn(updates, id))) {
+    previous.taskUpdates = { ...updates };
+    for (const id of retiredChecks) delete previous.taskUpdates[id];
+  }
+  const tasks = previous.plan?.tasks;
+  const retired = tasks && retiredChecks.some(id => Object.hasOwn(tasks, id));
+  if (previous.plan && retired) {
+    previous.plan = { ...previous.plan, tasks: { ...tasks } };
+    for (const id of retiredChecks) delete previous.plan.tasks[id];
   }
   if ("plan" in previous) return previous;
   const created = new Date(previous.createdAt ?? "");
   const plan = defaultPlan(Number.isNaN(created.getTime()) ? onboardingToday() : onboardingToday(created));
   if (previous.stage === "Live") plan.priorHandover = true;
   return { ...previous, stage: oldStages[previous.stage ?? ""] ?? previous.stage, plan };
-}, savedListing);
+}, savedListing).transform(listing => {
+  // Previously cached dates can refer to retired or hidden tasks.
+  if (listing.nextFollowUp) listing.nextFollowUp = nextFollowUp(listing);
+  return listing;
+});
 export const eventSchema = z.strictObject({
   id, actorId: id, actorName: text(), createdAt: z.iso.datetime(),
   kind: z.enum([...contactKinds, "Activity"]), text: text(4000).min(1),
@@ -247,8 +256,12 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
   }
   const taskUpdates = { ...previous?.taskUpdates };
   const reviewer = reviewerId(old ?? plan, people);
-  const verificationChanged = checklist.some(s => s.phase === 4 &&
-    input.checklist.includes(s.id) !== !!previous?.checklist.includes(s.id));
+  const changed = (id: string) => input.checklist.includes(id) !== !!previous?.checklist.includes(id) ||
+    JSON.stringify(plan.tasks[id]) !== JSON.stringify(old?.tasks[id]);
+  if (changed(guidebookVerification) &&
+      (actor.id !== input.assigneeId || (previous && actor.id !== previous.assigneeId)))
+    forbid("Only the assigned onboarding specialist can verify the guidebook.");
+  const verificationChanged = checklist.some(s => s.phase === 4 && s.id !== guidebookVerification && changed(s.id));
   if ((verificationChanged || (plan.correction && plan.correction !== old?.correction)) && actor.id !== reviewer)
     forbid("Only the listing reviewer can verify or return a listing.");
   if (verificationChanged && old && old.reviewerId !== plan.reviewerId)
@@ -258,7 +271,10 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
   for (const step of checklist) {
     const task = plan.tasks[step.id];
     const prior = old?.tasks[step.id];
-    if (task && isWaiting(task.status)) {
+    if (task && step.id === guidebookVerification) {
+      // This check belongs to the listing's specialist, even after reassignment.
+      task.ownerId = input.assigneeId;
+    } else if (task && isWaiting(task.status)) {
       const owner = prior?.ownerId || phaseOwner(previous ?? input, step.phase, people);
       if (active(owner) && task.ownerId && task.ownerId !== owner) fail("The original assignee remains responsible while waiting.");
       task.ownerId = active(owner) ? owner : input.assigneeId;
@@ -267,6 +283,8 @@ function advancePlan(input: ListingInput, previous: Listing | undefined, actor: 
       fail("Choose an active task owner.");
     if (prior?.note !== task?.note && task?.note) taskUpdates[step.id] = today;
   }
+  if (approving && !input.checklist.includes(guidebookVerification))
+    fail("The onboarding specialist must verify the guidebook before approval.");
   if (approving && (after < 4 || activeChecks(plan).some(s => s.phase <= 4 && !input.checklist.includes(s.id))))
     fail("Finish the listing and verify its content and configuration before approval.");
   if (after > before || approving) {

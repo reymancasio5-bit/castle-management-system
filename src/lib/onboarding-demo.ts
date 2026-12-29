@@ -8,13 +8,13 @@ import {
   type FileMutation, type ListingFile,
 } from "./listing-files";
 import {
-  changeListing, checklist, emptyListing, eventPageSize, eventSchema, listingSummary,
+  changeListing, emptyListing, eventPageSize, eventSchema, listingSummary,
   filters, followUpDue, laneSize, listingRequest, listingSchema, missingListing, nextFollowUp, pageSize, planListingBatch, stages, teamMemberSchema,
   type Listing, type ListingBatch, type ListingEvent, type ListingQuery, type ListingRequest, type Results, type TeamMember,
 } from "./onboarding";
 import { canAccessOnboarding } from "./teams";
 import { localDay } from "./local-day";
-import { businessDate, defaultPlan } from "./onboarding-plan";
+import { activeChecks, businessDate, defaultPlan } from "./onboarding-plan";
 
 type Storage = { listings: Listing[]; history: Record<string, ListingEvent[]>; files: Record<string, ListingFile[]> };
 export const storageKey = "castle.demo-listings.v1";
@@ -50,7 +50,7 @@ function sample(people: TeamMember[]): Storage {
       ...emptyListing(person.id), id, name, address, contactName, nextStep, stage: stages[stage],
       contactEmail: contactName.toLowerCase().replace(" ", ".") + "@example.com", bedrooms: 2, guests: 4, bathrooms: 1,
       propertyType: index === 0 ? "House" : index === 2 ? "Cabin" : "Apartment",
-      plan, checklist: checklist.filter(step => step.id !== "licence" && step.phase < stage).map(item => item.id),
+      plan, checklist: activeChecks(plan).filter(step => step.phase < stage).map(item => item.id),
       targetDate: businessDate(plan.start, 13),
       followUp: stage === 6 ? "" : day([0,2,-1,1,0,3,4][index]),
       blocker: index === 2 ? "Waiting on owner approval for peak season rates" : "",

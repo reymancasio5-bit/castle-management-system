@@ -196,7 +196,7 @@ function NextStep({ listing }: { listing: Listing }) {
     !listing.archived && listing.stage !== "Live";
   const key = analysisKey(mode, employee.id, id);
   // Logging activity can change follow-up risk without incrementing the editable version.
-  const revision = version + ":" + updatedAt;
+  const revision = "checklist-2:" + version + ":" + updatedAt;
   const analysis = useQuery({
     queryKey: ["onboarding", mode, employee.id, "analysis", id, revision],
     initialData: () => enabled ? readAnalysis(key, revision) : undefined,

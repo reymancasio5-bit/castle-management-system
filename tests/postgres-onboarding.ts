@@ -4,7 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import type { Command, Workspace } from "../src/lib/domain";
 import { alertResponse } from "../src/lib/listing-alert-reads";
 import {
-  checklist, detailSchema, emptyListing, resultsSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest,
+  detailSchema, emptyListing, resultsSchema, type Listing, type ListingBatch, type ListingQuery, type ListingRequest,
 } from "../src/lib/onboarding";
 import { listingAlerts } from "../src/lib/onboarding-alerts";
 import { blankTask, businessDate, onboardingToday } from "../src/lib/onboarding-plan";
@@ -145,23 +145,37 @@ export async function verifyOnboarding({ origin, admin, member, ownerId, visible
     assert.deepEqual(await analysis.json(), { text: "Intake, review the first open item." });
     await rejected(await analyze(2), 409, "STALE_LISTING");
     // Listing IDs keep properties at the same address and their sales contacts independent.
-    const shared = await detail(admin, { type: "create", input: { ...input, name: "Garden annex", salesRepresentative: "Other" } });
+    const annex = {
+      ...input, name: "Garden annex", salesRepresentative: "Other" as const, followUp: "2030-04-20",
+      plan: { ...input.plan, tasks: {
+        licenceCheck: { ...blankTask, status: "Waiting for Owner" as const, reason: "Licence documents",
+          followUp: "2030-04-09", expected: "2030-04-12" },
+      } },
+    };
+    const shared = await detail(admin, { type: "create", input: annex });
     const sharedId = shared.listing.id;
     assert.notEqual(sharedId, id);
     const sameAddress = (await list(member, { search: input.address })).listings;
     assert.deepEqual(new Map(sameAddress.map(row => [row.id, row.salesRepresentative])),
       new Map([[id, "Charles"], [sharedId, "Other"]]));
+    // The Intake licence reminder should stop affecting the SQL filter and sort immediately.
+    assert.equal(shared.listing.nextFollowUp, annex.plan.tasks.licenceCheck.followUp);
+    assert.deepEqual((await list(member, { filter: "due", sort: "followUp" })).listings.map(row => row.id), [sharedId, id]);
     const changed = await detail(admin, {
       type: "update", id: sharedId, version: shared.listing.version,
-      input: { ...input, name: shared.listing.name, address: "41  MAPLE Lane, Unit 2", salesRepresentative: "Ami" },
+      input: { ...annex, address: "41  MAPLE Lane, Unit 2", salesRepresentative: "Ami",
+        plan: { ...annex.plan, licence: "Not required" } },
     });
+    assert.equal(changed.listing.nextFollowUp, annex.followUp);
+    assert.deepEqual((await list(member, { filter: "due" })).listings.map(row => row.id), [id]);
+    assert.deepEqual((await list(member, { sort: "followUp" })).listings.map(row => row.id), [id, sharedId]);
     const inactive = await detail(member, { type: "archive", id: sharedId, archived: true, version: changed.listing.version });
     assert.deepEqual((await list(member)).listings.map(row => row.id), [id]);
     const active = await detail(member, { type: "archive", id: sharedId, archived: false, version: inactive.listing.version });
     assert.equal((await list(admin)).listings.find(row => row.id === sharedId)?.salesRepresentative, "Ami");
     assert.deepEqual(await detail(member, { type: "detail", id }), created);
     assert.deepEqual(await ok(admin, batch("delete", [active.listing])), { count: 1 });
-    const intakeChecks = checklist.filter(step => step.phase === 0).map(step => step.id);
+    const intakeChecks = ["agreement", "sales", "supplyList", "schedule"];
     const update = { type: "update", id, version: 1, input: {
       ...input, stage: "Listing Preparation", blocker: "Owner approval", checklist: intakeChecks,
       followUp: "2030-04-20", notes: "Use the garden gate.\nParking is at the rear.",

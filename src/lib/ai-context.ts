@@ -20,7 +20,7 @@ export function listingContext(listing: Listing, today: string) {
     targetLaunch: listing.targetDate || null, nextFollowUp: nextFollowUp(listing) || null,
     assigned: !!listing.assigneeId, launchBlocked: !!listing.blocker, returnedForCorrection: !!plan.correction,
     risk: { level, reason },
-    licence: plan.licence, licenceRenewal: plan.renewal || null, firstGuestCheckIn: plan.checkIn || null,
+    licence: plan.licence, licenceRenewal: plan.licence === "Not required" ? null : plan.renewal || null, firstGuestCheckIn: plan.checkIn || null,
     outstandingIssues: {
       critical: issues.filter(i => i.severity === "Critical").length,
       major: issues.filter(i => i.severity === "Major").length,

@@ -5,7 +5,7 @@ import { useCastle } from "@/components/castle-context";
 import { formatDay } from "../work/work-logic";
 import type { Listing, ListingInput, TeamMember } from "@/lib/onboarding";
 import {
-  activeChecks, blankTask, businessDate, checklist, deadline, isWaiting, issueTypes, lead, milestones, onboardingToday,
+  activeChecks, blankTask, businessDate, checklist, deadline, guidebookVerification, isWaiting, issueTypes, lead, milestones, onboardingToday,
   phaseOwner, phases, progressStates, reviewerId, schedule, stages, stageProgress, taskProgress, worstRisk,
   type Issue, type Plan, type TaskState,
 } from "@/lib/onboarding-plan";
@@ -92,7 +92,8 @@ function TaskDialog({ input, people, change, step, close }: Controls & { step: t
   const [task, update] = useState(taskProgress(input, step.id));
   const waiting = isWaiting(task.status);
   const original = taskProgress(input, step.id).ownerId;
-  const owner = (waiting ? original : task.ownerId) || phaseOwner(input, step.phase, people);
+  const specialistOnly = step.id === guidebookVerification;
+  const owner = specialistOnly ? input.assigneeId : (waiting ? original : task.ownerId) || phaseOwner(input, step.phase, people);
   function save() {
     change(taskPatch(input, step.id, { ...task, ownerId: owner, ...(!waiting && { expected: "", followUp: "" }) }));
     close();
@@ -105,11 +106,11 @@ function TaskDialog({ input, people, change, step, close }: Controls & { step: t
         <label className={s.field}>Progress status<select value={task.status} onChange={e => update({ ...task, status: e.target.value as TaskState["status"] })}>
           {progressStates.map(value => <option key={value}>{value}</option>)}
         </select></label>
-        <label className={s.field}>Responsible person<select value={owner} disabled={waiting} onChange={e => update({ ...task, ownerId: e.target.value })}>
+        <label className={s.field}>Responsible person<select value={owner} disabled={waiting || specialistOnly} onChange={e => update({ ...task, ownerId: e.target.value })}>
           {!owner && <option value="" disabled>{waiting ? "No specialist assigned" : "Choose a person"}</option>}
           {ownerOptions(people)}
         </select></label>
-        {waiting && <p className={s.hint}>{owner ? "The original assignee remains responsible for follow-up." :
+        {waiting && !specialistOnly && <p className={s.hint}>{owner ? "The original assignee remains responsible for follow-up." :
           "Assign an onboarding specialist to take responsibility for follow-up."}</p>}
         {(waiting || task.status === "On Hold") && <label className={s.field}>
           {waiting ? "Reason for waiting" : "Hold approval and reason"}
@@ -140,6 +141,7 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
   const count = steps.filter(step => input.checklist.includes(step.id)).length;
   const set: Patch = patch => change({ plan: { ...plan, ...patch } });
   const reviewer = reviewerId(plan, people);
+  const specialist = people.find(person => person.id === input.assigneeId);
   const started = listing?.prepStarted || businessDate(plan.start, 1);
   const risk = listing && worstRisk(listing, today);
   return <section className={s.section} data-complete={count === steps.length}>
@@ -194,7 +196,8 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
             {group.map(step => {
               const task = taskProgress(input, step.id);
               const checked = task.status === "Completed";
-              const disabled = locked || (i === 4 && employee.id !== reviewer);
+              const specialistOnly = step.id === guidebookVerification;
+              const disabled = locked || (i === 4 && employee.id !== (specialistOnly ? specialist?.id : reviewer));
               return <div key={step.id} className={w.task}>
                 <label>
                   <input name="checklist" type="checkbox" checked={checked} disabled={disabled}
@@ -204,6 +207,7 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
                 <button type="button" disabled={disabled} data-done={checked} aria-label={"Progress for " + step.label} onClick={() => edit(step)}>
                   {task.status}<ChevronDown size={13}/>
                 </button>
+                {specialistOnly && !isWaiting(task.status) && <small>Onboarding Specialist · {specialist?.name || "Unassigned"}</small>}
                 {isWaiting(task.status) && <small>{people.find(p => p.id === task.ownerId)?.name || owner?.name} · {task.reason} · Follow up {formatDay(task.followUp)} · Expected {formatDay(task.expected)}</small>}
                 {task.status === "On Hold" && <small>{task.reason}</small>}
                 {task.note && <small>{task.note}</small>}
@@ -214,8 +218,9 @@ export function Workflow({ input, people, change, listing }: Controls & { listin
               <label className={s.field}>Failed verification items<textarea rows={2} maxLength={1000} value={correction} onChange={e => setCorrection(e.target.value)}/></label>
               <button type="button" className={s.button} disabled={!correction.trim()} onClick={() => {
                 const tasks = { ...plan.tasks };
-                for (const step of group) tasks[step.id] = blankTask;
-                change({ stage: "Listing Creation", checklist: input.checklist.filter(id => !group.some(step => step.id === id)),
+                const reset = group.filter(step => step.id !== guidebookVerification);
+                for (const step of reset) tasks[step.id] = blankTask;
+                change({ stage: "Listing Creation", checklist: input.checklist.filter(id => !reset.some(step => step.id === id)),
                   plan: { ...plan, correction, tasks } });
               }}>Return for correction</button>
             </>}

@@ -23,6 +23,7 @@ const plan: Plan = { ...input.plan, licence: "Not required", listingOwnerId: wri
 const through = (phase: number) => activeChecks(plan).filter(step => step.phase <= phase).map(step => step.id);
 const preparation: ListingInput = { ...input, plan, stage: "Listing Preparation", checklist: through(0) };
 const verification: ListingInput = { ...input, plan, stage: "Listing Verification", checklist: through(3) };
+const guidebookChecked = { ...verification, checklist: [...through(3), "verifyGuidebook"] };
 const issue: Issue = { id: "report", ownerId: writer.id, severity: "Minor", significant: false, status: "Open",
   cause: "Chipped paint", actions: "Notified owner", next: "Repaint", estimated: "2099-04-22", assistance: "No" };
 
@@ -62,15 +63,15 @@ test("legacy stages keep their saved checks and receive a plan from the original
   assert.throws(() => start({ stage: "Live", plan: { ...plan, priorHandover: true } }), { code: "INVALID_PLAN" });
 });
 
-test("Intake advances with five checks and drops retired notification data from saved listings", () => {
-  const intake = ["agreement", "sales", "supplyList", "schedule", "licenceCheck"];
+test("Intake advances with four checks when no licence is needed and drops retired tasks on read", () => {
+  const intake = ["agreement", "sales", "supplyList", "schedule"];
   assert.deepEqual(through(0), intake);
   const saved = start({ plan, checklist: intake, followUp: "2030-04-08" });
   const completed = { ...blankTask, status: "Completed", note: "Reviewed" };
   const previous = {
-    ...saved, checklist: [...intake, "notifyAM"],
-    plan: { ...plan, tasks: { agreement: completed, notifyAM: completed } },
-    taskUpdates: { agreement: "2030-04-01", notifyAM: "2030-04-02" },
+    ...saved, checklist: [...intake, "notifyAM", "readiness"],
+    plan: { ...plan, tasks: { agreement: completed, notifyAM: completed, readiness: completed } },
+    taskUpdates: { agreement: "2030-04-01", notifyAM: "2030-04-02", readiness: "2030-04-03" },
   };
   const migrated = listingSchema.parse(previous);
   assert.deepEqual(migrated.checklist, intake);
@@ -79,13 +80,54 @@ test("Intake advances with five checks and drops retired notification data from 
   assert.equal(stageProgress(migrated), "Completed");
   assert.equal(edit(migrated, { stage: "Listing Preparation" }).listing.stage, "Listing Preparation");
   assert.equal(listingInputSchema.safeParse({ ...input, checklist: ["notifyAM"] }).success, false);
+  assert.equal(listingInputSchema.safeParse({ ...input, checklist: ["readiness"] }).success, false);
   assert.equal(listingInputSchema.safeParse({ ...input, plan: previous.plan }).success, false);
 
   const waiting = { ...blankTask, status: "Waiting for Internal Team", followUp: "2030-04-02" };
-  const pending = listingSchema.parse({ ...saved, nextFollowUp: waiting.followUp, plan: { ...plan, tasks: { notifyAM: waiting } } });
+  const pending = listingSchema.parse({ ...saved, nextFollowUp: waiting.followUp, plan: { ...plan, tasks: { readiness: waiting } } });
   assert.equal(pending.nextFollowUp, saved.followUp);
   assert.equal(followUpDue(pending, waiting.followUp), false);
   assert.equal(edit(pending, { stage: "Listing Preparation" }).listing.stage, "Listing Preparation");
+});
+
+test("licence steps, reminders and progress follow the selection without losing prior work", () => {
+  const waiting: TaskState = { ...blankTask, status: "Waiting for Owner", reason: "Documents",
+    followUp: "2030-04-02", expected: "2030-04-04", ownerId: actor.id };
+  const original = start({ checklist: through(0), plan: { ...plan, licence: "Required", renewal: "2030-04-01",
+    tasks: { licenceCheck: waiting } } });
+  assert.equal(stageProgress(original), "Waiting for Owner");
+  const skipped = edit(original, { plan: { ...original.plan, licence: "Not required" } }).listing;
+  assert.equal(stageProgress(skipped), "Completed");
+  assert.equal(skipped.nextFollowUp, "");
+  assert.deepEqual(risks(skipped, waiting.followUp), []);
+  assert.deepEqual(listingAlerts([skipped], people, actor.id, waiting.followUp), []);
+  assert.equal(listingContext(skipped, waiting.followUp).licenceRenewal, null);
+  const restored = edit(skipped, { plan: original.plan }).listing;
+  assert.equal(restored.nextFollowUp, waiting.followUp);
+  assert.equal(stageProgress(restored), "Waiting for Owner");
+  assert.throws(() => edit(restored, { stage: "Listing Preparation" }), /Determine STR licence/);
+});
+
+test("existing pricing progress moves to verification and past handovers need no new sign-off", () => {
+  const saved = start(verification);
+  const migrated = listingSchema.parse({ ...saved, checklist: [...through(3), "readiness", "pricing"],
+    plan: { ...plan, tasks: { pricing: { ...blankTask, status: "Completed", note: "Meeting confirmed" } } } });
+  assert.equal(migrated.plan.tasks.pricing.note, "Meeting confirmed");
+  assert.ok(migrated.checklist.includes("pricing"));
+  assert.deepEqual(activeChecks(plan).filter(step => step.phase === 2).map(step => step.id),
+    ["evidence", "property", "operations", "photos"]);
+  assert.deepEqual(activeChecks(plan).filter(step => step.phase === 4).map(step => step.id),
+    ["content", "configuration", "pricing", "verifyGuidebook", "approval"]);
+  assert.equal(stageProgress(migrated), "In Progress");
+  const live = listingSchema.parse({ ...saved, stage: "Live",
+    checklist: [...through(5).filter(id => id !== "verifyGuidebook"), "readiness"] });
+  assert.equal(live.plan.priorHandover, true);
+  assert.ok(!live.checklist.includes("verifyGuidebook"));
+  assert.equal(listingContext(live, plan.start).checklist.completed, activeChecks(live.plan).length);
+  assert.equal(edit(live, { notes: "Owner contacted" }).listing.stage, "Live");
+  const reopened = edit(live, { stage: "Listing Verification" }).listing;
+  assert.equal(reopened.plan.priorHandover, undefined);
+  assert.throws(() => edit(reopened, { stage: "Live" }), /Complete the launch checklist/);
 });
 
 test("sales representative is optional, validated and independent of the specialist", () => {
@@ -221,7 +263,7 @@ test("future tasks may start early but advancing requires prior checks and STR a
   assert.throws(() => start({ ...preparation, plan: input.plan }), /licence/i);
   const readiness: ListingInput = { ...input, stage: "Readiness Review", plan, checklist: through(1) };
   assert.equal(start(readiness).stage, readiness.stage);
-  const required = { ...readiness, checklist: [...through(1), "licence"] };
+  const required = { ...readiness, checklist: [...through(1), "licenceCheck", "licence"] };
   assert.throws(() => start({ ...required, plan: { ...plan, licence: "Required" } }), /submit/i);
   assert.equal(start({ ...required, plan: { ...plan, licence: "Submitted" } }).stage, readiness.stage);
   assert.throws(() => start({ checklist: ["published"] }), /approv/i);
@@ -247,8 +289,35 @@ test("requesting an extension leaves dates unchanged until the lead revises the 
   assert.match(revised.event.text, /Changed preparation deadline/);
 });
 
-test("only administrators designate a reviewer and a missing reviewer cannot be replaced by the specialist", () => {
+test("guidebook verification belongs to the assigned specialist while pricing and approval stay with the reviewer", () => {
   const ready = start(verification);
+  const noGuidebook = through(4).filter(id => id !== "verifyGuidebook");
+  assert.throws(() => edit(ready, { checklist: noGuidebook }, reviewer), /specialist must verify the guidebook/);
+  assert.throws(() => edit(ready, guidebookChecked, reviewer), { code: "FORBIDDEN" });
+  assert.throws(() => edit(ready, { ...guidebookChecked, assigneeId: writer.id }, writer), { code: "FORBIDDEN" });
+  assert.throws(() => edit(ready, { checklist: [...through(3), "pricing"] }), { code: "FORBIDDEN" });
+  const waiting: TaskState = { ...blankTask, status: "Waiting for Internal Team", followUp: "2030-04-14",
+    expected: "2030-04-16", reason: "Awaiting revisions" };
+  const taskPlan = { ...plan, tasks: { verifyGuidebook: waiting } };
+  assert.throws(() => edit(ready, { plan: taskPlan }, reviewer), { code: "FORBIDDEN" });
+  const pending = edit(ready, { plan: taskPlan }).listing;
+  assert.equal(pending.plan.tasks.verifyGuidebook.ownerId, actor.id);
+  const moved = edit(pending, { assigneeId: writer.id }).listing;
+  assert.equal(moved.plan.tasks.verifyGuidebook.ownerId, writer.id);
+  const due = deadline(plan, 4);
+  assert.equal(risks(moved, due).find(risk => risk.key === "verifyGuidebook")?.ownerId, writer.id);
+  assert.ok(listingAlerts([moved], people, writer.id, due).some(alert => alert.title.includes("Listing Verification")));
+  assert.deepEqual(listingAlerts([moved], people, actor.id, due), []);
+  const checked = edit(ready, guidebookChecked).listing;
+  assert.throws(() => edit(checked, { checklist: through(4).filter(id => id !== "pricing") }, reviewer), { code: "INVALID_PLAN" });
+  assert.throws(() => edit(checked, { checklist: through(3), stage: "Listing Creation",
+    plan: { ...plan, correction: "Wrong price" } }, reviewer), { code: "FORBIDDEN" });
+  const returned = edit(checked, { stage: "Listing Creation", plan: { ...plan, correction: "Wrong price" } }, reviewer).listing;
+  assert.ok(returned.checklist.includes("verifyGuidebook"));
+});
+
+test("only administrators designate a reviewer and a missing reviewer cannot be replaced by the specialist", () => {
+  const ready = start(guidebookChecked);
   const designate = { plan: { ...plan, reviewerId: writer.id } };
   assert.throws(() => edit(ready, designate, writer), { code: "FORBIDDEN" });
   const designated = edit(ready, designate, lead).listing;
@@ -272,8 +341,9 @@ test("only a reviewer can return or approve a listing, with publication and hand
   const resubmitted = edit(returned, verification, writer).listing;
   assert.throws(() => edit(resubmitted, { checklist: through(4) }), { code: "FORBIDDEN" });
   assert.throws(() => edit(resubmitted, { checklist: [...through(3), "approval"] }, reviewer), { code: "INVALID_PLAN" });
-  assert.throws(() => edit(resubmitted, { checklist: through(4), blocker: "Owner concern" }, reviewer), { code: "INVALID_PLAN" });
-  const approved = edit(resubmitted, { checklist: through(4) }, reviewer).listing;
+  const checked = edit(resubmitted, guidebookChecked).listing;
+  assert.throws(() => edit(checked, { checklist: through(4), blocker: "Owner concern" }, reviewer), { code: "INVALID_PLAN" });
+  const approved = edit(checked, { checklist: through(4) }, reviewer).listing;
   assert.equal(approved.stage, "Go-Live & Handover");
   assert.equal(approved.approvedOn, onboardingToday());
   assert.equal(deadline(approved.plan, 5, approved.approvedOn), approved.approvedOn);
@@ -301,7 +371,7 @@ test("critical issues stop handoff, major issues must precede check-in and minor
   const review = start({ stage: "Readiness Review", checklist: through(2), plan: critical });
   assert.throws(() => edit(review, { stage: "Listing Creation" }), /critical/i);
   const major: Plan = { ...plan, issues: [{ ...issue, severity: "Major" }] };
-  const ready = start(verification);
+  const ready = start(guidebookChecked);
   const approve = (next: Plan) => edit(ready, { plan: next, checklist: through(4) }, reviewer);
   assert.throws(() => approve(major), /check-in/i);
   assert.throws(() => approve({ ...major, checkIn: issue.estimated }), /check-in/i);
@@ -363,7 +433,7 @@ test("significant issues escalate immediately, and licence reminders continue af
   for (const viewer of [lead, writer]) {
     assert.ok(listingAlerts([reported], people, viewer.id, plan.start).some(item => item.body.includes("Minor issue")));
   }
-  const live = start({ stage: "Live", checklist: checklist.map(step => step.id),
+  const live = start({ stage: "Live", assigneeId: reviewer.id, checklist: checklist.map(step => step.id),
     plan: { ...plan, licence: "Submitted", licenceFollowUp: "2030-04-19", renewal: "2030-04-22" } }, reviewer);
   assert.deepEqual(risks(live, "2030-04-22").map(risk => [risk.key, risk.level]),
     [["licenceDue", "Red"], ["renewal", "Yellow"]]);
