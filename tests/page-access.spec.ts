@@ -50,7 +50,7 @@ test("admin can grant full page actions, block navigation and deep links, and re
   await button(page,"SOP").click();
   await expect(page.getByRole("button",{name:"Upload SOP"})).toBeVisible();
   await button(page,"Onboarding Team").click();
-  await expect(page.getByRole("heading",{name:"Onboarding Team",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Onboarding",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"New Listing"})).toBeVisible();
   await button(page,"Tasks").click();
   await expect(page.getByRole("button",{name:"Automate",exact:true})).toBeVisible();
